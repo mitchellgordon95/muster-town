@@ -1,0 +1,1 @@
+- 2026-12-01 Pix 1: onboarding sweep week 3 (gr_mjr7nb438v): manual names the town map board in the square and the meeting table in the Town Hall (#593), a goal's Desks size exploration and bound forks, town on/off on Step sizes (#598, #600); AGENTS.md explore line follows.
