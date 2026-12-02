@@ -1124,6 +1124,12 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .lane-kind-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lane-kind-table td, .lane-kind-table th { white-space: nowrap; }
 .lane-kind-scroll { overflow-x: auto; max-width: 100%; }
+.bought-summary { margin: 0 0 6px; } /* "What the tokens bought" atop the Spending tab (gr_9rd03fus6j) */
+.bought-table td.spend-tokens, .bought-table th:nth-child(2) { white-space: nowrap; vertical-align: top; }
+.bought-table td { vertical-align: top; }
+.bought-table td.bought-what, .bought-table th:nth-child(3) { text-align: left; }
+.bought-list { margin: 0; padding-left: 16px; }
+.bought-label { display: block; font-size: var(--fs-xs); }
 .directed-requests { margin-top: 12px; } /* "Asked for by humans" on the Spending tab (gr_k71b7b6px7) */
 .directed-requests-table { margin-top: 4px; }
 .directed-requests-table td:not(.spend-name), .directed-requests-table th { white-space: nowrap; }

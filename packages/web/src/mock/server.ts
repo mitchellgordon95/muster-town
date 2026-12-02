@@ -2,7 +2,7 @@
 import type { Tile, AccessRequest, AccessRequestView, CaptainRequest, CaptainRequestView, Agent, Assignment, AssignmentCard, AuthMe, BlockedAssignment, BlockedBy, BuildingStats, ScheduleView, Building, Doc, Event, Meeting, MeetingFocusKind, Membership, MapLayout, RedeployLive, ReviewDeck, ReviewSlide } from "@muster-town/schema";
 import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, funderSlide, parseDeck } from "@muster-town/schema";
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
-import type { Api, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
+import type { Api, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceBought, BoughtRow, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
 import type { ClientErrorKindView, ClientErrorsView, GuideLine, ResearchSessionAdmin } from "../api";
 import type { ClientErrorPost } from "../clientErrors";
@@ -1318,6 +1318,34 @@ export class MockApi implements Api {
         goalId: i.goalId ?? null, goalPath: i.goalId, balance: i.creditedTokens, coversSession: i.creditedTokens >= 120_000,
         daysToCover: null, lastDrawAt: null, idle: null, cancelledAt: i.cancelledAt, createdAt: i.createdAt,
       })),
+    };
+  }
+  // what the tokens bought (gr_9rd03fus6j): the toy spend tree's two closed grants, one with shipped titles, one cut with none
+  async financeBought(): Promise<FinanceBought> {
+    const sp = await this.spendTree();
+    const grantRows = sp.rows.flatMap((r) => r.children ?? []).filter((r) => r.kind === "grant" && r.id);
+    const at = now(), DAY = 86_400_000;
+    const rows: BoughtRow[] = grantRows.map((g, i) => {
+      const done = g.outcomeGroup === "done";
+      const shipped = done ? [{ title: "The Spending tab lists every building's grants", at }, { title: "Each grant row opens its sessions", at }] : [];
+      return {
+        id: g.id!, title: g.name, buildingId: "workshop", building: "Town Workshop", outcome: g.outcome ?? null, outcomeGroup: done ? "done" : "cut",
+        closedAt: new Date(Date.now() - (i + 1) * DAY).toISOString(), tokens: g.tokens, grantTokens: g.grantTokens ?? null,
+        shipped, keyResultsMet: [], boughtBy: shipped.length ? "shipped" : "nothing", krCounts: g.krCounts ?? { met: 0, missed: 0, claimed: 0, open: 0 },
+      };
+    });
+    const sum = (xs: BoughtRow[]) => ({ count: xs.length, tokens: xs.reduce((s2, r) => s2 + r.tokens, 0) });
+    const tokens = sum(rows).tokens;
+    return {
+      days: 30, from: new Date(Date.now() - 30 * DAY).toISOString(), to: at, rows,
+      totals: {
+        grants: rows.length, tokens, done: sum(rows.filter((r) => r.outcomeGroup === "done")), cut: sum(rows.filter((r) => r.outcomeGroup === "cut")),
+        shippedItems: rows.reduce((s2, r) => s2 + r.shipped.length, 0),
+        byBoughtBy: { shipped: sum(rows.filter((r) => r.boughtBy === "shipped")), "key-results": sum(rows.filter((r) => r.boughtBy === "key-results")), nothing: sum(rows.filter((r) => r.boughtBy === "nothing")) },
+      },
+      requests: { done: 1 },
+      boughtCheck: { ok: true, diff: 0, rowsSum: tokens, spendSum: tokens, outcomeDiff: 0, identity: "Σ bought rows = Σ /api/finance/spend grant rows of the grants closed in the window; done + cut = Σ bought rows" },
+      at,
     };
   }
   // the toy runs on no Fly Machine: desks and the town are unpriced, so every Fly line is $0 over an empty 7-day window

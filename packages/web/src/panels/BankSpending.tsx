@@ -10,7 +10,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { ROOT_GOAL_ID } from "@muster-town/schema";
-import { api, type Bank, type DirectedBySource, type DirectedSourceRow, type FinanceSpend, type LaneKindRow, type LaneKindTable, type ManagerWakeLine, type ManagerWakes, type SpendByLaneKind, type SpendNode, type TokenKind } from "../api";
+import { api, type Bank, type BoughtRow, type DirectedBySource, type FinanceBought, type DirectedSourceRow, type FinanceSpend, type LaneKindRow, type LaneKindTable, type ManagerWakeLine, type ManagerWakes, type SpendByLaneKind, type SpendNode, type TokenKind } from "../api";
 import { useTown } from "../state";
 import { BuildingFunding, pickRow } from "./BankFunding";
 import { GrantLine, NOTE_TITLE, dollars, grantLine, grantsCheckLine, noGrantCheckLine, pct, spendCheckLine, spendNotes, spendUsdCheckLine, stepLine, stepsCheckLine } from "./BankFinance";
@@ -114,13 +114,74 @@ export function LaneLine({ r }: { r: SpendNode }) {
   return null;
 }
 
-/** The Spending tab's centre: the drill-down, or Spend by goal behind its toggle. */
+/** The Spending tab's centre: What the tokens bought first (gr_9rd03fus6j), then the drill-down, or Spend by goal behind its toggle. */
 export function BankSpendingTab({ sp, picked, onPick }: { sp: FinanceSpend | null; picked: string | null; onPick: (id: string | null) => void }) {
   const [byGoal, setByGoal] = useState(false);
+  const bought = useLoad(() => api().financeBought(), []);
   const toggle = <button type="button" className="btn sm bank-toggle" aria-pressed={byGoal} onClick={() => setByGoal((x) => !x)}>{byGoal ? "By building" : "By goal"}</button>;
-  if (byGoal) return <><SpendByGoal /><div className="bank-section-right">{toggle}</div></>;
-  if (!sp) return null;
-  return <SpendingDrill sp={sp} picked={picked} onPick={onPick} toggle={toggle} />;
+  const first = bought.data ? <WhatTheTokensBought b={bought.data} /> : null;
+  if (byGoal) return <>{first}<SpendByGoal /><div className="bank-section-right">{toggle}</div></>;
+  if (!sp) return first;
+  return <>{first}<SpendingDrill sp={sp} picked={picked} onPick={onPick} toggle={toggle} /></>;
+}
+
+const BOUGHT_FOLD = 8;
+const plural = (k: number, one: string, many = `${one}s`) => `${n(k)} ${k === 1 ? one : many}`;
+
+/** The summary line over the bought rows: grants closed, their cost, done vs cut, shipped items, requests done. */
+export function boughtSummary(b: FinanceBought): string {
+  const t = b.totals;
+  return `${plural(t.grants, "grant")} closed in the last ${b.days} days used ${n(t.tokens)} ${ADJ}: ${n(t.done.count)} done (${n(t.done.tokens)}), ${n(t.cut.count)} cut or stopped (${n(t.cut.tokens)}). They shipped ${plural(t.shippedItems, "thing")}${b.requests.done ? `; ${plural(b.requests.done, "human request")} also marked done` : ""}.`;
+}
+
+/** What one closed grant bought, in words: its shipped titles; else its met key results, labelled; else nothing recorded. */
+export function BoughtWhat({ r }: { r: BoughtRow }) {
+  if (r.shipped.length) return <ul className="bought-list">{r.shipped.map((x, i) => <li key={i}>{x.title}</li>)}</ul>;
+  if (r.keyResultsMet.length) return (
+    <>
+      <span className="muted bought-label">No shipped list; key results met:</span>
+      <ul className="bought-list">{r.keyResultsMet.map((k, i) => <li key={i}>{k.text}{k.unverified ? <span className="muted"> (met, unverified)</span> : null}</li>)}</ul>
+    </>
+  );
+  return <span className="muted">Nothing recorded as shipped, and no key result met.</span>;
+}
+
+/**
+ * "What the tokens bought" at the top of the Spending tab (gr_9rd03fus6j, kr_tvhto38irw): GET /api/finance/bought, one summary
+ * line, then one row per grant closed in the window (title → its grant page, building, closed date, outcome, cost, what it
+ * shipped), the most recent 8 first with a toggle for all, and boughtCheck folded into one ✓ line.
+ */
+export function WhatTheTokensBought({ b, initialOpen = false }: { b: FinanceBought; initialOpen?: boolean }) {
+  const [open, setOpen] = useState(initialOpen);
+  const rows = open ? b.rows : b.rows.slice(0, BOUGHT_FOLD);
+  const more = b.rows.length - BOUGHT_FOLD;
+  const c = b.boughtCheck;
+  return (
+    <Section title="What the tokens bought" id="bank-bought">
+      <p className="bought-summary">{boughtSummary(b)}</p>
+      {b.rows.length ? (
+        <table className="table spend-table bought-table">
+          <thead><tr><th>Grant</th><th>{ADJ}</th><th>What it shipped</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className={`bought-row bought-${r.outcomeGroup}`}>
+                <td className="spend-name"><a href={`#/grant/${r.id}`}>{r.title}</a><span className="spend-grant-line muted">{[r.building, `closed ${r.closedAt.slice(0, 10)}`, r.outcomeGroup === "done" ? "done" : r.outcome ?? "cut"].filter(Boolean).join(" · ")}</span></td>
+                <td className="spend-tokens">{n(r.tokens)}</td>
+                <td className="bought-what"><BoughtWhat r={r} /></td>
+              </tr>
+            ))}
+            {more > 0 ? <tr><td colSpan={3}><button type="button" className="link" aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? `Show the latest ${BOUGHT_FOLD}` : `Show all ${n(b.rows.length)} grants`}</button></td></tr> : null}
+          </tbody>
+          <tfoot><tr><td>Total, {plural(b.totals.grants, "grant")}</td><td className="spend-tokens"><b>{n(b.totals.tokens)}</b></td><td /></tr></tfoot>
+        </table>
+      ) : null}
+      <CheckFold checks={[c]}>
+        <div className={c.ok ? "finance-check ok bought-check" : "error-line"} role="status">
+          {c.ok ? "✓ " : "✗ "}These rows sum to {n(c.rowsSum)}, the same grants&apos; rows in the spending table below sum to {n(c.spendSum)}{c.ok ? "; done + cut = the total" : ` (differs by ${n(c.diff)}${c.outcomeDiff ? `; done + cut differs by ${n(c.outcomeDiff)}` : ""})`} ({c.identity})
+        </div>
+      </CheckFold>
+    </Section>
+  );
 }
 
 /** One level of the drill-down: breadcrumb, one table (name · sessions · today on top · adj. tokens · $ · share), the checks. */
