@@ -1082,6 +1082,10 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .bank-about .bank-note { margin: 0 0 10px; }
 .bank-about .bank-note > b { display: block; margin-bottom: 2px; }
 .bank-about .finance-terms { margin: 12px 0; }
+.bank-about-fold > summary { cursor: pointer; margin-bottom: 10px; }
+.bank-about-fold > summary > h4 { display: inline; margin-right: 6px; }
+.bank-about-lead { display: block; margin-top: 4px; line-height: 1.5; }
+.bank-about-fold[open] > summary { margin-bottom: 8px; }
 .bank-selected { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 
 /* the in-tray as a list (Mitchell's flag dc_2hllscunfx): one line per item */

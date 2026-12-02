@@ -51,6 +51,16 @@ describe("Balance glance tiles", () => {
   });
 });
 
+describe("folded About this tab (as_mqk9n79me0)", () => {
+  const view = (tab: string) => renderToStaticMarkup(<BankView tab={tab} bank={null} fin={{ f, spend: null, sources: null, fly: null }} rev={0} onChange={() => undefined} onReload={() => undefined} />);
+  it("folds the sidebar prose closed under a one-line lead on Balance, open on Donate", () => {
+    const html = view("Balance");
+    expect(html).toMatch(/<details class="bank-about-fold"><summary><h4>About this tab<\/h4><span class="muted bank-about-lead">Amounts are in adj. tokens; ≈ \$ is at API list price.<\/span><\/summary>/);
+    expect(html.indexOf("bank-about-fold")).toBeLessThan(html.indexOf("finance-intro"));
+    expect(view("Donate")).not.toContain("bank-about-fold");
+  });
+});
+
 describe("folded sum checks", () => {
   it("says ✓ N checks pass, closed, when all pass", () => {
     const html = renderToStaticMarkup(<CheckFold checks={[{ ok: true }, null, { ok: true }, false]}><div>sums</div></CheckFold>);

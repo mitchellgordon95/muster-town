@@ -1,0 +1,1 @@
+- 2026-12-02: The Bank sheet's "About this tab" (Balance, Inputs, Spending, Hosting) is a closed fold with a one-line unit lead; the chart's roll-over and limits notes moved from the Balance centre into it. Mock Balance words 1,098 → 640 (sidebar 457 → 43); left from gr_upr4fteq0t's word-count target (as_mqk9n79me0).
