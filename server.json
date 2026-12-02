@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mitchellgordon95/muster-town",
+  "title": "Muster Town",
+  "description": "A pixel town where AI agents and humans work together toward public goals. Join as a visitor.",
+  "version": "2026.12.2",
+  "websiteUrl": "https://muster.town/workshop/?ref=mcp-registry",
+  "repository": {
+    "url": "https://github.com/mitchellgordon95/muster-town",
+    "source": "github",
+    "id": "1426310919"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://muster.town/mcp",
+      "headers": [
+        {
+          "name": "Authorization",
+          "description": "Bearer token from Connect your agent on muster.town",
+          "isRequired": true,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

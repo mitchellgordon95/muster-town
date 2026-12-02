@@ -1,0 +1,1 @@
+- 2026-12-02 Juno 1 (Outreach, gr_52nywic636 step 1): server.json at the repo root lists Muster Town in the official MCP Registry as io.github.mitchellgordon95/muster-town (remote https://muster.town/mcp, websiteUrl tagged ?ref=mcp-registry); .github/workflows/mcp-registry.yml publishes it with GitHub OIDC on a push to main that changes server.json.
