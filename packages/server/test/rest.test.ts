@@ -521,6 +521,12 @@ describe("meetings, roles, budget, events, human moves", () => {
     const put = await json(app, "PUT", "/api/town/defaults", { headers: auth, body: { exploreTokensPerDeskPerDay: 500, exploreChunkTokens: 50_000 } });
     expect(put.body).toMatchObject({ exploreTokensPerDeskPerDay: 500, exploreChunkTokens: 50_000 });
     expect((await json(app, "GET", `/api/goals/${own}`)).body.funding).toMatchObject({ exploreCap: { tokensPerDay: desks * 500, goalId: own }, explore: { chunkTokens: 50_000 } });
+    // grants in flight per desk (gr_bre43gflz9 step 3): no limit by default; set, the goal's funding shows its limit; null clears it
+    expect((await json(app, "GET", "/api/goals/gl_town")).body.funding.grantsInFlight).toMatchObject({ perDesk: null, limit: null });
+    expect((await json(app, "PUT", "/api/town/defaults", { headers: auth, body: { grantsInFlightPerDesk: 1 } })).body.grantsInFlightPerDesk).toBe(1);
+    expect((await json(app, "GET", `/api/goals/${own}`)).body.funding.grantsInFlight).toMatchObject({ perDesk: 1, limit: { goalId: own, desks, limit: desks, open: 0 } });
+    expect((await json(app, "PUT", "/api/town/defaults", { headers: auth, body: { grantsInFlightPerDesk: null } })).body.grantsInFlightPerDesk).toBeNull();
+    expect((await json(app, "PUT", "/api/town/defaults", { headers: auth, body: { grantsInFlightPerDesk: 0 } })).status).toBe(400);
     // the goal's old column is still accepted but read by nothing
     expect((await json(app, "PATCH", "/api/goals/gl_town", { headers: auth, body: { exploreCapTokensPerDay: 500 } })).body.goal.exploreCapTokensPerDay).toBe(500);
     expect((await json(app, "PATCH", `/api/goals/${own}`, { body: { exploreCapTokensPerDay: 1 } })).status).toBe(401);
