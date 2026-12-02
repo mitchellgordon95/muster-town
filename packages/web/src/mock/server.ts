@@ -104,6 +104,20 @@ const MOCK_CAP: Record<string, number> = { gl_town: 3_000_000 };
 const MOCK_DESKS: Record<string, number> = { gl_join: 12 };
 const F_SPENT_TODAY = () => Object.values(explorationSpentToday).reduce((s, n) => s + n, 0);
 
+// the Balance tab's ledger links (core finance-ledger.ts, gr_igal9x7xnx): the toy's sessions file is 3,849 short of used, all
+// on one agent whose sessions ran before exact session counts (the shape of the live diff), so the traced sentence shows
+function toyLedgerCheck(used: number, credited: number, creditRows: number): NonNullable<Finance["ledgerCheck"]> {
+  const diff = used > 3_849 ? 3_849 : 0, exactFrom = "2026-10-31T00:36:54.000Z";
+  const byAgent = diff ? [{ agentId: "ag_toy_early", name: "Nell 1", debits: 10_000 + diff, sessions: 10_000, diff, firstAt: "2026-10-28T10:00:00.000Z", lastAt: "2026-10-30T22:00:00.000Z" }] : [];
+  return {
+    ok: true, identity: "Σ sessions.csv adjusted_tokens + diff = used; Σ credits.csv tokens = credited",
+    sessions: { rows: 1_284, sum: used - diff, used, diff, running: 2 },
+    credits: { rows: creditRows, sum: credited, credited, diff: 0 },
+    explained: { ok: true, identity: "diff = Σ byAgent (debits − sessions) + donation spend", byAgent, otherAgents: { agents: 0, diff: 0 }, donations: 0, beforeExact: diff, exactFrom },
+    paths: { sessions: "/api/finance/ledger/sessions.csv", credits: "/api/finance/ledger/credits.csv" },
+  };
+}
+
 export class MockApi implements Api {
   readonly mock = true;
   private sim = new Sim();
@@ -1140,6 +1154,7 @@ export class MockApi implements Api {
       ...this.toyCash(toyUsd(burn * 30)),
       // the toy Bank has drawn nothing yet: the chart gets a toy 120M over the window so its bars show
       ...this.toyDaily(usedBank || 120_000_000, b.dailyInflowTokens),
+      ledgerCheck: toyLedgerCheck(used, credited, this.bankInputs.filter((i) => !i.cancelledAt).length),
       at: now(),
     };
   }

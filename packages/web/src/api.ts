@@ -166,7 +166,23 @@ export interface Finance {
   limitsCheck?: { ok: boolean; diff: number; overDays: number; noEnd: number; identity: string };
   /** past days use today's headcounts and cap; held work is today's only */
   limitsNote?: string;
+  /** what the two ledger CSV files add up to against used and credited, and where any sessions diff sits (core finance-ledger.ts, gr_igal9x7xnx); absent from an older server */
+  ledgerCheck?: FinanceLedgerCheck;
   at: string;
+}
+/** One agent whose Bank debits differ from its sessions in sessions.csv (diff = debits − sessions). */
+export interface LedgerAgentDiff { agentId: string; name: string; debits: number; sessions: number; diff: number; firstAt: string | null; lastAt: string | null }
+/**
+ * `GET /api/finance` `ledgerCheck`: Σ sessions.csv adjusted_tokens + sessions.diff = used; Σ credits.csv tokens = credited.
+ * sessions.diff = Σ explained.byAgent diff + otherAgents.diff + donations (explained.ok); beforeExact = the part on agents
+ * whose sessions all started before exactFrom.
+ */
+export interface FinanceLedgerCheck {
+  ok: boolean; identity: string;
+  sessions: { rows: number; sum: number; used: number; diff: number; running: number };
+  credits: { rows: number; sum: number; credited: number; diff: number };
+  explained: { ok: boolean; identity: string; byAgent: LedgerAgentDiff[]; otherAgents: { agents: number; diff: number }; donations: number; beforeExact: number; exactFrom: string };
+  paths: { sessions: string; credits: string };
 }
 /** One window of `utilization`: the subscription credits created in it; used + expired + left = credited, per credit. */
 export interface UtilizationWindow {

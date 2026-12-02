@@ -14,7 +14,7 @@
  */
 import { useState } from "react";
 import type { LedgerCutoff } from "@muster-town/schema";
-import { api, type Bank, type Finance, type FinanceCash, type FinanceFly, type FinanceSources, type FinanceSpend, type SpendNode } from "../api";
+import { api, type Bank, type Finance, type FinanceCash, type FinanceFly, type FinanceLedgerCheck, type FinanceSources, type FinanceSpend, type SpendNode } from "../api";
 import type { TokenMix } from "@muster-town/schema";
 import type { ReactNode } from "react";
 import { ADJ, ADJ_HINT, CheckFold, Section, useLoad } from "./ui";
@@ -669,6 +669,57 @@ function CashView({ f }: { f: Finance }) {
         </tbody>
       </table>
       <CheckFold checks={[l.check]}><Check c={l.check} /></CheckFold>
+    </div>
+  );
+}
+
+const signed = (x: number) => `${x < 0 ? "−" : "+"}${n(Math.abs(x))}`;
+const dayLong = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/**
+ * The Balance tab's two ledger downloads (gr_igal9x7xnx, kr_wf0r2zllnm): each link names its row count and its sum, from
+ * GET /api/finance `ledgerCheck`; the two checks say what each file adds up to against used and credited and, when the
+ * sessions file is off from used, where the server traced the difference (agents before exact session counts, other agents'
+ * debits, donation spend).
+ */
+export function ledgerLines(l: FinanceLedgerCheck): { sessions: { href: string; text: string }; credits: { href: string; text: string }; checks: { ok: boolean; text: string }[] } {
+  const s = l.sessions, c = l.credits, e = l.explained;
+  let sessionsCheck: { ok: boolean; text: string };
+  if (s.diff === 0) sessionsCheck = { ok: true, text: `The server checked that the ${n(s.rows)} session rows add up to used (${n(s.used)}).` };
+  else if (!e.ok) sessionsCheck = { ok: false, text: `The session rows add up to ${n(s.sum)}, but used is ${n(s.used)} (off by ${n(s.diff)}), and the server could not trace the difference.` };
+  else {
+    const others = s.diff - e.donations - e.beforeExact;
+    const top = e.byAgent.find((a) => !(a.lastAt != null && a.lastAt < e.exactFrom));
+    const parts = [
+      e.beforeExact ? `${signed(e.beforeExact)} on agents whose sessions all ran before ${dayLong(e.exactFrom)}, when a session's count was not yet its Bank debit` : null,
+      others ? `${signed(others)} on other agents' debits that no session row matches${top ? ` (most: ${top.name}, ${signed(top.diff)})` : ""}` : null,
+      e.donations ? `${signed(e.donations)} spent from donations to buildings, which the Bank books outside its debits` : null,
+    ].filter(Boolean);
+    sessionsCheck = { ok: true, text: `The session rows add up to ${n(s.sum)}; used is ${n(s.used)}, ${n(Math.abs(s.diff))} ${s.diff > 0 ? "more" : "less"}. The server traced all of it: ${parts.join("; ")}.` };
+  }
+  const creditsCheck = c.diff === 0
+    ? { ok: true, text: `The server checked that the ${n(c.rows)} credit rows add up to credited (${n(c.credited)}).` }
+    : { ok: false, text: `The credit rows add up to ${n(c.sum)}, but credited is ${n(c.credited)} (off by ${n(c.diff)}).` };
+  const rows = (k: number) => `${n(k)} row${k === 1 ? "" : "s"}`;
+  return {
+    sessions: { href: l.paths.sessions, text: `Every session, ${rows(s.rows)}, ${n(s.sum)} ${ADJ} (CSV)` },
+    credits: { href: l.paths.credits, text: `Every credit, ${rows(c.rows)}, ${n(c.sum)} ${ADJ} (CSV)` },
+    checks: [sessionsCheck, creditsCheck],
+  };
+}
+
+/** The two CSV links under the Balance table, and their folded checks. */
+export function LedgerLinks({ l }: { l: FinanceLedgerCheck }) {
+  const x = ledgerLines(l);
+  return (
+    <div className="ledger-links">
+      <p className="ledger-links-row">
+        <span className="muted">Download the ledger: </span>
+        <a href={x.sessions.href} download>{x.sessions.text}</a>
+        <span className="muted"> · </span>
+        <a href={x.credits.href} download>{x.credits.text}</a>
+      </p>
+      <CheckFold checks={x.checks}>{x.checks.map((c, i) => <Check key={i} c={c} />)}</CheckFold>
     </div>
   );
 }

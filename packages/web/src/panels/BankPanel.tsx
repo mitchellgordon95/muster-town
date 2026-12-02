@@ -12,7 +12,7 @@ import { useState, type ReactNode } from "react";
 import { api, type Bank } from "../api";
 import { useTown } from "../state";
 import { BankContributors, BankInputs, BankInputsAbout, BankStreamsSection, Donate, DonateAbout, FundingNow } from "./BankFunding";
-import { FinanceFooter, FinanceIntro, GlanceRow, InputCredits, FinanceTerms, LedgerCutoffNote, FlyAbout, FlyView, ProjectionAbout, ProjectionView, SourcesAbout, SourcesView, SpendingAbout, TokensAbout, TokensView, type FinanceData } from "./BankFinance";
+import { FinanceFooter, FinanceIntro, GlanceRow, InputCredits, FinanceTerms, LedgerCutoffNote, FlyAbout, FlyView, LedgerLinks, ProjectionAbout, ProjectionView, SourcesAbout, SourcesView, SpendingAbout, TokensAbout, TokensView, type FinanceData } from "./BankFinance";
 import { DailyAbout, DailyChart } from "./BankDaily";
 import { FreeTokensSum } from "./FreeTokens";
 import { UptimeBlock } from "./Uptime";
@@ -112,6 +112,7 @@ function BankTab({ tab, bank, fin, rev, onChange, onReload, picked, onPick }: Vi
             </tbody>
           </table>
         )}
+        {fin?.f.ledgerCheck ? <LedgerLinks l={fin.f.ledgerCheck} /> : null}
       </Section>
       {fin ? <ProjectionView f={fin.f} /> : null}
       {bank ? <BankContributors bank={bank} /> : null}

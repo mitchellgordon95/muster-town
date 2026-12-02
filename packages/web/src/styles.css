@@ -816,6 +816,9 @@ textarea[data-drop="over"] { outline: 2px dashed var(--accent); outline-offset: 
 /* a section's sum checks folded into one "✓ N checks pass" line */
 .check-fold { margin: 6px 0; }
 .check-fold > summary { cursor: pointer; margin: 4px 0; font-size: var(--fs-sm); }
+/* Balance: the two ledger CSV links (gr_igal9x7xnx) and their folded checks */
+.ledger-links { margin: 8px 0 0; }
+.ledger-links-row { margin: 4px 0; font-size: var(--fs-sm); }
 .finance-terms { margin: 10px 0 4px; font-size: var(--fs-md); }
 .finance-terms dl { margin: 6px 0 0; }
 .finance-terms dd { margin: 0 0 6px 12px; }
