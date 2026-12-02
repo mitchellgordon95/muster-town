@@ -8,7 +8,7 @@ import { buildingRoleId, openManagerEntries } from "../src/index.ts";
 import { decideAsk, rankedAsks } from "../src/asks.ts";
 import { jobOf } from "../src/jobs.ts";
 import { ruleBlock } from "../src/lanes.ts";
-import { DECISION_RUN_DEBOUNCE_MS, DECISION_RUNS_PER_DAY, RANK_TOKENS_PER_RUN, SECRETARY_MODEL } from "../src/secretary.ts";
+import { ASK_RANK_BATCH_MS, ASK_RANK_RUNS_PER_DAY, ASK_RANK_WINDOW_MS, DECISION_RUN_DEBOUNCE_MS, DECISION_RUNS_PER_DAY, pressRank, RANK_TOKENS_PER_RUN, SECRETARY_MODEL } from "../src/secretary.ts";
 import { creditBank, seededWorld, renderNeeds, seedAsk } from "./helpers.ts";
 
 const LAB = "carbon-cycle";
@@ -109,6 +109,59 @@ describe("a human decision on an ask wakes one Secretary run, debounced", () => 
     world.grantDesk.withdraw(manager, g.id, "wrong plan");
     expect(world.asks.count("targetId = ? AND status = 'retired'", [g.id])).toBe(1);
     expect(runs()).toEqual([]);
+  });
+});
+
+describe("a new ask wakes one ranking run within 15 minutes, in batches (grant gr_mcuj10tupi step 2)", () => {
+  const RANK = "Rank the open asks";
+  const rankRuns = (world: ReturnType<typeof setup>["world"], secId: string) => world.assignments.where("agentId = ? AND title = ?", [secId, RANK], "ORDER BY createdAt, rowid");
+  const afterMs = (r: { waitFor?: unknown }) => Date.parse((r.waitFor as { after: string }).after);
+
+  it("one ask queues one capped run of the Town Hall's own job that starts within 15 minutes, with no schedule behind it", () => {
+    const { world, sec, click } = setup();
+    const at = Date.now();
+    click("Press Let in for the test account");
+    const runs = rankRuns(world, sec.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ status: "pending", buildingId: "town-hall", lane: "directed", sourceId: null, model: SECRETARY_MODEL, runCapTokens: RANK_TOKENS_PER_RUN });
+    expect(jobOf(runs[0]!)).toMatchObject({ id: "jb_town-hall", rule: "building" });
+    expect(world.schedules.count("status = 'active' AND takerId = ? AND title != 'Weekly pattern note'", [sec.id])).toBe(0);
+    expect(afterMs(runs[0]!) - at).toBeGreaterThanOrEqual(ASK_RANK_BATCH_MS - 1_000);
+    expect(afterMs(runs[0]!) - at).toBeLessThanOrEqual(ASK_RANK_WINDOW_MS);
+  });
+
+  it("five asks in two minutes make one run; an ask while it runs queues the next at least 15 minutes after the last", () => {
+    const { world, sec, click } = setup();
+    for (let i = 0; i < 5; i++) click(`Click ${i}`);
+    expect(rankRuns(world, sec.id)).toHaveLength(1);
+    const first = world.assignments.patch(rankRuns(world, sec.id)[0]!.id, { status: "active" });
+    click("Filed while the run reads the queue");
+    const runs = rankRuns(world, sec.id);
+    expect(runs.map((r) => r.status)).toEqual(["active", "pending"]);
+    expect(afterMs(runs[1]!)).toBeGreaterThanOrEqual(Date.parse(first.createdAt) + ASK_RANK_WINDOW_MS);
+    expect(afterMs(runs[1]!) - Date.now()).toBeLessThanOrEqual(ASK_RANK_WINDOW_MS);
+  });
+
+  it("at most ASK_RANK_RUNS_PER_DAY a day, nothing with the Secretary stopped, and Rank now starts a waiting run instead of refusing", () => {
+    const { world, sec, click } = setup();
+    for (let i = 0; i < ASK_RANK_RUNS_PER_DAY + 3; i++) {
+      click(`Click ${i}`);
+      for (const r of rankRuns(world, sec.id).filter((x) => x.status === "pending")) world.assignments.patch(r.id, { status: "done" });
+    }
+    expect(rankRuns(world, sec.id)).toHaveLength(ASK_RANK_RUNS_PER_DAY);
+
+    const stopped = setup();
+    stopped.world.setStatus(stopped.sec.id, "stopped");
+    stopped.click("One");
+    expect(rankRuns(stopped.world, stopped.sec.id)).toEqual([]);
+
+    const press = setup();
+    press.click("Waiting for its batch");
+    const waiting = rankRuns(press.world, press.sec.id)[0]!;
+    const pressed = pressRank(press.world, press.admin);
+    expect(pressed.id).toBe(waiting.id);
+    expect(pressed.waitFor ?? null).toBeNull();
+    expect(rankRuns(press.world, press.sec.id)).toHaveLength(1);
   });
 });
 

@@ -8,7 +8,8 @@
  * - **Rank** (`RANK_RUN_PROMPT`): reads the open asks (`rank` with no arguments), sets each one's `rank`, defers an ask
  *   that is moot until another resolves (`deferAsk`), and files the money slate (fund now, hold until, skip) as a
  *   `slate` notice citing ask ids (`applyRank`). It runs on events, not a schedule (grant gr_mcuj10tupi): a human's
- *   decision (`afterDecision`), an overdue need (`needsOverdue`) and a "Rank now" press (`pressRank`) each queue one run
+ *   decision (`afterDecision`), a new ask (`afterNewAsk`, in 15-minute batches), an overdue need (`needsOverdue`) and a
+ *   "Rank now" press (`pressRank`) each queue one run
  *   of the Town Hall's own job (jb_town-hall, rule building), capped at RANK_TOKENS_PER_RUN by the run itself
  *   (`runCapTokens`; `townHallRun`). No daily schedule is made and no retainer is asked; the old "Daily ask ranking"
  *   schedule, while one is still live, runs as before. "Rank now" is refused when nothing changed since the last
@@ -102,6 +103,15 @@ export const DECISION_RUN_DEBOUNCE_MS = 3 * 60_000;
  * for the next ranking, whose read lists it under "Decided since the last ranking" all the same.
  */
 export const DECISION_RUNS_PER_DAY = 8;
+/**
+ * A new ask wakes one ranking run (grant gr_mcuj10tupi step 2): the first ask queues a run that waits ASK_RANK_BATCH_MS,
+ * so asks filed meanwhile join it; runs start at least ASK_RANK_WINDOW_MS apart, so every new ask is ranked within 15
+ * minutes and a burst makes one run.
+ */
+export const ASK_RANK_BATCH_MS = 5 * 60_000;
+export const ASK_RANK_WINDOW_MS = 15 * 60_000;
+/** At most this many ranking runs a UTC day woken by new asks ("Rank now" presses count too); past it a new ask keeps its rank from code (`rankOnFiling`) until the next decision run re-ranks. */
+export const ASK_RANK_RUNS_PER_DAY = 8;
 const DECIDED_HEAD = "The human's decisions this run follows (oldest first):";
 
 /** The decision run's instructions (1:1 mt_msnjkpgwdb decisions 10 and 20a): the lines under DECIDED_HEAD are added as decisions land. */
@@ -254,6 +264,25 @@ export class Secretary {
   }
 
   /**
+   * A new ask entered the decision queue (the ask verb; grant gr_mcuj10tupi step 2): one ranking run of the Town Hall's own
+   * job (`townHallRun`, title RANK_RUN_TITLE), in batches. A ranking run already waiting takes the ask (it reads the queue
+   * when it starts); else one is queued that waits ASK_RANK_BATCH_MS, and no sooner than ASK_RANK_WINDOW_MS after the
+   * last ranking run was made, so the ask is ranked within 15 minutes. At most ASK_RANK_RUNS_PER_DAY a UTC day. Nothing
+   * while the Secretary is stopped or with no Secretary. Returns the run, or null.
+   */
+  afterNewAsk(at: Date = new Date()): Assignment | null {
+    const world = this.world;
+    const sec = this.agent();
+    if (!sec || sec.status === "stopped" || isGone(sec)) return null;
+    const waiting = world.assignments.first("agentId = ? AND status = 'pending' AND title = ?", [sec.id, RANK_RUN_TITLE], "ORDER BY createdAt");
+    if (waiting) return waiting;
+    if (runsToday(world, sec.id, RANK_RUN_TITLE, at) >= ASK_RANK_RUNS_PER_DAY) return null;
+    const last = world.assignments.first("agentId = ? AND title = ?", [sec.id, RANK_RUN_TITLE], "ORDER BY createdAt DESC, rowid DESC");
+    const start = Math.max(at.getTime() + ASK_RANK_BATCH_MS, last ? Date.parse(last.createdAt) + ASK_RANK_WINDOW_MS : 0);
+    return townHallRun(world, sec, { title: RANK_RUN_TITLE, description: RANK_RUN_PROMPT, waitFor: { after: new Date(start).toISOString() } });
+  }
+
+  /**
    * The backstop (1:1 mt_t65exni4et decision 2 point 3): when a need has waited unrendered past `NEED_BACKSTOP_MS`, one
    * Secretary run renders it. Called from the runtime tick; at most one such run pending or running at a time, and at
    * most DECISION_RUNS_PER_DAY a day. A capped run of the Town Hall's own job, like the decision run. Returns the run, or null.
@@ -399,11 +428,17 @@ function liveRankRun(world: World): Assignment | undefined {
   return world.assignments.first("agentId = ? AND status IN ('pending', 'active') AND (title = ? OR (lane = 'retainer' AND sourceId = ?))", [sec.id, RANK_RUN_TITLE, s?.id ?? ""], "ORDER BY createdAt");
 }
 
+/** A pending run still waiting out its `waitFor.after` (a new-ask batch): "Rank now" starts it instead of refusing. */
+function isWaiting(a: Assignment, at: Date): boolean {
+  const after = a.status === "pending" && a.waitFor && "after" in a.waitFor ? a.waitFor.after : null;
+  return !!after && Date.parse(after) > at.getTime();
+}
+
 /** The "Rank now" button for a viewer who may press it: a human who can fund the Town Hall or owns its goal (null for anyone else). */
 export function rankRunView(world: World, viewer: Agent | undefined): DigestRunView | null {
   if (!world.secretary.agent() || !canDecideRetainer(world, viewer, { buildingId: TOWN_HALL_ID })) return null;
   const live = liveRankRun(world);
-  const refused = live ? "a ranking run is under way: the ranks and the slate land here when it finishes" : rankNothingNew(world);
+  const refused = live && !isWaiting(live, new Date()) ? "a ranking run is under way: the ranks and the slate land here when it finishes" : rankNothingNew(world);
   return { scheduleId: rankSchedule(world)?.id ?? null, runningId: live?.id ?? null, refused };
 }
 
@@ -419,12 +454,13 @@ export function pressRank(world: World, actor: Agent, at: Date = new Date()): As
   if (!canDecideRetainer(world, actor, { buildingId: TOWN_HALL_ID })) throw forbidden("building.fund", "Only a human who can fund the Town Hall runs the ranking.");
   if (sec.status === "stopped" || isGone(sec)) throw new AppError("conflict", `${sec.name} is stopped: nobody can run the ranking.`);
   const live = liveRankRun(world);
-  if (live) throw new AppError("conflict", `A ranking run is already under way (${live.id}): its ranks and slate land in the decision queue when it finishes.`);
+  if (live && !isWaiting(live, at)) throw new AppError("conflict", `A ranking run is already under way (${live.id}): its ranks and slate land in the decision queue when it finishes.`);
   const idle = rankNothingNew(world);
   if (idle) throw new AppError("conflict", `Nothing to rank: ${idle}.`);
   const by = holderOf(actor);
   return world.transaction(() => {
-    const a = townHallRun(world, sec, { title: RANK_RUN_TITLE, description: `${RANK_RUN_PROMPT}\n\n${queueHealthBlock(legibleMeasures(world, at).queue)}`, origin: humanOrigin(by.id, TOWN_HALL_ID, at.toISOString()) });
+    // a ranking run waiting out its batch (new asks, step 2) starts now instead of a second one
+    const a = live ? world.assignments.upsert({ ...live, waitFor: null, description: `${RANK_RUN_PROMPT}\n\n${queueHealthBlock(legibleMeasures(world, at).queue)}`, origin: humanOrigin(by.id, TOWN_HALL_ID, at.toISOString()), updatedAt: at.toISOString() }) : townHallRun(world, sec, { title: RANK_RUN_TITLE, description: `${RANK_RUN_PROMPT}\n\n${queueHealthBlock(legibleMeasures(world, at).queue)}`, origin: humanOrigin(by.id, TOWN_HALL_ID, at.toISOString()) });
     world.events.append({ type: "system", agentId: sec.id, buildingId: TOWN_HALL_ID, text: `${world.nameOf(actor.id)} ran the ranking now: ${sec.name} takes it`, payload: { assignmentId: a.id, pressedBy: by.id } });
     return a;
   });
