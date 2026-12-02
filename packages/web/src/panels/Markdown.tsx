@@ -135,6 +135,8 @@ export function loadKrTexts(): Promise<void> {
 }
 /** Assignment, meeting and doc titles by id, for labelling as_, mt_ and dc_ links the store doesn't hold (past meetings, other buildings' work, older docs): fetched (GET /api/assignments/:id, /api/meetings/:id, /api/docs/:id) once per id a text cites. */
 const fetchedTitles = new Map<string, string>();
+/** A fetched doc's type (report, flag, meeting-notes…), for the word beside a `RefLink`. */
+const fetchedDocTypes = new Map<string, string>();
 const titleAsked = new Set<string>();
 const FETCH_ID_RE = /\b(?:as|mt|dc|gr|ak)_[a-z0-9]{10}\b/g;
 /** What a schedule (sc_) or goal proposal (gp_) belongs to: the grant, building or goal its link opens; filled from GET /api/scheduled and /api/goal-proposals once a text cites one. */
@@ -180,7 +182,7 @@ function loadFetchedTitles(text: string) {
   for (const id of want) {
     titleAsked.add(id);
     if (id.startsWith("gr_")) { api().grant(id).then(rememberGrant, () => undefined); continue; }
-    const title = id.startsWith("ak_") ? api().getAsk(id, true).then((a) => a.title) : id.startsWith("as_") ? api().assignmentCard(id).then((a) => a.title) : id.startsWith("dc_") ? api().doc(id).then((d) => d.title) : api().meeting(id).then((m) => m.title);
+    const title = id.startsWith("ak_") ? api().getAsk(id, true).then((a) => a.title) : id.startsWith("as_") ? api().assignmentCard(id).then((a) => a.title) : id.startsWith("dc_") ? api().doc(id).then((d) => { fetchedDocTypes.set(id, d.type); return d.title; }) : api().meeting(id).then((m) => m.title);
     title.then((t) => rememberAssignmentTitle(id, t), () => undefined);
   }
 }
@@ -288,6 +290,20 @@ export function DocText({ text, newTab }: { text: string; newTab?: boolean }) {
 const mutedClass = "doc-id muted-id";
 function MutedId({ id }: { id: string }) {
   return <span className={mutedClass} title={idTitle(id, null)}>{id}</span>;
+}
+
+const REF_WORD: Record<string, string> = { gr: "grant", mt: "meeting", ag: "agent", bl: "building", kr: "key result", gl: "goal", as: "assignment", se: "session", ak: "ask" };
+/** What an id is, in a word: a grant, a report, a flag, an ask… (a doc by its type once fetched, "doc" before). */
+function refWord(id: string): string {
+  if (id.startsWith("dc_")) return (store.state.docs[id]?.type ?? fetchedDocTypes.get(id) ?? "doc").replace("-", " ");
+  return REF_WORD[id.slice(0, 2)] ?? "";
+}
+
+/** An id as its name and, muted after it, what it is ("The town records browser errors itself · grant"): a notice's refs in the feed (gr_p875127exg). */
+export function RefLink({ id }: { id: string }) {
+  useIdLabels(id);
+  const word = refWord(id);
+  return <span className="ref-link"><DocText text={id} />{word ? <span className="muted"> {word}</span> : null}</span>;
 }
 
 /** One id as a link (panels that show a single id: a fork's assignment and session, a schedule's lane, an assignment card's fields). */
