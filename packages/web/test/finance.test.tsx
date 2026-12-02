@@ -1,3 +1,4 @@
+import { MockApi } from "../src/mock/server";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Finance, FinanceFly, FinanceSources, FinanceSpend, LaneKindRow, ManagerWakes, SpendByLaneKind, SpendNode } from "../src/api";
@@ -5,7 +6,7 @@ import { approxUsd, stepLine, stepsCheckLine, stepsSentence, cashLines, InputCre
 import { BANK_TABS, type TokenMix } from "@muster-town/schema";
 import { BankView } from "../src/panels/BankPanel";
 import { StepStrip, stepSpend } from "../src/panels/StepStrip";
-import { LaneKind, ManagerWakesLines, wakeLine, spendLevel, spendPick, spendTrail } from "../src/panels/BankSpending";
+import { LaneKind, ManagerWakesLines, wakeLine, hasKids, spendLevel, spendPick, spendTrail, withBuilding } from "../src/panels/BankSpending";
 import { HiddenToggle, pickRow } from "../src/panels/BankFunding";
 import { FreeTokensSum, freeBreakdown } from "../src/panels/FreeTokens";
 import { PlansPaidForView } from "../src/panels/BankFees";
@@ -229,6 +230,28 @@ describe("finance page: spending", () => {
     expect(lv.crumbs.map((r) => r.id)).toEqual(["workshop"]);
     expect(lv.rows).toHaveLength(3);
     expect(spendPick(["workshop", "gr_a"])).toBe("spend:workshop/gr_a");
+  });
+  it("the default spend sends the top level only (gr_8c049oph8k): a counted building still opens, and its fetched tree splices in with the same totals", () => {
+    const top = sp.rows.map(({ children, ...r }) => (children?.length ? { ...r, childCount: children.length } : r));
+    expect(top.reduce((t, r) => t + r.tokens, 0)).toBe(sp.rows.reduce((t, r) => t + r.tokens, 0));
+    expect(hasKids(top[0])).toBe(true);
+    expect(top.filter((r) => r.kind !== "building").some(hasKids)).toBe(false);
+    // before the tree arrives the building is a crumb with no rows yet, not a leaf
+    expect(spendLevel(top, spendTrail(top, "spend:workshop"))).toEqual({ crumbs: [top[0]], rows: [] });
+    const rows = withBuilding(top, sp.rows[0]);
+    expect(rows[0]).toBe(sp.rows[0]);
+    expect(rows.slice(1)).toEqual(top.slice(1));
+    expect(spendTrail(rows, "spend:workshop/gr_a/as_a").map((r) => r.id)).toEqual(["workshop", "gr_a", "as_a"]);
+    expect(withBuilding(top, null)).toBe(top);
+  });
+  it("the toy API matches the server: top-level rows with childCount, a building's tree on demand", async () => {
+    const api = new MockApi();
+    const def = await api.financeSpend();
+    expect(def.rows.every((r) => r.children === undefined)).toBe(true);
+    const b = def.rows.find((r) => r.kind === "building" && r.childCount)!;
+    const { row } = await api.financeSpendBuilding(b.id!);
+    expect(row.tokens).toBe(b.tokens);
+    expect(row.children).toHaveLength(b.childCount!);
   });
   it("puts the picked row's detail in the sidebar, none in the centre: a building, a grant, an assignment, a synthetic row", () => {
     const b = sideOf(spendAt("spend:workshop", sp));

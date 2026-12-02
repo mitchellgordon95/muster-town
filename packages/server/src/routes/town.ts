@@ -1,4 +1,4 @@
-import { AppError, badRequest, openManagerEntries, LANE_KIND_WINDOWS, type LaneKindWindow, BANK_ACCOUNTING, BANK_MODEL, deskPreset, deskSizeFor, type World, buildingStats, accessContext, canDirect, accessRequestOf, defaultDirectGoal, directGrantsOf, grantDirect, membersView, revokeDirect, boardWithTownDocs, canInteract, decideAccess, resetOwnAccount, pendingAccessRequests, deskSlotRows, requestAccess, townManagerShares, sessionView, sessionListUsd, cents, setDeskSlot, cabinetCounts, cabinetDocs, reportChains, reviewDeck, presentedReviewDeck, intrayRoutes, funderWeek, rankRunView, listNotices, stepCalibration, legibleMeasures, operatingManualDoc, researchSessionOf } from "@muster-town/core";
+import { AppError, badRequest, openManagerEntries, LANE_KIND_WINDOWS, type LaneKindWindow, BANK_ACCOUNTING, BANK_MODEL, deskPreset, deskSizeFor, type World, buildingStats, accessContext, canDirect, accessRequestOf, defaultDirectGoal, directGrantsOf, grantDirect, membersView, revokeDirect, boardWithTownDocs, canInteract, decideAccess, resetOwnAccount, pendingAccessRequests, deskSlotRows, requestAccess, townManagerShares, spendTopRows, spendBuildingRow, sessionView, sessionListUsd, cents, setDeskSlot, cabinetCounts, cabinetDocs, reportChains, reviewDeck, presentedReviewDeck, intrayRoutes, funderWeek, rankRunView, listNotices, stepCalibration, legibleMeasures, operatingManualDoc, researchSessionOf } from "@muster-town/core";
 import { funderSlide, AccessDecisionInput, DirectGrantInput, AccessRequestInput, AddBankFee, AddBankInput, EndBankFee, CreateBuildingInput, DesksPatch, MapLayout, PutPublishInput, SiteVerificationInput, TownDefaultsPatch, DocType, DonateInput, LayoutInput, Membership, PlantFlagInput, RedeployInput, UpdateBuildingInput, apiKeyProblem, grantPricingOf, townEnv, REVIEW_DECK_ID, type AccessRequest, type AuthMe, type RedeployLive } from "@muster-town/schema";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { brotliDecompressSync } from "node:zlib";
@@ -595,13 +595,22 @@ export async function townRoutes(app: FastifyInstance) {
   });
   // public, read-only: `used` by building → grant → assignment from the sessions table; rows sum to used (gr_8gtgmd828o)
   // ?window=today|7d (default today) picks the window of `byLaneKind`, the lane × token-kind table (gr_lwgus14rd2 step 1); every other field is all-time
+  // `rows` is the top level only, each with `childCount` (gr_8c049oph8k): the tree under a building is GET /api/finance/spend/building/:id,
+  // so the body no longer grows with every grant and assignment ever run (782 kB on 2026-12-02); every other field is computed on the whole tree
   app.get<{ Querystring: { window?: string } }>("/api/finance/spend", async (req) => {
     const window = req.query.window ?? "today";
     if (!(LANE_KIND_WINDOWS as readonly string[]).includes(window)) throw badRequest(`window must be one of ${LANE_KIND_WINDOWS.join(", ")}`);
     const now = new Date();
     const spend = world.bank.spend(now, window as LaneKindWindow);
     // `managerShares` (gr_064fmkq31s step 1): the same window's manage sessions split onto the jobs they worked + upkeep + 1:1s
-    return { ...spend, managerShares: townManagerShares(world, spend.managerWakes.from, now) };
+    return { ...spend, rows: spendTopRows(spend.rows), managerShares: townManagerShares(world, spend.managerWakes.from, now) };
+  });
+  // public, read-only (gr_8c049oph8k, kr_atq5i6ew8o): one building's row of /api/finance/spend with its whole subtree (grants → steps → assignments,
+  // its "Not under a grant" lanes); the Bank's Spending drill-down and a building's Grants tab fetch it when they open the building
+  app.get<{ Params: Params }>("/api/finance/spend/building/:id", async (req) => {
+    const row = spendBuildingRow(world.bank.spend(new Date()).rows, req.params.id);
+    if (!row) throw new AppError("not_found", "No building with that id has spent tokens.");
+    return { row };
   });
   // public, read-only: what the directed work a meeting started cost (gr_k71b7b6px7, kr_ig4qu7vil3): its rows of /api/finance/spend directedBySource,
   // the meeting's id and its notes doc's summed; the meeting panel's "Work asked for here" line

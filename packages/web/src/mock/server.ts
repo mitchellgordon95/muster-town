@@ -2,7 +2,7 @@
 import type { Tile, AccessRequest, AccessRequestView, CaptainRequest, CaptainRequestView, Agent, Assignment, AssignmentCard, AuthMe, BlockedAssignment, BlockedBy, BuildingStats, ScheduleView, Building, Doc, Event, Meeting, MeetingFocusKind, Membership, MapLayout, RedeployLive, ReviewDeck, ReviewSlide } from "@muster-town/schema";
 import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, funderSlide, parseDeck } from "@muster-town/schema";
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
-import type { Api, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
+import type { Api, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
 import type { ClientErrorKindView, ClientErrorsView, ResearchSessionAdmin } from "../api";
 import type { ClientErrorPost } from "../clientErrors";
@@ -1221,7 +1221,17 @@ export class MockApi implements Api {
     };
   }
   // the toy has no sessions table: all of `used` (and a toy unpaid part) is one building row
+  // like the server (gr_8c049oph8k): the top level only, each row with its childCount; a building's tree on demand
   async financeSpend(window: "today" | "7d" = "today"): Promise<FinanceSpend> {
+    const full = await this.spendTree(window);
+    return { ...full, rows: full.rows.map(({ children, ...r }) => (children?.length ? { ...r, childCount: children.length } : r)) };
+  }
+  async financeSpendBuilding(buildingId: string): Promise<{ row: SpendNode }> {
+    const row = (await this.spendTree()).rows.find((r) => r.kind === "building" && r.id === buildingId);
+    if (!row) throw new Error("No building with that id has spent tokens.");
+    return { row };
+  }
+  private async spendTree(window: "today" | "7d" = "today"): Promise<FinanceSpend> {
     const { used } = await this.finance();
     // sessions counted past what was paid: one building row and a toy not-funded row (so the Spending tab shows its note,
     // split two buildings and the unattributed part, summing to it exactly); with a not-funded row nothing is unattributed

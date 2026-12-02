@@ -441,6 +441,16 @@ async function ledgerChecks(): Promise<Check[]> {
   return out;
 }
 
+/**
+ * GET /api/finance/spend sends the top-level rows only, each with `childCount` (gr_8c049oph8k): fetch each building's tree
+ * (GET /api/finance/spend/building/:id) and splice it in, so the checks below walk the whole tree as before.
+ */
+async function withTrees(s: Json): Promise<Json> {
+  const rows = await Promise.all((s.rows ?? []).map(async (r: Json) => (r.kind === "building" && r.id && r.childCount && !r.children
+    ? (await get(`/api/finance/spend/building/${encodeURIComponent(r.id)}`)).row ?? r : r)));
+  return { ...s, rows };
+}
+
 async function get(path: string): Promise<Json> {
   const res = await fetch(base + path, { headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status}`);
@@ -452,7 +462,7 @@ async function main(): Promise<number> {
   let round = 0, bodies: Json[] = [], result: Check[] = [];
   while (round < 3) {
     round++;
-    bodies = await Promise.all(["/api/finance", "/api/finance/spend", "/api/finance/sources", "/api/bank", "/api/finance/fly"].map(get));
+    bodies = await Promise.all(["/api/finance", "/api/finance/spend", "/api/finance/sources", "/api/bank", "/api/finance/fly"].map((p) => (p === "/api/finance/spend" ? get(p).then(withTrees) : get(p))));
     const [f, s, src, bank, fly] = bodies as [Json, Json, Json, Json, Json];
     result = checks(f, s, src, bank, fly);
     if (result.every((c) => c.ok)) break;

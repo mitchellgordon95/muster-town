@@ -715,3 +715,27 @@ describe("the operating reserve (1:1 mt_lb7tm75jgb)", () => {
     expect(world.events.recent({ limit: 20 }).some((e) => (e.payload as { operatingReserveTokens?: number }).operatingReserveTokens === 500)).toBe(true);
   });
 });
+
+describe("GET /api/finance/spend: top level by default, a building's tree on demand (gr_8c049oph8k)", () => {
+  it("sends the top-level rows with childCount, summing to used; GET /api/finance/spend/building/:id sends that row's whole tree with the same totals", async () => {
+    const { app, world, seed } = await setup();
+    world.bank.addInput(seed.admin.id, { label: "Key", source: "api-key", model: "m", tokens: 50_000, apiKey: "sk" });
+    const agent = world.agents.all().find((x) => x.buildingId);
+    expect(agent).toBeDefined();
+    const se = world.ops.startSession(agent!.id, { purpose: "work", model: "claude-opus-5-5" });
+    world.ops.endSession(se.id, { status: "done", counts: { input: 0, output: 700, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 } });
+    const sp = (await json(app, "GET", "/api/finance/spend?window=7d")).body;
+    expect(sp.rows.every((r: any) => r.children === undefined)).toBe(true);
+    expect(sp.rows.reduce((t: number, r: any) => t + r.tokens, 0)).toBe(sp.used);
+    const tops = sp.rows.filter((r: any) => r.kind === "building" && r.childCount);
+    expect(tops.length).toBeGreaterThan(0);
+    for (const top of tops) {
+      const one = await json(app, "GET", `/api/finance/spend/building/${top.id}`);
+      expect(one.status).toBe(200);
+      const { children, ...row } = one.body.row;
+      expect({ ...row, childCount: children.length }).toEqual(top);
+      expect(children.reduce((t: number, r: any) => t + r.tokens, 0)).toBe(top.tokens);
+    }
+    expect((await json(app, "GET", "/api/finance/spend/building/bl_nope")).status).toBe(404);
+  });
+});

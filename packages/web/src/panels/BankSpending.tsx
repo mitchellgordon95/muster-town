@@ -27,6 +27,27 @@ const keyOf = (node: SpendNode) => node.id ?? node.kind;
 /** The picked id of the row at this path. */
 export const spendPick = (path: string[]) => SPEND_PICK + path.join("/");
 
+/** Whether a row opens: its children are here, or the server counted them and sends them on demand (`childCount`, gr_8c049oph8k). */
+export const hasKids = (node: SpendNode) => !!(node.children?.length || node.childCount);
+
+/** The top-level rows with one building's row swapped for its full tree (GET /api/finance/spend/building/:id); unchanged when `row` is null. */
+export function withBuilding(rows: SpendNode[], row: SpendNode | null | undefined): SpendNode[] {
+  return row ? rows.map((r) => (r.kind === "building" && r.id === row.id ? row : r)) : rows;
+}
+
+/**
+ * The rows the drill-down walks (gr_8c049oph8k, kr_atq5i6ew8o): GET /api/finance/spend sends the top level only, so when the
+ * picked path opens a building whose children are not here yet, fetch that building's tree and splice it in.
+ */
+export function useSpendRows(sp: FinanceSpend, picked: string | null | undefined): { rows: SpendNode[]; loading: boolean } {
+  const key = picked?.startsWith(SPEND_PICK) ? picked.slice(SPEND_PICK.length).split("/")[0] : null;
+  const top = key ? sp.rows.find((r) => r.kind === "building" && r.id === key) : undefined;
+  const need = top && !top.children && top.childCount ? top.id : null;
+  const tree = useLoad(() => (need ? api().financeSpendBuilding(need).then((d) => d.row) : Promise.resolve(null)), [need, sp]);
+  const row = need && tree.data?.id === need ? tree.data : null;
+  return { rows: withBuilding(sp.rows, row), loading: !!need && !row && !tree.error };
+}
+
 /** The rows along a picked path, from the top; it stops at the first key the tree no longer has. */
 export function spendTrail(rows: SpendNode[], picked: string | null | undefined): SpendNode[] {
   if (!picked?.startsWith(SPEND_PICK)) return [];
@@ -47,7 +68,7 @@ export function spendTrail(rows: SpendNode[], picked: string | null | undefined)
  */
 export function spendLevel(rows: SpendNode[], trail: SpendNode[]): { crumbs: SpendNode[]; rows: SpendNode[] } {
   const last = trail[trail.length - 1];
-  const crumbs = last && !last.children?.length ? trail.slice(0, -1) : trail;
+  const crumbs = last && !hasKids(last) ? trail.slice(0, -1) : trail;
   return { crumbs, rows: crumbs.length ? crumbs[crumbs.length - 1].children ?? [] : rows };
 }
 
@@ -105,8 +126,9 @@ export function BankSpendingTab({ sp, picked, onPick }: { sp: FinanceSpend | nul
 /** One level of the drill-down: breadcrumb, one table (name · sessions · today on top · adj. tokens · $ · share), the checks. */
 function SpendingDrill({ sp, picked, onPick, toggle }: { sp: FinanceSpend; picked: string | null; onPick: (id: string | null) => void; toggle?: ReactNode }) {
   const buildings = useTown((s) => s.buildings);
-  const trail = spendTrail(sp.rows, picked);
-  const { crumbs, rows } = spendLevel(sp.rows, trail);
+  const tree = useSpendRows(sp, picked);
+  const trail = spendTrail(tree.rows, picked);
+  const { crumbs, rows } = spendLevel(tree.rows, trail);
   const top = !crumbs.length;
   const path = crumbs.map(keyOf);
   const today = (node: SpendNode) => (node.kind === "building" && node.id ? buildings.find((b) => b.id === node.id)?.budget?.tokensToday : undefined);
@@ -136,7 +158,7 @@ function SpendingDrill({ sp, picked, onPick, toggle }: { sp: FinanceSpend; picke
             const t = today(r);
             return (
               <tr key={key} {...pick} className={[pick.className, `spend-${r.kind}`].join(" ")} title={NOTE_TITLE[r.kind] ? "Explained in the sidebar when picked" : r.id ?? undefined}>
-                <td className="spend-name">{r.name}{r.children?.length ? <span className="muted spend-more" aria-hidden> ›</span> : null}{gl ? <GrantLine g={gl} /> : null}<LaneLine r={r} /><StepLine r={r} /></td>
+                <td className="spend-name">{r.name}{hasKids(r) ? <span className="muted spend-more" aria-hidden> ›</span> : null}{gl ? <GrantLine g={gl} /> : null}<LaneLine r={r} /><StepLine r={r} /></td>
                 <td>{r.sessions ? n(r.sessions) : "–"}</td>
                 {top ? <td>{t === undefined ? "–" : fmtTokens(t)}</td> : null}
                 <td className="spend-tokens">{n(r.tokens)}</td>
@@ -148,6 +170,7 @@ function SpendingDrill({ sp, picked, onPick, toggle }: { sp: FinanceSpend; picke
         </tbody>
         {!top ? <tfoot><tr><td>Total</td><td /><td className="spend-tokens"><b>{n(sum)}</b></td>{usd ? <td /> : null}<td /></tr></tfoot> : null}
       </table>
+      {tree.loading ? <Loading /> : null}
       <CheckFold className="spend-checks" checks={[top && check, top && usdCheck, top && grantsCheck, (top || inSteps) && stepsCheck, (top || inNoGrant) && laneCheck]}>
         {top ? <>
           <div className={check.ok ? "finance-check ok" : "error-line"} role="status">{check.ok ? "✓ " : "✗ "}{check.text}</div>
@@ -224,7 +247,7 @@ export function DirectedRequests({ d, initialOpen = false }: { d: DirectedBySour
  */
 export function SpendSelected({ sp, picked, bank, rev }: { sp: FinanceSpend; picked: string; bank: Bank | null; rev: number }) {
   const buildings = useTown((s) => s.buildings);
-  const trail = spendTrail(sp.rows, picked);
+  const trail = spendTrail(useSpendRows(sp, picked).rows, picked);
   const node = trail[trail.length - 1];
   if (!node) return <p className="muted">That row is no longer listed.</p>;
   const parent = trail[trail.length - 2];
@@ -248,7 +271,7 @@ export function SpendSelected({ sp, picked, bank, rev }: { sp: FinanceSpend; pic
           {node.step ? <tr><td>Price ({node.step.size})</td><td>{n(node.step.price)} {ADJ}</td></tr> : null}
           {node.step ? <tr><td>Spent ÷ price</td><td className={sl?.over ? "spend-over" : undefined}>{node.step.ratio.toFixed(2)}×</td></tr> : null}
           {node.kind === "grant" && node.grantTokens !== undefined ? <tr><td>Granted</td><td>{node.grantTokens == null ? "not funded yet" : n(node.grantTokens)}</td></tr> : null}
-          {node.children?.length ? <tr><td>{node.kind === "building" ? "Grants and other rows" : node.kind === "no-grant" ? "Lanes" : node.kind === "grant" && node.children.some((c) => c.kind === "step") ? "Steps and other rows" : "Assignments and other rows"}</td><td>{n(node.children.length)}</td></tr> : null}
+          {hasKids(node) ? <tr><td>{node.kind === "building" ? "Grants and other rows" : node.kind === "no-grant" ? "Lanes" : node.kind === "grant" && node.children?.some((c) => c.kind === "step") ? "Steps and other rows" : "Assignments and other rows"}</td><td>{n(node.children?.length ?? node.childCount ?? 0)}</td></tr> : null}
         </tbody>
       </table>
       {node.source || node.proposal !== undefined ? <p><LaneLine r={node} /></p> : null}

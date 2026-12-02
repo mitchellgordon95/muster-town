@@ -266,7 +266,10 @@ export interface SpendNode {
   proposal?: { id: string; title: string; state: "funded" | "rejected" | "withdrawn" | "open" } | null;
   /** step rows under a step-priced grant (gr_3na7vdmd52): the step's number (0-based), size, table price, spent ÷ price and its latest assignment's status */
   step?: SpendStep;
+  /** absent on the default GET /api/finance/spend (gr_8c049oph8k): GET /api/finance/spend/building/:id sends a building's */
   children?: SpendNode[];
+  /** top-level rows of the default GET /api/finance/spend: how many children the row has (fetched on demand) */
+  childCount?: number;
 }
 /** A step row's price and ratio (`SpendNode.step`). */
 export interface SpendStep { index: number; size: "S" | "M" | "L"; price: number; ratio: number; status: "pending" | "active" | "done" | "cancelled" | null }
@@ -880,6 +883,8 @@ export interface Api {
   /** public: where `used` went, by building → grant → assignment */
   /** `window` picks byLaneKind's window (default today); every other field is all-time */
   financeSpend(window?: "today" | "7d"): Promise<FinanceSpend>;
+  /** one building's row of the spend tree with all its children (gr_8c049oph8k) */
+  financeSpendBuilding(buildingId: string): Promise<{ row: SpendNode }>;
   /** public: where the tokens came from, per input (dated credits) and per donation; sums to /api/finance total */
   financeSources(): Promise<FinanceSources>;
   /** public: the Fly.io hosting estimate per day and per building (desk sessions' wall time at list price + the town Machine) */
@@ -1210,6 +1215,7 @@ class HttpApi implements Api {
   }
   async finance() { return this.get<Finance>("/api/finance"); }
   async financeSpend(window?: "today" | "7d") { return this.get<FinanceSpend>(`/api/finance/spend${window ? `?window=${window}` : ""}`); }
+  async financeSpendBuilding(buildingId: string) { return this.get<{ row: SpendNode }>(`/api/finance/spend/building/${encodeURIComponent(buildingId)}`); }
   async financeSources() { return this.get<FinanceSources>("/api/finance/sources"); }
   async financeFly() { return this.get<FinanceFly>("/api/finance/fly"); }
   async bankStreams() { return this.get<BankStreams>("/api/bank/streams"); }
