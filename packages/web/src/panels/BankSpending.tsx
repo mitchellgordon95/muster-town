@@ -135,7 +135,7 @@ export function boughtSummary(b: FinanceBought): string {
 }
 
 /** What one closed grant bought, in words: its shipped titles; else its met key results, labelled; else nothing recorded. */
-export function BoughtWhat({ r }: { r: BoughtRow }) {
+function BoughtWhat({ r }: { r: BoughtRow }) {
   if (r.shipped.length) return <ul className="bought-list">{r.shipped.map((x, i) => <li key={i}>{x.title}</li>)}</ul>;
   if (r.keyResultsMet.length) return (
     <>
