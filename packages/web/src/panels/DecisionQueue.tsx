@@ -113,9 +113,18 @@ export function DecisionQueueView({ data, error = null, loading = false, funder 
 }) {
   const signedIn = useTown((s) => !!s.me);
   useTown((s) => s.me);
-  const [viewPick, setView] = useState<IntrayView | null>(null);
   const [mode, setMode] = useState<Mode>("one");
-  const [picked, setPicked] = useState<string | null>(null);
+  /**
+   * The item held on screen (Mitchell, mt_14k7pyshx5: "don't cut me off in the middle of reading a card"): once a card is
+   * shown its id is held in the town state (`queueHold`), so a reload that ranks a new item above it never swaps it, and
+   * leaving the queue and coming back keeps it. J / K, the list, the new-card line and the view select move it; deciding
+   * it or it leaving the queue releases it to the front.
+   */
+  const hold = useTown((s) => s.queueHold);
+  const picked = hold.id, seenTop = hold.seenTop;
+  const setHold = (id: string | null, seen: string | null) => store.set({ queueHold: { ...store.state.queueHold, id, seenTop: seen } });
+  const viewPick = (hold.view ?? null) as IntrayView | null;
+  const setView = (v: IntrayView) => store.set({ queueHold: { id: null, seenTop: null, view: v } });
   /** an ask's record opened from its card (a grant, retainer, captain or access row, or a doc), shown in place of the card */
   const [record, setRecord] = useState<string | null>(null);
   /** decided here: gone from the queue at once, before the reload confirms it */
@@ -146,13 +155,23 @@ export function DecisionQueueView({ data, error = null, loading = false, funder 
   const hidden = Math.max(0, all - items.length);
   const cur = currentItem(items, picked);
   const at = cur ? items.indexOf(cur) : -1;
+  const top = items[0]?.id ?? null;
+  // take the hold on the card on screen whenever none is held (first load, after a decision, after it left the queue)
+  const held = !!picked && items.some((x) => x.id === picked);
+  useEffect(() => {
+    if (loading || !cur || held) return;
+    setHold(cur.id, top);
+  }, [loading, cur, held, top]);
+  const newTop = !loading && !!cur && !!top && top !== cur.id && top !== seenTop;
+  /** move the hold (J / K, a list line, the new-card line): the front as it is now counts as seen */
+  const move = (id: string | null) => { setHold(id, top); setRecord(null); };
   useQueueFocus(chatId, loading ? null : focusOf(cur));
   useEffect(() => { if (data) store.putDocs(data.reports); }, [data]);
 
   const decided = (id: string) => {
     setDone((s) => new Set(s).add(id));
     setRecord(null);
-    setPicked(null);
+    setHold(null, null);
     onReload();
   };
   // J / K: peek at the next or previous item; nothing on the keyboard decides
@@ -163,12 +182,11 @@ export function DecisionQueueView({ data, error = null, loading = false, funder 
       const k = e.key.toLowerCase();
       if (k !== "j" && k !== "k") return;
       e.preventDefault();
-      setRecord(null);
-      setPicked(stepFrom(items, cur?.id ?? null, k === "j" ? 1 : -1));
+      move(stepFrom(items, cur?.id ?? null, k === "j" ? 1 : -1));
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [items, cur, mode, sheet]);
+  }, [items, cur, mode, sheet, top]);
 
   const slate = data ? slateAsks(data.asks ?? [], allGrants).length : 0;
   const actions = (
@@ -176,7 +194,7 @@ export function DecisionQueueView({ data, error = null, loading = false, funder 
       <DailyDigestButton run={(data?.digestRun ?? null) as DigestRunView | null} onStarted={onReload} />
       {signedIn ? (
         <span className="intray-view">
-          <select value={view} aria-label="Show" title={`Mine: items routed to you (the goals you captain and everything under them). All: everything waiting.${funder ? " Funded by me: the items under the goals your money reached this week." : ""}`} onChange={(e) => { setView(e.target.value as IntrayView); setPicked(null); setRecord(null); }}>
+          <select value={view} aria-label="Show" title={`Mine: items routed to you (the goals you captain and everything under them). All: everything waiting.${funder ? " Funded by me: the items under the goals your money reached this week." : ""}`} onChange={(e) => { setView(e.target.value as IntrayView); setRecord(null); }}>
             <option value="mine">Mine</option>
             <option value="all">All</option>
             {funder ? <option value="funded">Funded by me</option> : null}
@@ -196,7 +214,7 @@ export function DecisionQueueView({ data, error = null, loading = false, funder 
         {items.length ? (
           <div className="doc-list" role="list" aria-label="The decision queue">
             {items.map((x) => <CompactLine key={x.id} selected={x.id === cur?.id} lead={<><Pill tone={x.kind === "ask" && x.ask.type === "money" ? "warn" : ""}>{kindWord(x)}</Pill><BuildingName id={buildingOf(x)} /></>}
-              title={titleOf(x)} at={waitingSince(x)} onOpen={() => { setPicked(x.id); setRecord(null); setMode("one"); }} />)}
+              title={titleOf(x)} at={waitingSince(x)} onOpen={() => { move(x.id); setMode("one"); }} />)}
           </div>
         ) : <Empty>Nothing waiting.</Empty>}
       </div>
@@ -212,6 +230,7 @@ export function DecisionQueueView({ data, error = null, loading = false, funder 
     main = (
       <div className="queue-one">
         <div className="queue-pos muted">{at === 0 ? "Front of the queue" : `${at + 1} of ${items.length}`}{items.length > 1 ? " · J / K to peek" : ""}</div>
+        {newTop ? <button className="link queue-new" onClick={() => move(top)} title="A card was added or moved to the front while you read this one: this card stays until you decide it or go there">New card at the top →</button> : null}
         {record && cur.kind === "ask"
           ? <RecordView id={record} data={data} allGrants={allGrants} routes={routes} onOpen={(id) => openRecord(id, data, setRecord)} onBack={() => setRecord(null)} onDecided={() => decided(cur.id)} onReload={onReload} />
           : <ItemView item={cur} grants={allGrants} retainers={data?.retainers} routes={routes} onDecided={() => decided(cur.id)} onReload={onReload} onOpenRecord={(id) => openRecord(id, data, setRecord)} />}
