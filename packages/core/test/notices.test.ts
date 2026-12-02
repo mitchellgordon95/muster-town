@@ -7,7 +7,9 @@ import { describe, expect, it } from "vitest";
 import { buildingRoleId } from "../src/index.ts";
 import { goalProduced } from "../src/goal-produced.ts";
 import { worldGoalSpend } from "../src/goal-spend.ts";
-import { fileNotice, listNotices } from "../src/notices.ts";
+import fc from "fast-check";
+import { fileNotice, gateTitle, listNotices, readableNotice } from "../src/notices.ts";
+import type { Notice } from "@muster-town/schema";
 import { creditBank, fundBuilding, seededWorld } from "./helpers.ts";
 
 const LAB = "carbon-cycle";
@@ -117,5 +119,32 @@ describe("a goal's subtree (gr_6kangldj4t step 1)", () => {
     const capped = goalProduced(world, mid, 30, new Date(), 1);
     expect([capped.shipped.length, capped.counts.shipped]).toEqual([1, 2]);
     expect(() => goalProduced(world, "gl_nope")).toThrow();
+  });
+});
+
+describe("readableNotice: the feed reads gates and request closes as outcomes (gr_p875127exg step 1)", () => {
+  const base: Notice = { id: "nt_aaaaaaaaaa", kind: "gate", buildingId: null, goalId: null, title: "", body: "", picture: null, refs: ["gr_aaaaaaaaaa"], createdAt: "2026-12-02T20:00:00.000Z" };
+
+  it("an old gate names its grant first, drops a projection equal to the spend, and keeps the report's title as its body", () => {
+    const last = readableNotice({ ...base, title: "Step 3 of 3 landed: 180,401 of 250,000 spent, projected 180,401", body: "\"Calibration that cuts grant holds\": step 3 stopped: retainer not funded" });
+    expect([last.title, last.body]).toEqual(["Calibration that cuts grant holds: step 3 of 3 done, 180,401 of 250,000 spent", "step 3 stopped: retainer not funded"]);
+    const mid = readableNotice({ ...base, title: "Step 2 of 3 landed: 163,234 of 250,000 spent, projected 215,234", body: "\"Calibration that cuts grant holds\"" });
+    expect([mid.title, mid.body]).toEqual(["Calibration that cuts grant holds: step 2 of 3 done, 163,234 of 250,000 spent, projected 215,234", ""]);
+  });
+
+  it("an old request close reads as its report's title with the task below", () => {
+    const n = readableNotice({ ...base, kind: "shipped", title: "Done: Fix PR #604 if its checks fail", body: "Key result ask: Missed opens a required note field" });
+    expect([n.title, n.body]).toEqual(["Key result ask: Missed opens a required note field", "Task: Fix PR #604 if its checks fail"]);
+  });
+
+  it("a notice already readable, or of another kind, comes back as it was; ids and refs never change; it is idempotent", () => {
+    fc.assert(fc.property(fc.constantFrom(...(["gate", "shipped", "closed-loop", "verified", "slate", "pattern"] as const)), fc.string(), fc.string(), (kind, title, body) => {
+      const n = { ...base, kind, title, body };
+      const once = readableNotice(n);
+      expect(readableNotice(once)).toEqual(once);
+      expect([once.id, once.refs, once.kind]).toEqual([n.id, n.refs, n.kind]);
+    }));
+    const fresh = { ...base, title: gateTitle("A grant", 1, 2, 10, 100, 60), body: "a report" };
+    expect(readableNotice(fresh)).toEqual(fresh);
   });
 });

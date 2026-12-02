@@ -2,9 +2,9 @@
 import type { Tile, AccessRequest, AccessRequestView, CaptainRequest, CaptainRequestView, Agent, Assignment, AssignmentCard, AuthMe, BlockedAssignment, BlockedBy, BuildingStats, ScheduleView, Building, Doc, Event, Meeting, MeetingFocusKind, Membership, MapLayout, RedeployLive, ReviewDeck, ReviewSlide } from "@muster-town/schema";
 import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, funderSlide, parseDeck } from "@muster-town/schema";
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
-import type { Api, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceBought, BoughtRow, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
+import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceBought, BoughtRow, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
-import type { ClientErrorKindView, ClientErrorsView, GuideLine, ResearchSessionAdmin } from "../api";
+import type { ClientErrorKindView, ClientErrorsView, GuideLine, GuideVoice, ResearchSessionAdmin } from "../api";
 import type { ClientErrorPost } from "../clientErrors";
 import type { BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
 import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
@@ -215,22 +215,43 @@ export class MockApi implements Api {
   }
   async endResearch() { await wait(60); }
   private guide: GuideLine[] = [];
-  async guideChat(): Promise<GuideLine[]> { await wait(60); return clone(this.guide); }
-  async askGuide(text: string, screen: string): Promise<GuideLine[]> {
+  async guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice }> { await wait(60); return { lines: clone(this.guide), voice: "browser" }; }
+  async askGuide(text: string, screen: string, voice = false): Promise<GuideLine[]> {
     await wait(600);
     const lines: GuideLine[] = [
-      { at: new Date().toISOString(), speaker: "friend", text, screen },
-      { at: new Date().toISOString(), speaker: "guide", text: "The hydrant in the Town Hall is the decision queue: what waits on a human, one item at a time. Walk into the Town Hall and click it to look." },
+      { at: new Date().toISOString(), speaker: "friend", text, screen, voice },
+      { at: new Date().toISOString(), speaker: "guide", text: "The hydrant in the Town Hall is the decision queue: what waits on a human, one item at a time. Walk into the Town Hall and click it to look.", voice },
     ];
     this.guide.push(...lines);
     return clone(lines);
   }
   async researchTranscript(): Promise<GuideLine[]> { await wait(60); return clone(this.guide); }
+  /** the mock town has no speech key: the mic uses the browser's speech */
+  async startVoice(): Promise<{ clientKey: string; model: string }> { await wait(60); throw new Error("Live voice is not set up in this town."); }
+  async voiceLine(speaker: "friend" | "guide", text: string, screen: string) { await wait(30); this.guide.push({ at: new Date().toISOString(), speaker, text, screen, voice: true }); }
   async accessRequests(): Promise<AccessRequestView[]> {
     await wait(60);
     return clone(this.access.filter((r) => r.status === "pending"));
   }
+  /** the mock's recording: chunk sizes by seq (the browser console reads `__research`) */
+  private recording = { startedAt: "", chunks: new Map<number, number>(), raw: [] as string[] };
+  async researchStart(_rsId: string, _body: { clientStartMs: number; rttMs: number }) {
+    this.recording.startedAt ||= new Date().toISOString();
+    (globalThis as { __research?: unknown }).__research = this.recording;
+    return { startedAt: this.recording.startedAt, chunks: [...this.recording.chunks.keys()], bytes: [...this.recording.chunks.values()].reduce((a, b) => a + b, 0) };
+  }
+  async researchChunk(_rsId: string, chunk: ResearchChunk) {
+    const raw = JSON.stringify(chunk);
+    if (!this.recording.chunks.has(chunk.seq)) this.recording.raw.push(raw);
+    this.recording.chunks.set(chunk.seq, raw.length);
+    return { bytes: [...this.recording.chunks.values()].reduce((a, b) => a + b, 0) };
+  }
+  /** `?research=1`: the signed-in user is a consented research friend, so the recorder runs (gr_oi1nj61b6t) */
   async me(): Promise<AuthMe> {
+    const r = await this.meBase();
+    return new URLSearchParams(location.search).get("research") ? { ...r, researchSession: { id: "rx_mockfriend", status: "consented" as const, openedAt: null, consentedAt: this.recording.startedAt || null, endedAt: null } } : r;
+  }
+  private async meBase(): Promise<AuthMe> {
     await wait(60);
     // `?as=visitor` signs in as a plain visitor so read-only views can be checked; `?as=member` as a let-in member (Ask to captain)
     const as = new URLSearchParams(location.search).get("as");
@@ -545,7 +566,8 @@ export class MockApi implements Api {
     return {
       from: day(27), to: new Date().toISOString(), thresholds: { paperworkMax: 0.15, hitMin: 0.7 }, days, weeks, last24h: line(0.18, 0.66, 30_000),
       notCounted: { sessions: 3, tokens: 12_000 },
-      definitions: { paperwork: "Kickoff, checkpoint and manager-wake tokens ÷ (grant lane + those).", hitRatio: "Cache reads ÷ (reads + writes).", medianCacheWrite: "The median session's cache writes.", overrun: "Tokens past a grant's 100% hold.", perReport: "A lane's tokens ÷ its reports." },
+      quiet: { count: 1, tokensHeld: 140_000, grants: [{ grantId: "gr_quietdemo1", title: "A grant nobody closed", buildingId: "workshop", quietSince: new Date(Date.now() - 5 * 86_400_000).toISOString(), tokensHeld: 140_000 }] },
+      definitions: { quiet: "Funded grants with no work in flight, no open ask and no thread entry for 72 hours.", paperwork: "Kickoff, checkpoint and manager-wake tokens ÷ (grant lane + those).", hitRatio: "Cache reads ÷ (reads + writes).", medianCacheWrite: "The median session's cache writes.", overrun: "Tokens past a grant's 100% hold.", perReport: "A lane's tokens ÷ its reports." },
     };
   }
   private guestCardViews = 41;

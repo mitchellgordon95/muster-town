@@ -108,7 +108,7 @@ describe("a flag's Done notice", () => {
     setAssignmentStatus(s.world, a.id, "active");
     return { ...s, manager, flag, a, fork: s.world.agents.require(fork.id) };
   }
-  const done = (world: import("../src/world.ts").World) => listNotices(world, { kind: "shipped" }).filter((n) => n.title.startsWith("Done: "));
+  const done = (world: import("../src/world.ts").World) => listNotices(world, { kind: "shipped" }).filter((n) => n.body.startsWith("Task: "));
 
   it("a report that reaches the manager (it asks something): the manager's approve files one Done notice with the flag behind it; a second approve files none", async () => {
     const { world, manager, flag, a, fork } = await delegated("Move the Secretary north");
@@ -116,7 +116,7 @@ describe("a flag's Done notice", () => {
     expect(r.decision).toBe("pending");
     expect(done(world)).toEqual([]);
     await world.verbs.review(manager, { docId: r.id, decision: "approve", note: "" });
-    expect(done(world).map((n) => [n.title, n.body, n.refs, n.buildingId])).toEqual([[`Done: ${a.title}`, "Secretary moved 2 north", [r.id, flag.id], LAB]]);
+    expect(done(world).map((n) => [n.title, n.body, n.refs, n.buildingId])).toEqual([["Secretary moved 2 north", `Task: ${a.title}`, [r.id, flag.id], LAB]]);
     applyDecision(world, r.id, "approve", "again", world.holderOf(manager));
     expect(done(world)).toHaveLength(1);
   });
@@ -144,7 +144,7 @@ describe("a flag's Done notice", () => {
     const cont = world.assignments.require(r.nextAssignmentId!);
     world.host.prChecks = () => ({ state: "merged", sha: "a".repeat(40), mergeSha: "b732e75d01c6", mergedBy: "town", done: 2, total: 2, checkedAt: "2026-11-19T19:04:00Z" });
     expect(checkWaits(world).merged.map((a) => a.id)).toEqual([cont.id]);
-    expect(done(world).map((n) => [n.title, n.refs])).toEqual([[`Done: ${cont.title}`, [r.id, flag.id]]]);
+    expect(done(world).map((n) => [n.title, n.refs])).toEqual([["Steer button: PR #526, parked to merge when green", [r.id, flag.id]]]);
     checkWaits(world);
     expect(done(world)).toHaveLength(1);
   });

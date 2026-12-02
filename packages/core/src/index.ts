@@ -15,6 +15,7 @@ export { reconcileFunding, reconciled, RECONCILED_MARKER, type ReconcileResult }
 export { Skills, parseSkillMd, type SkillMd } from "./skills.ts";
 export { pinnedPagesBlock } from "./pins.ts";
 export { forkStatus, ToolResults, resultLine, inputLine, type ForkStatus, type ForkStatusCall } from "./forkstatus.ts";
+export { RESEARCH_CHUNK_MAX_BYTES } from "./research-recordings.ts";
 export { Transcripts, TRANSCRIPT_DEFAULT_DAYS, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MAX_UPLOAD, brotli, type TranscriptInfo } from "./transcripts.ts";
 export { Media, MEDIA_MAX_BYTES, MEDIA_DAILY_BYTES, MEDIA_TYPES, mediaUrl, type MediaInfo } from "./media.ts";
 export { Secrets, REPO_TOKEN_SECRET, PUBLISH_TOKEN_SECRET, dataKeyFrom, encryptSecret, decryptSecret } from "./secrets.ts";
@@ -62,10 +63,11 @@ export { Presence, STAMP_EVERY_MS, OFFLINE_AFTER_MS, PRESENCE_TICK_MS, OFFER_TTL
 export { upsertGithubUser, type GithubProfile, type GithubUpsertResult } from "./github-users.ts";
 export { countBlogRead, countHookView, countFunnel, countFunnelDecision, countVisitor, countVisitorFrom, funnelSource, isAutomatedClient, MAX_SOURCES_PER_DAY, type BlogReadRow, type HookViewRow, type FunnelSourceRow, type SourceStep, joinFunnel, sumFunnels, DOORS, HOME_STEPS, FUNNEL_DAYS, FUNNEL_STEPS, type DoorStep, type HomeStep, type FunnelStep, type FunnelCounts, type FunnelDay, type JoinFunnel } from "./join-funnel.ts";
 export { clientErrorOf, clientErrors, recordClientError } from "./client-errors.ts";
-export { beginGuideTurn, endGuideTurn, GUIDE_MAX_CHARS, guideChatOf, researchTranscript, type TranscriptLine } from "./research-guide.ts";
+export { addVoiceLine, beginGuideTurn, beginVoice, endGuideTurn, GUIDE_MAX_CHARS, guideChatOf, researchTranscript, VOICE_KEY_SECRET, VOICE_MAX_STARTS, VOICE_MODEL, voiceNote, voiceSession, type TranscriptLine } from "./research-guide.ts";
 export { answerResearch, mintResearchLink, openResearchLink, researchSession, researchSessionOf, researchSessions, REFUSED as RESEARCH_REFUSED, RESEARCH_LINK_HOURS, type ResearchSessionRow, type ResearchSessionView } from "./research.ts";
 export { engagement } from "./engagement.ts";
-export { healthOf, healthLine, grantHolds, townHealth, isoWeekStart, PAPERWORK_MAX, HIT_MIN, type TownHealth, type HealthLine, type HealthInputs, type GrantHold } from "./health.ts";
+export { healthOf, healthLine, grantHolds, townHealth, isoWeekStart, PAPERWORK_MAX, HIT_MIN, type TownHealth, type HealthLine, type HealthInputs, type GrantHold, type QuietLine } from "./health.ts";
+export { QUIET_MS, quietGrants, quietTick, type QuietGrant } from "./quiet-grants.ts";
 export { requestAccess, decideAccess, pendingAccessRequests, pendingAccessCount, accessContext, accessRequestOf, canInteract, countMemberAct, parseAccessMessage, ASK_AGAIN_MS } from "./access.ts";
 export { requestCaptain, decideCaptain, canDecideCaptain, pendingCaptainRequests, pendingCaptainCount } from "./captain.ts";
 export { resetOwnAccount } from "./reset.ts";

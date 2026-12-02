@@ -314,7 +314,9 @@ export function HealthView({ h, legible, errors }: { h: TownHealthView; legible?
           <div className="stats-total" title={h.definitions.medianCacheWrite}><b>{tok(l.medianCacheWrite)}</b><span>Median cache write</span></div>
           <div className="stats-total" title={h.definitions.overrun}><b>{tok(l.overrunTokens)}</b><span>Past 100% holds</span></div>
           <div className="stats-total" title={h.definitions.perReport}><b>{tok(l.perReport)}</b><span>Tokens / report</span></div>
+          {h.quiet ? <div className={`stats-total ${h.quiet.count ? "bad" : ""}`} title={h.definitions.quiet}><b>{n(h.quiet.count)}</b><span>Quiet grants · {tok(h.quiet.tokensHeld)} held</span></div> : null}
         </div>
+        {h.quiet?.count ? <div className="muted">Quiet: {h.quiet.grants.map((q) => `${q.title} (${tok(q.tokensHeld)})`).join(" · ")}.</div> : null}
         {lanes.length ? <div className="muted">Per report by lane: {lanes.map((x) => `${x} ${tok(l.byLane[x]!.perReport)} (${l.byLane[x]!.reports})`).join(" · ")}.</div> : null}
         <div className="muted">Red: paperwork above {pct(t.paperworkMax)}, cache hits below {pct(t.hitMin)}. Cost by lane and token kind is on the Bank's spending board.</div>
       </Section>
@@ -332,6 +334,7 @@ export function HealthView({ h, legible, errors }: { h: TownHealthView; legible?
           <div><dt>Median cache write</dt><dd>{h.definitions.medianCacheWrite}</dd></div>
           <div><dt>Past 100% holds</dt><dd>{h.definitions.overrun}</dd></div>
           <div><dt>Tokens / report</dt><dd>{h.definitions.perReport}</dd></div>
+          {h.definitions.quiet ? <div><dt>Quiet grants</dt><dd>{h.definitions.quiet}</dd></div> : null}
           {legible ? [...queueRows(legible), ...legibleRows(legible)].map((r) => <div key={r.key}><dt>{r.label}</dt><dd>{r.what}.</dd></div>) : null}
         </dl>
         {legible ? <div className="muted">Queue and grant rows are medians over the last {legible.windowDays} days, with their sample; a row with no sample says so. They are the Secretary's rank-run numbers too.</div> : null}

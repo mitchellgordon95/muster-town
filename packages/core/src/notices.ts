@@ -48,7 +48,41 @@ export function listNotices(world: World, f: { building?: string; goal?: string;
     where.push("kind = ?"); args.push(k.data);
   }
   const limit = Math.min(200, Math.max(1, Math.floor(f.limit ?? 50)));
-  return world.notices.where(where.length ? where.join(" AND ") : "1 = 1", args, `ORDER BY createdAt DESC, rowid DESC LIMIT ${limit}`);
+  return world.notices.where(where.length ? where.join(" AND ") : "1 = 1", args, `ORDER BY createdAt DESC, rowid DESC LIMIT ${limit}`).map(readableNotice);
+}
+
+/**
+ * A gate's title (gr_p875127exg step 1): the grant's name first, then the step and the spend; "projected" only when it
+ * differs from what is spent (the last step's projection is its spend).
+ */
+export function gateTitle(name: string, done: number, steps: number, spent: number, ceiling: number, projected: number): string {
+  return `${name}: step ${done} of ${steps} done, ${fmt(spent)} of ${fmt(ceiling)} spent${projected !== spent ? `, projected ${fmt(projected)}` : ""}`;
+}
+
+/** The line under a human's request closed: what the request's task was (a `requestDone` notice's body). */
+const TASK_PREFIX = "Task: ";
+
+const OLD_GATE = /^Step (\d+) of (\d+) landed: ([\d,]+) of ([\d,]+) spent, projected ([\d,]+)$/;
+const OLD_GATE_BODY = /^"(.+?)"(?:: ([\s\S]*))?$/;
+const num = (s: string) => Number(s.replace(/,/g, ""));
+
+/**
+ * A notice as the feed reads it (pure; gr_p875127exg step 1). Notices filed before that step read as outcomes too:
+ * an old gate ("Step 2 of 3 landed: …" with the grant's name quoted in its body) gets the grant's name in its title and
+ * the report's title as its body; an old request close ("Done: <task>", the report's title as body) gets the report's
+ * title as its title and the task below. Anything else, and anything already in the new form, comes back as it was.
+ */
+export function readableNotice(n: Notice): Notice {
+  if (n.kind === "gate") {
+    const t = OLD_GATE.exec(n.title);
+    const b = t ? OLD_GATE_BODY.exec(n.body) : null;
+    if (!t || !b) return n;
+    return { ...n, title: gateTitle(b[1], num(t[1]), num(t[2]), num(t[3]), num(t[4]), num(t[5])), body: b[2] ?? "" };
+  }
+  if (n.kind === "shipped" && n.title.startsWith("Done: ") && n.body.trim()) {
+    return { ...n, title: oneLine(n.body, 200), body: `${TASK_PREFIX}${n.title.slice("Done: ".length)}` };
+  }
+  return n;
 }
 
 /** Notices about one id (a grant, a key result) of one kind. */
@@ -58,7 +92,7 @@ const goalOfBuilding = (world: World, id: string | null) => (id ? world.building
 
 /**
  * A human's own request (a pocket job: a flag, a meeting, a tell) whose last report just closed it: the close is their
- * notice, "Done: <the assignment's title>", with the report and the human's source behind it. A fork and a manager can't
+ * notice: the report's title, with "Task: <the assignment's title>" below it, and the report and the human's source behind it. A fork and a manager can't
  * `tell` a human, so this is the only way they hear it landed. One caller per way a report is settled: by the town at
  * submit (`submit_report`, verdict stop), by its manager's review (approve or stop), or by the town merging the PR its
  * last report parked on (`closeMerged`, waits.ts). Files nothing while the job still
@@ -73,8 +107,8 @@ export function requestDone(world: World, report: { id: string; title: string },
   const source = world.docs.get(a.sourceId);
   if (source?.type === "flag" && source.decision === "pending") return null;
   return fileNotice(world, {
-    kind: "shipped", buildingId: a.buildingId, goalId: goalOfBuilding(world, a.buildingId), title: oneLine(`Done: ${a.title}`, 200),
-    body: oneLine(report.title), picture: null, refs: [report.id, a.sourceId],
+    kind: "shipped", buildingId: a.buildingId, goalId: goalOfBuilding(world, a.buildingId), title: oneLine(report.title, 200),
+    body: `${TASK_PREFIX}${oneLine(a.title, 200)}`, picture: null, refs: [report.id, a.sourceId],
   });
 }
 
