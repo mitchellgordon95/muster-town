@@ -1128,6 +1128,8 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .bought-table td.spend-tokens, .bought-table th:nth-child(2) { white-space: nowrap; vertical-align: top; }
 .bought-table td { vertical-align: top; }
 .bought-table td.bought-what, .bought-table th:nth-child(3) { text-align: left; }
+.bought-table td.bought-what { white-space: normal; } /* the shipped list wraps; the grant title keeps a readable column */
+.bought-table td.spend-name { width: 34%; min-width: 12em; overflow-wrap: break-word; }
 .bought-list { margin: 0; padding-left: 16px; }
 .bought-label { display: block; font-size: var(--fs-xs); }
 .directed-requests { margin-top: 12px; } /* "Asked for by humans" on the Spending tab (gr_k71b7b6px7) */
