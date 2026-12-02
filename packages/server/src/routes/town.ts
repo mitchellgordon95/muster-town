@@ -618,6 +618,13 @@ export async function townRoutes(app: FastifyInstance) {
     const m = world.meetings.require(req.params.id, "meeting");
     return { cost: world.bank.sourceCost(m.notesDocId ? [m.id, m.notesDocId] : [m.id]) };
   });
+  // public, read-only: what the tokens bought (gr_9rd03fus6j; docs/bank.md "What the tokens bought"): every grant closed in the last
+  // ?days= days (default 30, 1-365) with its tokens (its rows of /api/finance/spend) and its shipped titles; boughtCheck re-adds the rows
+  app.get<{ Querystring: { days?: string } }>("/api/finance/bought", async (req) => {
+    const days = req.query.days === undefined ? undefined : Number(req.query.days);
+    if (days !== undefined && !(Number.isInteger(days) && days >= 1 && days <= 365)) throw badRequest("days must be a whole number from 1 to 365");
+    return world.bank.bought(days);
+  });
   app.get("/api/finance/sources", async () => world.bank.sources());
   // public, read-only: the Bank's ledger as two CSV files a stranger re-adds in a spreadsheet (gr_igal9x7xnx; docs/bank.md
   // "The ledger as CSV"): every session with the adj. tokens booked for it, every Bank credit; /api/finance ledgerCheck says what they sum to
