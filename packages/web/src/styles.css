@@ -1215,7 +1215,7 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .notice-refs > * + *::before { content: "·"; margin: 0 6px; color: var(--muted); }
 .notice-picture { display: block; max-width: 100%; max-height: 240px; border-radius: 6px; margin-top: 6px; }
 .notices-filters { gap: 8px; margin-bottom: 8px; }
-.notices-filters select { flex: 1 1 140px; width: auto; }
+.notices-filters select { flex: 1 1 140px; width: auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .notices-list { display: flex; flex-direction: column; gap: 8px; }
 .pricing-table { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .pricing-cal { margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-sm); }

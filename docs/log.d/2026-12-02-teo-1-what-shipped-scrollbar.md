@@ -1,0 +1,1 @@
+- 2026-12-02 Teo 1: What shipped sheet no longer scrolls sideways. The feed's Goal filter `<select>` sized itself to its longest goal name (1316 px) and widened the sheet at every width; `.notices-filters select` now has `min-width: 0; max-width: 100%`. Checked in headless Chromium at 390, 768 and 1280 px against live data: no element wider than the sheet.
