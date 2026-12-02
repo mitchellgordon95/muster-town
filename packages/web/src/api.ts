@@ -8,7 +8,7 @@ import type {
   AccessRequest, AccessRequestView, CaptainRequest, CaptainRequestView, Agent, Allocation, Assignment, AssignmentCard, AuthMe, BlockedAssignment, BuildingStats, ScheduleView, RedeployLive, Building, BuildingDefaults, ClientMessage, MapLayout, DesksConfig, Doc, Event, Lot, Meeting, MeetingFocusKind, Place, Role, Membership, SessionSlots, Tile,
   ServerMessage, SessionView, TokenCounts, TokenMix, LedgerCutoff, CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput,
   ReviewInput, PinInput, PinView, SkillView, PutSecretInput, SecretView, WorkInput, DonateInput, AddBankInput, BankInput, AddBankFee, BankFee, CreateMeetingInput, DocState, DocType, Mailbox, Permission, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, GrantView, KeyResult, UpdateKeyResultInput, Stoplight,
-  Ask, AskType, Notice, NoticeKind, StepCalibration, StepSize, StepSizeTable,
+  Ask, AskType, FeedNotice, Notice, NoticeKind, StepCalibration, StepSize, StepSizeTable,
   GoalTreeNode, Goal, GoalProposal, GoalSpend, GoalProduced, QueueBoard, IntrayRoutes, CreateGoalInput, UpdateGoalInput, RetireGoalInput, DecideGoalProposalInput, ChangeGoalInput, ReviewKeyResultInput, GoalChangeView, FreeTokens,
 } from "@muster-town/schema";
 import { grantPricingOf } from "@muster-town/schema";
@@ -731,7 +731,7 @@ export interface Api {
   /** POST /api/asks/:id/defer: park an ask behind an event */
   deferAsk(id: string, until: string): Promise<AskView>;
   /** GET /api/notices: the feed, newest first; [] from a server without it */
-  notices(q?: { building?: string; goal?: string; kind?: NoticeKind; limit?: number }): Promise<Notice[]>;
+  notices(q?: { building?: string; goal?: string; kind?: NoticeKind; limit?: number }): Promise<FeedNotice[]>;
   /** PUT /api/town/defaults (admin): the step-size table, oversell and the two exploration defaults */
   setGrantPricing(patch: GrantPricingPatch): Promise<GrantPricing>;
   /** GET /api/town/pricing: the table, oversell and the cached calibration (admins: the planning desk's Step sizes tab) */
@@ -1109,7 +1109,7 @@ class HttpApi implements Api {
   async decideAsk(id: string, decision: string, fields: Omit<In<typeof DecideAskInput>, "decision"> = {}) { const { note, ...rest } = fields; return (await this.post<{ ask: AskView }>(`/api/asks/${encodeURIComponent(id)}/decide`, { decision, ...rest, ...(note?.trim() ? { note: note.trim() } : {}) })).ask; }
   async deferAsk(id: string, until: string) { return (await this.post<{ ask: AskView }>(`/api/asks/${encodeURIComponent(id)}/defer`, { until })).ask; }
   async notices(q: { building?: string; goal?: string; kind?: NoticeKind; limit?: number } = {}) {
-    try { return (await this.get<{ notices?: Notice[] }>(`/api/notices${qs({ building: q.building, goal: q.goal, kind: q.kind, limit: q.limit })}`)).notices ?? []; }
+    try { return (await this.get<{ notices?: FeedNotice[] }>(`/api/notices${qs({ building: q.building, goal: q.goal, kind: q.kind, limit: q.limit })}`)).notices ?? []; }
     catch (e) { if (e instanceof ApiError && e.status === 404) return []; throw e; }
   }
   async pricing() { return this.get<PricingRead>("/api/town/pricing"); }

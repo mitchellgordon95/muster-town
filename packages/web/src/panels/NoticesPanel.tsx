@@ -4,7 +4,7 @@
  * shown beside the asks in the decision queue.
  */
 import { useState } from "react";
-import { NoticeKind, type Notice } from "@muster-town/schema";
+import { NoticeKind, type FeedNotice, type NoticeItem as Item } from "@muster-town/schema";
 import { api, API_BASE } from "../api";
 import { useTown } from "../state";
 import { linkTarget, Markdown, RefLink } from "./Markdown";
@@ -36,23 +36,45 @@ function NoticeRefs({ refs }: { refs: string[] }) {
   );
 }
 
-function NoticeItem({ n }: { n: Notice }) {
+/** What a closed grant shipped, inside its closed-loop card (gr_p875127exg step 2): each item's title, what you'd see and its picture. */
+function ShippedItems({ items }: { items: Item[] }) {
+  return (
+    <ul className="notice-items">
+      {items.map((it) => {
+        const src = pictureSrc(it.picture);
+        return (
+          <li key={it.id} className="notice-item">
+            <div className="notice-item-title">{it.title}</div>
+            {it.body ? <div className="notice-item-body muted">{it.body}</div> : null}
+            {src ? <img className="notice-picture" src={src} alt={it.title} loading="lazy" /> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function NoticeItem({ n }: { n: FeedNotice }) {
   const building = useTown((s) => s.buildings.find((b) => b.id === n.buildingId)?.name ?? null);
-  const src = pictureSrc(n.picture);
+  const items = n.items?.length ? n.items : null;
+  // a closed loop with its items: the card's own text up to its list (the items draw the list, each with its picture)
+  const body = items ? n.body.split("\n\n")[0]! : n.body;
+  const src = items ? null : pictureSrc(n.picture);
   const task = n.kind === "shipped" && TASK.test(n.body);
   return (
     <article className={`notice notice-${n.kind}`}>
       <div className="notice-head"><Pill tone={n.kind === "closed-loop" || n.kind === "verified" ? "ok" : ""}>{KIND_WORD[n.kind]}</Pill>{building ? <span className="notice-building">{building}</span> : null}<span className="muted">{timeAgo(n.createdAt)}</span></div>
       <div className="notice-title">{n.title}</div>
-      {task ? <div className="notice-task muted">{n.body}</div> : n.body ? <Markdown text={n.body} className="notice-body" /> : null}
+      {task ? <div className="notice-task muted">{n.body}</div> : body ? <Markdown text={body} className="notice-body" /> : null}
       {src ? <img className="notice-picture" src={src} alt={n.title} loading="lazy" /> : null}
+      {items ? <ShippedItems items={items} /> : null}
       <NoticeRefs refs={n.refs} />
     </article>
   );
 }
 
 /** The closed loops beside the asks: the newest few, or nothing. */
-export function ClosedLoops({ notices, max = 3 }: { notices: Notice[]; max?: number }) {
+export function ClosedLoops({ notices, max = 3 }: { notices: FeedNotice[]; max?: number }) {
   const loops = notices.filter((n) => n.kind === "closed-loop").sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, max);
   if (!loops.length) return null;
   return (

@@ -23,3 +23,14 @@ export const Notice = z.object({
   createdAt: z.string(),
 });
 export type Notice = z.infer<typeof Notice>;
+
+/** One thing a closed grant shipped, as its closed-loop card lists it in the feed (gr_p875127exg step 2): the shipped notice folded into it. */
+export const NoticeItem = z.object({ id: z.string(), title: z.string(), body: z.string().default(""), picture: z.string().nullable().default(null) });
+export type NoticeItem = z.infer<typeof NoticeItem>;
+/**
+ * A notice as `GET /api/notices` lists it. With no kind filter, a closed grant's shipped notices are folded into its
+ * closed-loop card: they leave the list and come back as the card's `items` (each with its picture). Filter kind =
+ * shipped, and they are listed one by one again.
+ */
+export const FeedNotice = Notice.extend({ items: z.array(NoticeItem).optional() });
+export type FeedNotice = z.infer<typeof FeedNotice>;
