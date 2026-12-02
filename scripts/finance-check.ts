@@ -442,6 +442,41 @@ async function ledgerChecks(): Promise<Check[]> {
 }
 
 /**
+ * What the tokens bought (gr_9rd03fus6j): GET /api/finance/bought's rows re-added against the grant rows of
+ * /api/finance/spend (Σ per grant across buildings), its totals against its rows, and the newest row's shipped titles
+ * against GET /api/grants/:id. A session booking on a closed grant between the two reads is read again once.
+ */
+async function boughtChecks(spend: Json): Promise<Check[]> {
+  const pair = async (s: Json) => {
+    const b = await get("/api/finance/bought");
+    const bySpend = new Map<string, number>();
+    for (const r of grantRows(s)) bySpend.set(r.id, (bySpend.get(r.id) ?? 0) + Number(r.tokens));
+    const rows: Json[] = b.rows ?? [];
+    const off = rows.filter((r) => Number(r.tokens) !== (bySpend.get(r.id) ?? 0));
+    return { b, rows, off, spendSum: sum(rows.map((r) => bySpend.get(r.id) ?? 0)) };
+  };
+  let p = await pair(spend);
+  if (p.off.length) p = await pair(await withTrees(await get("/api/finance/spend")));
+  const { b, rows, off, spendSum } = p;
+  const t = b.totals ?? {};
+  const out: Check[] = [
+    flag("boughtCheck", b.boughtCheck?.ok, `ok ${b.boughtCheck?.ok}, diff ${fmt(b.boughtCheck?.diff)} (${b.boughtCheck?.identity})`),
+    flag("bought rows = spend grant rows", off.length === 0,
+      off.length ? off.slice(0, 5).map((r) => `${r.id}: bought ${fmt(r.tokens)}`).join("; ") : `${rows.length} grants closed in ${b.days} days: each row's tokens = its Σ /api/finance/spend grant rows`),
+    eq("bought total", "Σ bought rows", sum(rows.map((r) => Number(r.tokens))), "Σ their spend grant rows", spendSum),
+    eq("bought totals.tokens", "totals.done + totals.cut", Number(t.done?.tokens) + Number(t.cut?.tokens), "totals.tokens", Number(t.tokens)),
+    eq("bought shipped items", "Σ rows' shipped", sum(rows.map((r) => (r.shipped ?? []).length)), "totals.shippedItems", Number(t.shippedItems)),
+  ];
+  const r0 = rows.find((r) => r.boughtBy === "shipped");
+  if (r0) {
+    const g = (await get(`/api/grants/${r0.id}`)).grant ?? {};
+    const a = (r0.shipped as Json[]).map((x) => x.title).join(" | "), z = ((g.shipped ?? []) as Json[]).map((x) => x.title).join(" | ");
+    out.push(flag(`bought ${r0.id} shipped`, a === z && g.closedAt === r0.closedAt, `${(r0.shipped as Json[]).length} titles, closed ${r0.closedAt} = /api/grants: ${a === z ? "same titles" : `"${z}"`}, closed ${g.closedAt}`));
+  }
+  return out;
+}
+
+/**
  * GET /api/finance/spend sends the top-level rows only, each with `childCount` (gr_8c049oph8k): fetch each building's tree
  * (GET /api/finance/spend/building/:id) and splice it in, so the checks below walk the whole tree as before.
  */
@@ -472,6 +507,7 @@ async function main(): Promise<number> {
   if (s.grants) result.push(...await grantSessionChecks(s));
   const lk7d = (await get("/api/finance/spend?window=7d").catch(() => ({}))).byLaneKind;
   result.push(...await ledgerChecks().catch((e: Error) => [flag("ledger CSVs", false, e.message)]));
+  result.push(...await boughtChecks(s).catch((e: Error) => [flag("what the tokens bought", false, e.message)]));
   result.push(...laneKindChecks("today", s.byLaneKind), ...laneKindChecks("7d", lk7d), ...wakeChecks(s.managerWakes, lk7d));
   console.log(`${base}: commit ${String(health.commit).slice(0, 7)}${round > 1 ? `, round ${round} of 3` : ""}`);
   console.log(`at: finance ${f.at}, spend ${s.at}, sources ${src.at}, fly ${fly.at}`);

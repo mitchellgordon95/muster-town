@@ -453,6 +453,12 @@ describe("meetings, roles, budget, events, human moves", () => {
     expect(finance.body.limitsCheck).toMatchObject({ ok: true, diff: 0 });
     expect(finance.body.limitsNote).toEqual(expect.any(String));
     expect(finance.body.cash.total).toBeCloseTo(finance.body.cash.plans + finance.body.cash.apiKeys + finance.body.cash.hosting, 2);
+    // what the tokens bought (gr_9rd03fus6j step 1): public, closes on the spend tree; days is checked
+    const bought = await json(app, "GET", "/api/finance/bought");
+    expect(bought.status).toBe(200);
+    expect(bought.body).toMatchObject({ days: 30, rows: expect.any(Array), totals: { grants: bought.body.rows.length }, requests: { done: expect.any(Number) }, boughtCheck: { ok: true, diff: 0, outcomeDiff: 0 } });
+    expect((await json(app, "GET", "/api/finance/bought?days=7")).body.days).toBe(7);
+    expect((await json(app, "GET", "/api/finance/bought?days=0")).status).toBe(400);
     const sources = await json(app, "GET", "/api/finance/sources");
     expect(sources.status).toBe(200);
     expect(sources.body).toMatchObject({ creditedTokens: 2000, totalReceived: finance.body.total, financeTotal: finance.body.total, matchesFinance: true, sumCheck: { ok: true, diff: 0 } });

@@ -15,6 +15,7 @@ import { financeUtilization, utilizationAgainstDaily, type FinanceUtilization } 
 import { townSources, type FinanceSources } from "./finance-sources.ts";
 import { townFly, type FinanceFly, type FlyInputs, type FlyOptions } from "./finance-fly.ts";
 import { cashCheck, financeCash, CASH_FLY_DAYS, type CashCheck, type FinanceCash } from "./finance-cash.ts";
+import { financeBought, type FinanceBought } from "./finance-bought.ts";
 import { CREDIT_COLUMNS, ledgerCheck, ledgerCreditRows, ledgerSessionRows, SESSION_COLUMNS, toCsv, townLedgerInputs, type LedgerCheck } from "./finance-ledger.ts";
 import type { EventLog } from "./events.ts";
 import type { Holder, Permissions } from "./permissions.ts";
@@ -1013,6 +1014,18 @@ export class Bank {
   spend(now = new Date(), window: LaneKindWindow = "today"): FinanceSpend & { byLaneKind: SpendByLaneKind; managerWakes: ManagerWakes; cutoff: LedgerCutoff | null } {
     const assignments = this.repos.assignments.all(); // read once for both
     return { ...townSpend(this.repos, this.events, now, assignments), byLaneKind: townSpendByLaneKind(this.repos, window, now, assignments), managerWakes: townManagerWakes(this.repos, this.events, now), cutoff: this.repos.town.ledgerCutoff() };
+  }
+
+  /** GET /api/finance/bought (finance-bought.ts, gr_9rd03fus6j): every grant closed in the last `days` days, its tokens from the spend tree and what it shipped. */
+  bought(days?: number, now = new Date()): FinanceBought {
+    return financeBought({
+      spendRows: townSpend(this.repos, this.events, now).rows,
+      grants: this.repos.grants.where("status = 'closed'"),
+      notices: this.repos.notices.where("kind = 'shipped'"),
+      keyResults: this.repos.keyResults.where("grantId IS NOT NULL"),
+      buildings: this.repos.buildings.all(),
+      days,
+    }, now);
   }
 
   /** GET /api/meetings/:id/cost: the directed work that names these source ids (a meeting, its notes doc), from the same tree as /api/finance/spend. */

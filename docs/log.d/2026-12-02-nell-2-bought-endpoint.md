@@ -1,0 +1,1 @@
+- 2026-12-02: GET /api/finance/bought (core finance-bought.ts, Bank.bought): every grant closed in the last 30 days with its adj. tokens from the /api/finance/spend tree and its shipped titles (met key results stand in when none), boughtCheck re-adds the rows; check:finance re-adds it against /spend and one grant page (gr_9rd03fus6j step 1, Nell 2).
