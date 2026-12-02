@@ -68,7 +68,16 @@ function fileOf(loc: string): string {
 }
 
 /**
- * The first frame of a stack, as `function (file)`: V8's `at fn (url:1:2)` / `at url:1:2` and Firefox/Safari's `fn@url:1:2`.
+ * A function name a minifier made ("Xw", "Object.Zw", "e.render" has a real part and stays): "" for it, since the next build
+ * renames it and one bug would become one kind per build (seen live: the crash test was `Xw` on c47d6167, `Zw` on e05145dd).
+ */
+function minifiedOut(fn: string): string {
+  const parts = fn.replace(/^Object\./, "").split(".");
+  return parts.every((p) => /^[\w$]{1,3}$/.test(p)) ? "" : fn;
+}
+
+/**
+ * The first frame of a stack, as `function (file)` (a minified name dropped): V8's `at fn (url:1:2)` / `at url:1:2` and Firefox/Safari's `fn@url:1:2`.
  * "" when the stack has no frame.
  */
 export function topFrame(stack: string): string {
@@ -78,7 +87,7 @@ export function topFrame(stack: string): string {
     const ff = !v8 && /^([^@\s]*)@(.+)$/.exec(t);
     const m = v8 || ff;
     if (!m || !/:\d+/.test(m[2])) continue;
-    const fn = (m[1] ?? "").replace(/^async /, "").trim();
+    const fn = minifiedOut((m[1] ?? "").replace(/^(?:async|new) /, "").trim());
     const file = fileOf(m[2]);
     return (fn ? `${fn} (${file})` : file).slice(0, FRAME_MAX);
   }
