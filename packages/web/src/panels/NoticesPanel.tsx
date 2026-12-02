@@ -7,7 +7,7 @@ import { useState } from "react";
 import { NoticeKind, type Notice } from "@muster-town/schema";
 import { api, API_BASE } from "../api";
 import { useTown } from "../state";
-import { Markdown } from "./Markdown";
+import { linkTarget, Markdown, RefLink } from "./Markdown";
 import { Empty, ErrorLine, Loading, Pill, timeAgo, useLoad } from "./ui";
 
 const KIND_WORD: Record<NoticeKind, string> = { shipped: "shipped", "closed-loop": "closed loop", verified: "verified", slate: "slate", pattern: "pattern", gate: "on budget" };
@@ -18,15 +18,35 @@ export function pictureSrc(p: string | null): string | null {
   return /^mf_[a-z0-9]{10}$/.test(p) ? `${API_BASE}/api/media/${p}` : p;
 }
 
+/** How many of a notice's refs the link line names; the rest are counted (a pattern note cites thirty). */
+const MAX_REFS = 4;
+/** A request closed: the report's title is the notice's title, the task its body (core readableNotice). */
+const TASK = /^Task: /;
+
+/** The line under a notice that opens what it is about: each ref that opens something, by name, with what it is. */
+function NoticeRefs({ refs }: { refs: string[] }) {
+  const open = refs.filter((id) => linkTarget(id));
+  if (!open.length) return null;
+  const more = open.length - MAX_REFS;
+  return (
+    <div className="notice-refs">
+      {open.slice(0, MAX_REFS).map((id) => <RefLink key={id} id={id} />)}
+      {more > 0 ? <span className="muted">and {more} more</span> : null}
+    </div>
+  );
+}
+
 function NoticeItem({ n }: { n: Notice }) {
   const building = useTown((s) => s.buildings.find((b) => b.id === n.buildingId)?.name ?? null);
   const src = pictureSrc(n.picture);
+  const task = n.kind === "shipped" && TASK.test(n.body);
   return (
     <article className={`notice notice-${n.kind}`}>
       <div className="notice-head"><Pill tone={n.kind === "closed-loop" || n.kind === "verified" ? "ok" : ""}>{KIND_WORD[n.kind]}</Pill>{building ? <span className="notice-building">{building}</span> : null}<span className="muted">{timeAgo(n.createdAt)}</span></div>
       <div className="notice-title">{n.title}</div>
-      {n.body ? <Markdown text={n.body} className="notice-body" /> : null}
+      {task ? <div className="notice-task muted">{n.body}</div> : n.body ? <Markdown text={n.body} className="notice-body" /> : null}
       {src ? <img className="notice-picture" src={src} alt={n.title} loading="lazy" /> : null}
+      <NoticeRefs refs={n.refs} />
     </article>
   );
 }
