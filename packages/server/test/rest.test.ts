@@ -415,6 +415,19 @@ describe("meetings, roles, budget, events, human moves", () => {
     expect(finance.body.free).toMatchObject({ goalId: "gl_town" });
     expect(typeof finance.body.free.freeTokens).toBe("number");
     expect(finance.body).not.toHaveProperty("pools");
+    // the ledger as CSV (gr_igal9x7xnx): public files whose sums ledgerCheck states against used and credited
+    expect(finance.body.ledgerCheck).toMatchObject({ credits: { rows: 1, sum: 2000, credited: 2000, diff: 0 }, explained: { ok: true }, paths: { sessions: "/api/finance/ledger/sessions.csv" } });
+    const creditsCsv = await app.inject({ method: "GET", url: "/api/finance/ledger/credits.csv" });
+    expect(creditsCsv.statusCode).toBe(200);
+    expect(creditsCsv.headers["content-type"]).toContain("text/csv");
+    expect(creditsCsv.headers["content-disposition"]).toContain("attachment");
+    const lines = creditsCsv.body.trim().split("\n");
+    expect(lines[0]).toBe("credit_id,created_at,expires_at,input_id,input,source,funder,raw_tokens,tokens");
+    expect(lines.slice(1).reduce((s, l) => s + Number(l.split(",").at(-1)), 0)).toBe(2000);
+    const sessionsCsv = await app.inject({ method: "GET", url: "/api/finance/ledger/sessions.csv" });
+    expect(sessionsCsv.statusCode).toBe(200);
+    expect(sessionsCsv.body.trim().split("\n")).toHaveLength(finance.body.ledgerCheck.sessions.rows + 1);
+    expect((await app.inject({ method: "GET", url: "/api/finance/ledger/other.csv" })).statusCode).toBe(404);
     // Paid in cash, last 30 days (gr_qggxximtru step 2): no plan recorded; hosting is the Fly estimate over the same 30 days
     expect(finance.body.cash).toMatchObject({ windowDays: 30, plans: 0, pricedAt: "cash" });
     expect(finance.body.cash.hosting).toBeGreaterThanOrEqual(0);

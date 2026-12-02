@@ -609,6 +609,13 @@ export async function townRoutes(app: FastifyInstance) {
     return { cost: world.bank.sourceCost(m.notesDocId ? [m.id, m.notesDocId] : [m.id]) };
   });
   app.get("/api/finance/sources", async () => world.bank.sources());
+  // public, read-only: the Bank's ledger as two CSV files a stranger re-adds in a spreadsheet (gr_igal9x7xnx; docs/bank.md
+  // "The ledger as CSV"): every session with the adj. tokens booked for it, every Bank credit; /api/finance ledgerCheck says what they sum to
+  app.get<{ Params: { file: string } }>("/api/finance/ledger/:file", async (req, reply) => {
+    const which = req.params.file === "sessions.csv" ? "sessions" : req.params.file === "credits.csv" ? "credits" : null;
+    if (!which) throw new AppError("not_found", "The ledger has sessions.csv and credits.csv.");
+    return reply.type("text/csv; charset=utf-8").header("content-disposition", `attachment; filename="muster-town-${which}.csv"`).send(world.bank.ledgerCsv(which));
+  });
   // the Fly.io hosting estimate (Bank Transparency, 1:1 mt_s6f8mvjw9h): desks priced only on the fly backend, the town Machine only when the server runs on one;
   // the daily desk bill cap is Prod's desk-perf step 3 (gr_uhh6u39vv9): desks.billCapUsd, as health `desks` shows it
   app.get<{ Querystring: { days?: string } }>("/api/finance/fly", async (req) => {

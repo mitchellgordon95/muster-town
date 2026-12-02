@@ -1,0 +1,1 @@
+- 2026-12-02: The Bank ledger downloads as CSV: public GET /api/finance/ledger/sessions.csv (every session, adjusted_tokens = what the Bank booked) and credits.csv (every Bank credit); /api/finance `ledgerCheck` re-adds them against used and credited and explains the sessions diff per agent; check:finance re-adds the live files (gr_igal9x7xnx step 1).
