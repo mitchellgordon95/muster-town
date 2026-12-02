@@ -1,0 +1,1 @@
+- 2026-12-02 Bank Transparency (Nell 1, gr_9rd03fus6j step 2): the Bank's Spending tab opens with "What the tokens bought": a summary line, one row per grant closed in 30 days (cost, what it shipped or its met key results labelled) and boughtCheck folded into one ✓ line (GET /api/finance/bought).

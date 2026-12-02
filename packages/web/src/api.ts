@@ -362,6 +362,32 @@ export interface ManagerWakes {
   total: ManagerWakeLine; manageTokens: number;
   check: { ok: boolean; diff: number; identity: string };
 }
+/** One row of `GET /api/finance/bought` (gr_9rd03fus6j): a grant closed in the window, what it cost and what it shipped. */
+export interface BoughtRow {
+  id: string; title: string; buildingId: string | null; building: string | null;
+  outcome: string | null; outcomeGroup: "done" | "cut"; closedAt: string;
+  /** adjusted tokens its sessions used, all time: Σ its grant rows of /api/finance/spend */
+  tokens: number; grantTokens: number | null;
+  shipped: { title: string; at: string }[];
+  /** only when it has no shipped notice: its met key results stand in */
+  keyResultsMet: { text: string; unverified: boolean }[];
+  boughtBy: "shipped" | "key-results" | "nothing";
+  krCounts: { met: number; missed: number; claimed: number; open: number; unverified?: number };
+}
+/** `GET /api/finance/bought` (public, gr_9rd03fus6j): every grant closed in the last `days` days, most recent first; boughtCheck ties the rows to /api/finance/spend. */
+export interface FinanceBought {
+  days: number; from: string; to: string;
+  rows: BoughtRow[];
+  totals: {
+    grants: number; tokens: number;
+    done: { count: number; tokens: number }; cut: { count: number; tokens: number };
+    shippedItems: number;
+    byBoughtBy: Record<BoughtRow["boughtBy"], { count: number; tokens: number }>;
+  };
+  requests: { done: number };
+  boughtCheck: { ok: boolean; diff: number; rowsSum: number; spendSum: number; outcomeDiff: number; identity: string };
+  at: string;
+}
 /** `GET /api/finance/spend` (public) — core's FinanceSpend: `used` by building → grant → assignment; the top-level rows sum to `used`. */
 export interface FinanceSpend {
   used: number; sessionsTotal: number; unattributed: number;
@@ -924,6 +950,8 @@ export interface Api {
   financeSpend(window?: "today" | "7d"): Promise<FinanceSpend>;
   /** one building's row of the spend tree with all its children (gr_8c049oph8k) */
   financeSpendBuilding(buildingId: string): Promise<{ row: SpendNode }>;
+  /** public: every grant closed in the last 30 days, its cost and what it shipped (gr_9rd03fus6j) */
+  financeBought(): Promise<FinanceBought>;
   /** public: where the tokens came from, per input (dated credits) and per donation; sums to /api/finance total */
   financeSources(): Promise<FinanceSources>;
   /** public: the Fly.io hosting estimate per day and per building (desk sessions' wall time at list price + the town Machine) */
@@ -1269,6 +1297,7 @@ class HttpApi implements Api {
   async financeSpend(window?: "today" | "7d") { return this.get<FinanceSpend>(`/api/finance/spend${window ? `?window=${window}` : ""}`); }
   async financeSpendBuilding(buildingId: string) { return this.get<{ row: SpendNode }>(`/api/finance/spend/building/${encodeURIComponent(buildingId)}`); }
   async financeSources() { return this.get<FinanceSources>("/api/finance/sources"); }
+  async financeBought() { return this.get<FinanceBought>("/api/finance/bought"); }
   async financeFly() { return this.get<FinanceFly>("/api/finance/fly"); }
   async bankStreams() { return this.get<BankStreams>("/api/bank/streams"); }
   async addBankInput(i: In<typeof AddBankInput>) { return unwrap<BankInput>(await this.post("/api/bank/inputs", i), "input"); }
