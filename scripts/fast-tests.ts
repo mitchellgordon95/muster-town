@@ -40,3 +40,16 @@ export function testsReading(changed: string[], tests: TestSource[]): string[] {
   const files = changed.filter((f) => !CODE.test(f) && !f.startsWith("docs/log.d/"));
   return tests.filter((t) => files.some((f) => names(t.text, f))).map((t) => t.path).sort();
 }
+
+/** At most this many changed test files run on a push; past it the push check skips them and says so (CI runs them). */
+export const PUSH_TESTS_CAP = 10;
+
+/**
+ * The test files a change itself edits or adds, repo-relative, sorted: what `check --push` runs besides the tests
+ * reading a changed non-code file. 2 of the 8 failed first CI runs of 2026-11-17..24 (PRs #506 and #555) were a test
+ * file the PR had edited (dc_54su8371pq); the push check ran no edited test, so CI was the first to run it.
+ */
+export function changedTests(changed: string[], workspaces: string[], exists: (path: string) => boolean): string[] {
+  const own = new RegExp(`^packages/(${workspaces.join("|")})/test/.+\\.test\\.tsx?$`);
+  return changed.filter((f) => own.test(f) && exists(f)).sort();
+}

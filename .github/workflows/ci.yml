@@ -82,16 +82,33 @@ jobs:
       # .git/config would be baked into the image), on branch main at this commit so the seed's /data/repo can `git pull`,
       # the git directory as `gitdir`, deploy/fly/dockerignore as the context's .dockerignore. The Dockerfile insists the
       # seed checkout is clean.
+      # Auto-maintenance is off for the clone and the fetch (gr_4ld3zbxvrf): git may run it detached after a fetch, and a
+      # background gc still writing into `.git` after `mv .git gitdir` was the likely cause of 3 image failures
+      # "fatal: not a git repository" at the Dockerfile's `mv gitdir .git` (runs 43928389899, 44800009063, 45055968196).
+      # A PR whose merge ref is gone (it conflicts with main now) has no image to build: the job says so and skips.
       - name: build context
+        id: ctx
         run: |
-          git clone -q --branch main https://github.com/mitchellgordon95/muster-town.git ctx
+          git --version
+          nomaint="-c maintenance.auto=false -c gc.auto=0"
+          git $nomaint clone -q --branch main https://github.com/mitchellgordon95/muster-town.git ctx
           cd ctx
-          git fetch -q origin "$GITHUB_REF" # a PR's merge commit (refs/pull/N/merge) is not on main
-          git reset -q --hard "$GITHUB_SHA"
+          if ! git $nomaint fetch -q origin "$GITHUB_REF"; then # a PR's merge commit (refs/pull/N/merge) is not on main
+            if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -z "$(git ls-remote origin "$GITHUB_REF")" ]; then
+              echo "::notice title=image skipped::$GITHUB_REF is gone (the PR conflicts with main); merge main into the branch and the image job runs again"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            exit 1
+          fi
+          git $nomaint reset -q --hard "$GITHUB_SHA"
           git remote set-url origin https://github.com/mitchellgordon95/muster-town.git
           mv .git gitdir
+          test ! -e .git || { echo "build context: a .git appeared after the move (a background git process?)" >&2; exit 1; }
+          git --git-dir=gitdir rev-parse --verify -q HEAD >/dev/null || { echo "build context: gitdir is not a valid git directory" >&2; exit 1; }
           cp deploy/fly/dockerignore .dockerignore
       - name: docker build
+        if: steps.ctx.outputs.skip != 'true'
         working-directory: ctx
         run: |
           start=$(date +%s)
@@ -106,6 +123,7 @@ jobs:
       # an empty volume with the same .env: its first-boot restore (server backup/restore.ts) must bring back the same agent
       # count, the collective's name and the first container's admin token.
       - name: image smoke (self-host path B)
+        if: steps.ctx.outputs.skip != 'true'
         run: |
           mkdir -p smoke/mytown && cd smoke
           printf '{"name":"Smoke Town","goal":"Boot from the published image","port":4322,"buildings":[]}\n' > mytown/collective.json
