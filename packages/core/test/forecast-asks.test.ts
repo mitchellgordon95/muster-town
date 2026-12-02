@@ -3,6 +3,7 @@
  * report's forecast is recorded and asks nothing; within the ceiling it is a `gate` notice. The hold at the ceiling is the
  * only gate: it writes the gate's need on the grant (its facts for the manager, who renders the Adjust / Cut ask).
  */
+import { grantName } from "@muster-town/schema";
 import { describe, expect, it } from "vitest";
 import { buildingQueue, createBuilding, createResident, forkManager, jobThread, listNotices, newId, nowIso, openAsks, retireFork, updateBuilding } from "../src/index.ts";
 import { fileForecast } from "../src/grant-forecast.ts";
@@ -64,7 +65,7 @@ describe("a forecast asks nothing; the hold at the ceiling is the only gate (1:1
     expect(up!.payload).toMatchObject({ grantId: g.id, shortfallTokens: 140_000, projected: 740_000, ceiling: 600_000 });
     expect(world.events.list({ types: ["grant.forecast"] })).toHaveLength(2);
     // no gate notice for the step past the ceiling either: the forecast is the record
-    expect(listNotices(world, { kind: "gate" }).map((n) => n.title)).toEqual(["Step 1 of 3 landed: 40,000 of 600,000 spent, projected 590,000"]);
+    expect(listNotices(world, { kind: "gate" }).map((n) => n.title)).toEqual([`${grantName(g)}: step 1 of 3 done, 40,000 of 600,000 spent, projected 590,000`]);
   });
 
   it("an on-budget forecast files a gate notice and no need", async () => {
@@ -73,7 +74,7 @@ describe("a forecast asks nothing; the hold at the ceiling is the only gate (1:1
     const { r } = await runStep(40_000);
     expect(gateNeeds(g.id)).toHaveLength(0);
     const [n] = listNotices(world, { kind: "gate" });
-    expect(n).toMatchObject({ kind: "gate", buildingId: g.buildingId, title: "Step 1 of 3 landed: 40,000 of 600,000 spent, projected 590,000", refs: [g.id, r.id] });
+    expect(n).toMatchObject({ kind: "gate", buildingId: g.buildingId, title: `${grantName(g)}: step 1 of 3 done, 40,000 of 600,000 spent, projected 590,000`, body: world.docs.get(r.id)!.title, refs: [g.id, r.id] });
   });
 
   it("the hold at the ceiling writes one gate need with Adjust and Cut and the gate's facts, and no card", async () => {

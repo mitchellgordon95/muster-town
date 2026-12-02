@@ -1,6 +1,6 @@
 import { grantName, grantPricingOf, type Grant, type GrantForecast, type StepCalibration, type StepSize } from "@muster-town/schema";
 import { expectedLeft, stepCalibration } from "./grant-estimate.ts";
-import { fileNotice } from "./notices.ts";
+import { fileNotice, gateTitle } from "./notices.ts";
 import { nowIso } from "./util.ts";
 import type { World } from "./world.ts";
 
@@ -89,10 +89,10 @@ export function fileForecast(world: World, grantId: string, reportId: string | n
       payload: { grantId: g.id, shortfallTokens: forecast.shortfall, projected, ceiling, spent },
     });
   } else {
-    const title = `Step ${stepsDone} of ${g.steps.length} landed: ${fmt(spent)} of ${fmt(ceiling)} spent, projected ${fmt(projected)}`;
     fileNotice(world, {
-      kind: "gate", buildingId: g.buildingId, goalId: g.goalId ?? world.buildings.get(g.buildingId)?.goalId ?? null, title,
-      body: `"${grantName(g)}"${report ? `: ${report.title}` : ""}`, picture: null, refs: [g.id, ...(report ? [report.id] : [])],
+      kind: "gate", buildingId: g.buildingId, goalId: g.goalId ?? world.buildings.get(g.buildingId)?.goalId ?? null,
+      title: gateTitle(grantName(g), stepsDone, g.steps.length, spent, ceiling, projected),
+      body: report?.title ?? "", picture: null, refs: [g.id, ...(report ? [report.id] : [])],
     });
   }
   return forecast;
