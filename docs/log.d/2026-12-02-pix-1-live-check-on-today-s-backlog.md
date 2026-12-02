@@ -1,0 +1,1 @@
+- 2026-12-02 Pix 1 (gr_ko4k7e5i4o step 3): a quiet grant also needs no schedule in its lane still due to fire (a one-shot 7-day read is work in flight).
