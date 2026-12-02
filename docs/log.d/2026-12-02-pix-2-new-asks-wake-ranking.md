@@ -1,0 +1,1 @@
+- 2026-12-02 [Workshop, Pix 2] gr_mcuj10tupi step 2: a new ask wakes one Secretary ranking run ("Rank the open asks") within 15 minutes in batches (5 min wait, runs 15 min apart, 8 a UTC day); "Rank now" starts a waiting run (core `Secretary.afterNewAsk`, `createAsk`).
