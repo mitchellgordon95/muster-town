@@ -67,9 +67,9 @@ describe("board key-results view", () => {
         { kind: "no-assignment", id: null, name: "other", tokens: 4, share: 0.5, sessions: 1 },
       ] },
     ] }] } as unknown as FinanceSpend;
-    expect(grantSteps(spend, "b1", "gr_1").map((s) => s.name)).toEqual(["Step 1"]);
-    expect(grantSteps(spend, "b1", "gr_2")).toEqual([]);
-    expect(grantSteps(null, "b1", "gr_1")).toEqual([]);
+    expect(grantSteps(spend.rows[0], "gr_1").map((s) => s.name)).toEqual(["Step 1"]);
+    expect(grantSteps(spend.rows[0], "gr_2")).toEqual([]);
+    expect(grantSteps(null, "gr_1")).toEqual([]);
   });
   it("settings edit path: a human edits and judges a grant's key result; one an open grant carries can't be deleted", async () => {
     const api = new MockApi();

@@ -126,12 +126,13 @@ const grantTone = (g: GrantView) => g.status === "checkpoint" || g.status === "p
 /** Grants tab: open proposals, then funded grants, then checkpoint / closed. Fund, counter and reject stay in the decision queue. */
 export function GrantsTab({ b }: { b: SnapshotBuilding }) {
   const { grants } = useGoalData(b.id);
-  const spend = useLoad(() => api().financeSpend(), [b.id]);
+  // the building's own row of the spend tree (gr_8c049oph8k): the default /api/finance/spend has no grant rows; 404 = it has spent nothing
+  const spend = useLoad(() => api().financeSpendBuilding(b.id).then((d) => d.row, () => null), [b.id]);
   const { proposals, funded, settled } = grantGroups(grants.data ?? []);
   const held = settled.filter((g) => g.status === "checkpoint"), closed = settled.filter((g) => g.status !== "checkpoint");
   const hall = useTown((s) => s.buildings.find((x) => x.kind === "town-hall"));
   const decideLink = hall ? <button className="link" onClick={() => store.open({ kind: "queue" })}>Decide in the Town Hall →</button> : undefined;
-  const rows = (list: GrantView[]) => <div className="doc-list">{list.map((g) => <GrantTabRow key={g.id} g={g} steps={grantSteps(spend.data, b.id, g.id)} />)}</div>;
+  const rows = (list: GrantView[]) => <div className="doc-list">{list.map((g) => <GrantTabRow key={g.id} g={g} steps={grantSteps(spend.data, g.id)} />)}</div>;
   return (
     <>
       {grants.loading && !grants.data ? <Loading /> : null}
