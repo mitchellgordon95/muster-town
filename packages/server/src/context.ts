@@ -181,6 +181,8 @@ export const INTERACT_ALLOWLIST = new Set(["POST /auth/logout", "POST /api/auth/
   "POST /research/agree", "POST /research/decline", "POST /api/research/end",
   // and asks the guide (step 2): a question, never a change to the town
   "POST /api/research/guide",
+  // and talks to it aloud (step 3): starting the call and its words, never a change to the town
+  "POST /api/research/voice", "POST /api/research/voice/lines",
   // the self-service role reset (dc_ia2hybtuax): putting yourself back to a visitor is never taking part
   "POST /api/me/reset",
   // a research friend's recording (gr_oi1nj61b6t): the route itself takes only the consented friend, let in or not
