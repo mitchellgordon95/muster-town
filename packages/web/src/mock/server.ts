@@ -545,7 +545,8 @@ export class MockApi implements Api {
     return {
       from: day(27), to: new Date().toISOString(), thresholds: { paperworkMax: 0.15, hitMin: 0.7 }, days, weeks, last24h: line(0.18, 0.66, 30_000),
       notCounted: { sessions: 3, tokens: 12_000 },
-      definitions: { paperwork: "Kickoff, checkpoint and manager-wake tokens ÷ (grant lane + those).", hitRatio: "Cache reads ÷ (reads + writes).", medianCacheWrite: "The median session's cache writes.", overrun: "Tokens past a grant's 100% hold.", perReport: "A lane's tokens ÷ its reports." },
+      quiet: { count: 1, tokensHeld: 140_000, grants: [{ grantId: "gr_quietdemo1", title: "A grant nobody closed", buildingId: "workshop", quietSince: new Date(Date.now() - 5 * 86_400_000).toISOString(), tokensHeld: 140_000 }] },
+      definitions: { quiet: "Funded grants with no work in flight, no open ask and no thread entry for 72 hours.", paperwork: "Kickoff, checkpoint and manager-wake tokens ÷ (grant lane + those).", hitRatio: "Cache reads ÷ (reads + writes).", medianCacheWrite: "The median session's cache writes.", overrun: "Tokens past a grant's 100% hold.", perReport: "A lane's tokens ÷ its reports." },
     };
   }
   private guestCardViews = 41;

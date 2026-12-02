@@ -596,7 +596,9 @@ export interface TownHealthView {
   from: string; to: string; thresholds: { paperworkMax: number; hitMin: number };
   days: ({ day: string } & HealthLineView)[]; weeks: ({ week: string } & HealthLineView)[]; last24h: HealthLineView;
   notCounted: { sessions: number; tokens: number };
-  definitions: Record<"paperwork" | "hitRatio" | "medianCacheWrite" | "overrun" | "perReport", string>;
+  /** funded grants quiet now (gr_ko4k7e5i4o): no work in flight, no open ask, no thread entry for 72 h */
+  quiet?: { count: number; tokensHeld: number; grants: { grantId: string; title: string; buildingId: string; quietSince: string; tokensHeld: number }[] };
+  definitions: Record<"paperwork" | "hitRatio" | "medianCacheWrite" | "overrun" | "perReport" | "quiet", string>;
 }
 export interface EngagementView { days: number; from: string; to: string; daily: ({ day: string } & EngagementCounts)[]; totals: EngagementCounts; medianDecisionMs: number | null }
 /** One collective's funnel: the days with any count (UTC), its totals and its median wait to decision. */
