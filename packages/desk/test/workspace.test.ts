@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { setupWorkspace } from "../src/workspace.ts";
+import { installReason, recordInstall, setupWorkspace } from "../src/workspace.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: process.env }).trim();
 const ident = ["-c", "user.name=T", "-c", "user.email=t@t"];
@@ -53,6 +53,60 @@ describe("setupWorkspace", () => {
     expect(git(dir, "branch", "--show-current")).toBe("agent/ada/co2");
     expect(git(dir, "rev-parse", "HEAD")).toBe(wip);
     expect(logs.some((l) => l.includes("checked out existing branch"))).toBe(true);
+  });
+
+  it("starts a local branch with no commits of its own from current origin/base; keeps one with unpushed work (gr_hi2xh8kvv3)", () => {
+    const dir = join(root, "home", "work", "origin");
+    const ws = { repoUrl: bare, base: "main", branch: "agent/ada/empty", branchPrefix: "agent", dir };
+    setupWorkspace(ws, { agentName: "Ada", npmInstall: false });
+    const old = git(dir, "rev-parse", "HEAD");
+    // main moves on while the desk is away
+    const seed = join(root, "seed");
+    writeFileSync(join(seed, "new.md"), "new\n");
+    git(seed, "add", ".");
+    git(seed, ...ident, "commit", "-m", "newer main");
+    git(seed, "push", "origin", "HEAD:main");
+    const logs: string[] = [];
+    setupWorkspace(ws, { npmInstall: false, log: (l) => logs.push(l) });
+    expect(git(dir, "rev-parse", "HEAD")).not.toBe(old);
+    expect(git(dir, "rev-parse", "HEAD")).toBe(git(bare, "rev-parse", "main"));
+    expect(logs.some((l) => l.includes("reset branch agent/ada/empty to origin/main"))).toBe(true);
+
+    // a commit of its own, never pushed: kept
+    writeFileSync(join(dir, "mine.md"), "mine\n");
+    git(dir, "add", ".");
+    git(dir, "commit", "-m", "mine");
+    const mine = git(dir, "rev-parse", "HEAD");
+    setupWorkspace(ws, { npmInstall: false });
+    expect(git(dir, "rev-parse", "HEAD")).toBe(mine);
+
+    // pushed, then squash-merged and deleted on origin: the chain's next session starts from current main
+    git(dir, "push", "-u", "origin", "agent/ada/empty");
+    git(seed, "pull", "--quiet", "origin", "main");
+    writeFileSync(join(seed, "mine.md"), "mine\n");
+    git(seed, "add", ".");
+    git(seed, ...ident, "commit", "-m", "squashed mine");
+    git(seed, "push", "origin", "HEAD:main");
+    git(seed, "push", "origin", "--delete", "agent/ada/empty");
+    setupWorkspace(ws, { npmInstall: false, log: (l) => logs.push(l) });
+    expect(git(dir, "rev-parse", "HEAD")).toBe(git(bare, "rev-parse", "main"));
+    expect(git(dir, "rev-parse", "refs/desk-backup/agent/ada/empty")).toBe(mine);
+    expect(logs.some((l) => l.includes("origin deleted it"))).toBe(true);
+  });
+
+  it("asks for npm install when node_modules is missing or package-lock.json changed since the last install", () => {
+    const dir = join(root, "pkg");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "package-lock.json"), JSON.stringify({ packages: { "node_modules/vitest": { version: "3.2.7" } } }));
+    expect(installReason(dir)).toBe("no node_modules");
+    mkdirSync(join(dir, "node_modules"));
+    expect(installReason(dir)).toBe("no install recorded for this package-lock.json");
+    recordInstall(dir);
+    expect(installReason(dir)).toBeNull();
+    writeFileSync(join(dir, "package-lock.json"), JSON.stringify({ packages: { "node_modules/vitest": { version: "5.1.1" } } }));
+    expect(installReason(dir)).toBe("package-lock.json changed since the last install");
+    recordInstall(dir);
+    expect(installReason(dir)).toBeNull();
   });
 
   it("tracks a branch that exists only on origin (fresh home volume)", () => {
