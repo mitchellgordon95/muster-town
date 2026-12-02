@@ -25,7 +25,8 @@ import { Presence } from "./presence.ts";
 import { PUBLISH_TOKEN_SECRET, REPO_TOKEN_SECRET, Secrets } from "./secrets.ts";
 import { Media } from "./media.ts";
 import { Transcripts } from "./transcripts.ts";
-import { ResearchRecordings } from "./research.ts";
+import { ResearchRecordings } from "./research-recordings.ts";
+import { researchSession } from "./research.ts";
 import { Skills } from "./skills.ts";
 import { seedDefaults, type SeedOptions, type SeedResult } from "./seed.ts";
 import { createRepos, type Repos } from "./store.ts";
@@ -158,8 +159,8 @@ export class World {
   readonly media: Media;
   /** session transcripts (SDK JSONL) kept for the retention period (docs/transcripts.md) */
   readonly transcripts: Transcripts;
-  /** UX research recordings, private files beside the database (gr_oi1nj61b6t, core research.ts) */
-  readonly research: ResearchRecordings;
+  /** UX research recordings, private files beside the database (gr_oi1nj61b6t, core research-recordings.ts) */
+  readonly researchRecordings: ResearchRecordings;
   /** live sessions' tool results (in memory) for `fork_status` */
   readonly toolResults = new ToolResults();
   readonly layout: WorldMap;
@@ -251,7 +252,14 @@ export class World {
     this.secrets = new Secrets(this);
     this.media = new Media(this);
     this.transcripts = new Transcripts(this);
-    this.research = new ResearchRecordings(this.db.name);
+    this.researchRecordings = new ResearchRecordings(this.db.name);
+    // the writer check reads Onboarding's research sessions (core research.ts, gr_00h0bqmpiv): unopened links have no user yet
+    this.researchRecordings.sessions = {
+      get: (id) => {
+        const r = researchSession(this, id);
+        return r?.userId ? { id: r.id, userId: r.userId, status: r.status, consentedAt: r.consentedAt } : null;
+      },
+    };
     this.presence = new Presence(this);
     // agent.activity is server-maintained from events
     this.events.addHook((e) => {
@@ -398,15 +406,16 @@ export class World {
    * a proposal's ask is the sum of its steps' sizes; oversell scales funded grants' earmarks toward their expected spend.
    * The caller checks admin. Logs it.
    */
-  setGrantPricing(patch: { stepSizes?: StepSizeTable; oversell?: number; exploreTokensPerDeskPerDay?: number; exploreChunkTokens?: number; exploreOn?: boolean }, by: string | null = null): GrantPricingDefaults {
+  setGrantPricing(patch: { stepSizes?: StepSizeTable; oversell?: number; exploreTokensPerDeskPerDay?: number; exploreChunkTokens?: number; exploreOn?: boolean; grantsInFlightPerDesk?: number | null }, by: string | null = null): GrantPricingDefaults {
     const was = grantPricingOf(this.town.get());
     const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as typeof patch;
     const t = grantPricingOf(this.town.set(given));
     const sizes = (x: StepSizeTable) => `S ${x.S.toLocaleString("en-US")}, M ${x.M.toLocaleString("en-US")}, L ${x.L.toLocaleString("en-US")}`;
     const n = (x: number) => x.toLocaleString("en-US");
+    const inFlight = (x: number | null) => (x == null ? "no limit" : String(x));
     this.events.append({
       type: "system", agentId: by,
-      text: `Grant pricing saved: step sizes ${sizes(t.stepSizes)} (was ${sizes(was.stepSizes)}), oversell ${Math.round(t.oversell * 100)}% (was ${Math.round(was.oversell * 100)}%), exploration ${n(t.exploreTokensPerDeskPerDay)} tokens per desk per day (was ${n(was.exploreTokensPerDeskPerDay)}), explorer chunk ${n(t.exploreChunkTokens)} (was ${n(was.exploreChunkTokens)}), exploration ${t.exploreOn ? "on" : "off"} (was ${was.exploreOn ? "on" : "off"})`,
+      text: `Grant pricing saved: step sizes ${sizes(t.stepSizes)} (was ${sizes(was.stepSizes)}), oversell ${Math.round(t.oversell * 100)}% (was ${Math.round(was.oversell * 100)}%), exploration ${n(t.exploreTokensPerDeskPerDay)} tokens per desk per day (was ${n(was.exploreTokensPerDeskPerDay)}), explorer chunk ${n(t.exploreChunkTokens)} (was ${n(was.exploreChunkTokens)}), exploration ${t.exploreOn ? "on" : "off"} (was ${was.exploreOn ? "on" : "off"}), grants in flight per desk ${inFlight(t.grantsInFlightPerDesk)} (was ${inFlight(was.grantsInFlightPerDesk)})`,
       payload: { ...t, from: was },
     });
     return t;

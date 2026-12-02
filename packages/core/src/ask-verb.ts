@@ -74,6 +74,8 @@ export function createAsk(world: World, n: NewAsk): { ask: Ask; folded: boolean 
   queueClaimChecks(world, ask.id);
   // Mitchell, 1:1 mt_mjxwzdhhd7: a new ask is ranked when it is filed (by its goal's nearness to the root), not at the next daily run
   rankOnFiling(world, ask);
+  // grant gr_mcuj10tupi step 2: a new ask wakes one Secretary ranking run within 15 minutes, in batches
+  world.secretary.afterNewAsk();
   return { ask: world.asks.require(ask.id, "ask"), folded: false };
 }
 

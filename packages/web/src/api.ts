@@ -94,6 +94,13 @@ export interface StartNextResult { assignment: Assignment; agent: Agent; when: "
 /** One `tell` between an agent and your avatar (GET /api/agents/:id/thread). */
 export interface ThreadMessage { id: string; fromId: string; toId: string; from: string; mine: boolean; body: string; at: string }
 /** `POST /api/media`: the stored file and the markdown to cite it with. */
+/** A research session as an admin sees it (GET /api/research, gr_00h0bqmpiv; core research.ts): never its token. */
+export interface ResearchSessionAdmin {
+  id: string; friendName: string; createdAt: string; expiresAt: string; openedAt: string | null;
+  status: "invited" | "consented" | "declined" | "ended"; consentedAt: string | null; declinedAt: string | null; endedAt: string | null;
+}
+/** One line of a research session's transcript (gr_00h0bqmpiv step 2): the friend's question, the guide's answer or a note. */
+export interface GuideLine { at: string; speaker: "friend" | "guide" | "note"; text: string; screen?: string | null }
 export interface UploadedMedia { media: { id: string; url: string; mime: string; bytes: number }; markdown: string }
 export interface DocQuery { state?: DocState; type?: DocType; buildingId?: string; q?: string; limit?: number }
 export interface CabinetQuery { type?: DocType; authorId?: string; limit?: number }
@@ -161,7 +168,23 @@ export interface Finance {
   limitsCheck?: { ok: boolean; diff: number; overDays: number; noEnd: number; identity: string };
   /** past days use today's headcounts and cap; held work is today's only */
   limitsNote?: string;
+  /** what the two ledger CSV files add up to against used and credited, and where any sessions diff sits (core finance-ledger.ts, gr_igal9x7xnx); absent from an older server */
+  ledgerCheck?: FinanceLedgerCheck;
   at: string;
+}
+/** One agent whose Bank debits differ from its sessions in sessions.csv (diff = debits − sessions). */
+export interface LedgerAgentDiff { agentId: string; name: string; debits: number; sessions: number; diff: number; firstAt: string | null; lastAt: string | null }
+/**
+ * `GET /api/finance` `ledgerCheck`: Σ sessions.csv adjusted_tokens + sessions.diff = used; Σ credits.csv tokens = credited.
+ * sessions.diff = Σ explained.byAgent diff + otherAgents.diff + donations (explained.ok); beforeExact = the part on agents
+ * whose sessions all started before exactFrom.
+ */
+export interface FinanceLedgerCheck {
+  ok: boolean; identity: string;
+  sessions: { rows: number; sum: number; used: number; diff: number; running: number };
+  credits: { rows: number; sum: number; credited: number; diff: number };
+  explained: { ok: boolean; identity: string; byAgent: LedgerAgentDiff[]; otherAgents: { agents: number; diff: number }; donations: number; beforeExact: number; exactFrom: string };
+  paths: { sessions: string; credits: string };
 }
 /** One window of `utilization`: the subscription credits created in it; used + expired + left = credited, per credit. */
 export interface UtilizationWindow {
@@ -261,7 +284,10 @@ export interface SpendNode {
   proposal?: { id: string; title: string; state: "funded" | "rejected" | "withdrawn" | "open" } | null;
   /** step rows under a step-priced grant (gr_3na7vdmd52): the step's number (0-based), size, table price, spent ÷ price and its latest assignment's status */
   step?: SpendStep;
+  /** absent on the default GET /api/finance/spend (gr_8c049oph8k): GET /api/finance/spend/building/:id sends a building's */
   children?: SpendNode[];
+  /** top-level rows of the default GET /api/finance/spend: how many children the row has (fetched on demand) */
+  childCount?: number;
 }
 /** A step row's price and ratio (`SpendNode.step`). */
 export interface SpendStep { index: number; size: "S" | "M" | "L"; price: number; ratio: number; status: "pending" | "active" | "done" | "cancelled" | null }
@@ -502,7 +528,7 @@ export type AskView = Ask;
 /** GET /api/town: the snapshot (the step-size calibration is on GET /api/town/pricing and /api/health). */
 export type TownRead = Snapshot;
 /** GET /api/town/pricing (an admin): the step-size table, oversell, and the cached calibration beside them. */
-export interface PricingRead { stepSizes: StepSizeTable; oversell: number; exploreTokensPerDeskPerDay?: number; exploreChunkTokens?: number; exploreOn?: boolean; stepCalibration: StepCalibration | null; figuresAt: string }
+export interface PricingRead { stepSizes: StepSizeTable; oversell: number; exploreTokensPerDeskPerDay?: number; exploreChunkTokens?: number; exploreOn?: boolean; grantsInFlightPerDesk?: number | null; stepCalibration: StepCalibration | null; figuresAt: string }
 /** GET /api/health as the web reads it: the town's funding, and the cached step-size calibration (the funding slate's expected spend). */
 export interface HealthRead { ok?: boolean; commit?: string | null; funding?: TownHealth["funding"]; founder?: TownHealth["founder"]; stepCalibration?: StepCalibration | null; legible?: LegibleView }
 /** A median with its sample (core queue-health.ts). */
@@ -529,7 +555,7 @@ export interface LegibleView {
   };
 }
 /** PUT /api/town/defaults with the grant pricing fields: what the server saved. */
-export interface GrantPricing { stepSizes: StepSizeTable; oversell: number; exploreTokensPerDeskPerDay: number; exploreChunkTokens: number; exploreOn: boolean }
+export interface GrantPricing { stepSizes: StepSizeTable; oversell: number; exploreTokensPerDeskPerDay: number; exploreChunkTokens: number; exploreOn: boolean; /** null = no limit (gr_bre43gflz9 step 3) */ grantsInFlightPerDesk: number | null }
 /** PUT /api/town/defaults: the grant pricing and exploration fields to change. */
 export type GrantPricingPatch = Partial<GrantPricing>;
 
@@ -742,6 +768,18 @@ export interface Api {
   grantDirect(userId: string, goalId: string): Promise<void>;
   /** DELETE /api/members/:userId/direct: take that back */
   revokeDirect(userId: string, goalId: string): Promise<void>;
+  /** GET /api/research (an admin): the research sessions, newest first (gr_00h0bqmpiv) */
+  researchSessions(): Promise<ResearchSessionAdmin[]>;
+  /** POST /api/research/links (an admin): a one-use friend link, 48 h; its URL is shown this once */
+  makeResearchLink(friendName: string): Promise<{ url: string; session: ResearchSessionAdmin }>;
+  /** POST /api/research/end: the research guest stops their session (the research bar's Stop) */
+  endResearch(): Promise<void>;
+  /** GET /api/research/guide: the research guest's own chat with the guide */
+  guideChat(): Promise<GuideLine[]>;
+  /** POST /api/research/guide: ask the guide; resolves with the question's line and the answer's */
+  askGuide(text: string, screen: string): Promise<GuideLine[]>;
+  /** GET /api/research/:id (an admin): the session's transcript, with what the friend had on screen */
+  researchTranscript(id: string): Promise<GuideLine[]>;
   /** a signed-in person registers their own agent (Claude Code over MCP); the token is returned once */
   registerVisitor(input: In<typeof RegisterVisitorInput>): Promise<{ agent: Agent; token: string }>;
   /** town.ban */
@@ -876,6 +914,8 @@ export interface Api {
   /** public: where `used` went, by building → grant → assignment */
   /** `window` picks byLaneKind's window (default today); every other field is all-time */
   financeSpend(window?: "today" | "7d"): Promise<FinanceSpend>;
+  /** one building's row of the spend tree with all its children (gr_8c049oph8k) */
+  financeSpendBuilding(buildingId: string): Promise<{ row: SpendNode }>;
   /** public: where the tokens came from, per input (dated credits) and per donation; sums to /api/finance total */
   financeSources(): Promise<FinanceSources>;
   /** public: the Fly.io hosting estimate per day and per building (desk sessions' wall time at list price + the town Machine) */
@@ -1101,6 +1141,12 @@ class HttpApi implements Api {
   async members() { return (await this.get<{ members?: MemberView[] }>("/api/members")).members ?? []; }
   async grantDirect(userId: string, goalId: string) { await this.post(`/api/members/${userId}/direct`, { goalId }); }
   async revokeDirect(userId: string, goalId: string) { await this.call("DELETE", `/api/members/${userId}/direct`, { goalId }); }
+  async researchSessions() { return (await this.get<{ sessions?: ResearchSessionAdmin[] }>("/api/research")).sessions ?? []; }
+  makeResearchLink(friendName: string) { return this.post<{ url: string; session: ResearchSessionAdmin }>("/api/research/links", { friendName }); }
+  async endResearch() { await this.post("/api/research/end", {}); }
+  async guideChat() { return (await this.get<{ lines?: GuideLine[] }>("/api/research/guide")).lines ?? []; }
+  async askGuide(text: string, screen: string) { return (await this.post<{ lines?: GuideLine[] }>("/api/research/guide", { text, screen })).lines ?? []; }
+  async researchTranscript(id: string) { return (await this.get<{ transcript?: GuideLine[] }>(`/api/research/${encodeURIComponent(id)}`)).transcript ?? []; }
   registerVisitor(i: In<typeof RegisterVisitorInput>) { return this.post<{ agent: Agent; token: string }>("/api/agents/visitors", i); }
   async dismiss(id: string, purge = false) { await this.call("DELETE", `/api/agents/${id}${purge ? "?purge=1" : ""}`); }
   async ban(id: string, reason: string) { return unwrap<Agent>(await this.post(`/api/agents/${id}/ban`, { reason }), "agent"); }
@@ -1211,6 +1257,7 @@ class HttpApi implements Api {
   }
   async finance() { return this.get<Finance>("/api/finance"); }
   async financeSpend(window?: "today" | "7d") { return this.get<FinanceSpend>(`/api/finance/spend${window ? `?window=${window}` : ""}`); }
+  async financeSpendBuilding(buildingId: string) { return this.get<{ row: SpendNode }>(`/api/finance/spend/building/${encodeURIComponent(buildingId)}`); }
   async financeSources() { return this.get<FinanceSources>("/api/finance/sources"); }
   async financeFly() { return this.get<FinanceFly>("/api/finance/fly"); }
   async bankStreams() { return this.get<BankStreams>("/api/bank/streams"); }

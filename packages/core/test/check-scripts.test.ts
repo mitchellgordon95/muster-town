@@ -7,8 +7,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { LOG, LOG_DIR, LOG_LINES, logProblems } from "../../../scripts/log-rule.ts";
-import { TESTED, testSources, testsReading } from "../../../scripts/fast-tests.ts";
+import { PUSH_TESTS_CAP, TESTED, changedTests, testSources, testsReading } from "../../../scripts/fast-tests.ts";
 import { docRefProblems, docsIn } from "../../../scripts/doc-refs.ts";
+import { stalePackages } from "../../../scripts/stale-modules.ts";
 import { REPO_ROOT } from "./helpers.ts";
 
 function logRepo(): string {
@@ -55,6 +56,70 @@ describe("pre-push hook", () => {
     // check:css was a CI-only step: 2 of the 8 first-run PR failures of 2026-11-17..24 (PRs #535 and Nell 1's balance tab)
     const check = readFileSync(join(REPO_ROOT, "scripts/check.ts"), "utf8");
     expect(check).toMatch(/docs: \(\) => .*"check:docs".*"check:css"/);
+  });
+});
+
+describe("check --push runs changed test files", () => {
+  // 2 of the 8 failed first CI runs of 2026-11-17..24 were a test file the PR itself edited (#506, #555; dc_54su8371pq)
+  const all = (_: string) => true;
+
+  it("picks the edited and added test files of the tested workspaces, not deleted ones or other files", () => {
+    const changed = [
+      "packages/web/test/keyResults.test.ts",
+      "packages/server/test/redeploy.test.ts",
+      "packages/core/test/nested/deep.test.tsx",
+      "packages/core/test/helpers.ts",
+      "packages/core/src/grants.ts",
+      "packages/schema/test/x.test.ts",
+      "packages/core/test/gone.test.ts",
+      "docs/manual.md",
+    ];
+    expect(changedTests(changed, TESTED, (f) => f !== "packages/core/test/gone.test.ts")).toEqual([
+      "packages/core/test/nested/deep.test.tsx",
+      "packages/server/test/redeploy.test.ts",
+      "packages/web/test/keyResults.test.ts",
+    ]);
+    expect(changedTests(["packages/core/src/grants.ts", "README.md"], TESTED, all)).toEqual([]);
+  });
+
+  it("check.ts runs them in push mode, up to the cap", () => {
+    const check = readFileSync(join(REPO_ROOT, "scripts/check.ts"), "utf8");
+    expect(check).toMatch(/push \? changedTests\(changed, TESTED, existsSync\)/);
+    expect(check).toMatch(/edited\.length > PUSH_TESTS_CAP/);
+    expect(PUSH_TESTS_CAP).toBe(10);
+  });
+});
+
+describe("check: node_modules against package-lock.json", () => {
+  it("names each package missing or at another version than the lockfile, and skips links and other platforms' optionals", () => {
+    const root = mkdtempSync(join(tmpdir(), "stale-modules-"));
+    const install = (path: string, version: string) => {
+      mkdirSync(join(root, path), { recursive: true });
+      writeFileSync(join(root, path, "package.json"), JSON.stringify({ version }));
+    };
+    writeFileSync(join(root, "package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages: {
+      "": { name: "root" },
+      "node_modules/vitest": { version: "5.1.1" },
+      "node_modules/zod": { version: "4.0.0" },
+      "node_modules/gone": { version: "1.0.0" },
+      "packages/core/node_modules/nested": { version: "2.0.0" },
+      "node_modules/@x/sdk-darwin-arm64": { version: "1.0.0", optional: true },
+      "node_modules/@muster-town/core": { resolved: "packages/core", link: true },
+    } }));
+    install("node_modules/vitest", "3.2.7");
+    install("node_modules/zod", "4.0.0");
+    install("packages/core/node_modules/nested", "2.0.0");
+    expect(stalePackages(root)).toEqual(["node_modules/vitest", "node_modules/gone"]);
+    install("node_modules/vitest", "5.1.1");
+    install("node_modules/gone", "1.0.0");
+    expect(stalePackages(root)).toEqual([]);
+  });
+
+  it("check.ts runs it before typecheck and tests in every mode, then npm install", () => {
+    const src = readFileSync(join(REPO_ROOT, "scripts/check.ts"), "utf8");
+    expect(src).toMatch(/stalePackages\("\."\)/);
+    expect(src).toContain("node_modules out of date: ${stale.length} package");
+    expect(src).toContain(`run("npm", ["install", "--no-audit", "--no-fund"])`);
   });
 });
 

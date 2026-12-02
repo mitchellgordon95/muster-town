@@ -584,6 +584,19 @@ textarea[data-drop="over"] { outline: 2px dashed var(--accent); outline-offset: 
 .signin-note > span:first-child { color: var(--text); }
 .login form .btn { justify-content: center; }
 .guest-card { margin-bottom: 8px; }
+/* UX research mode (gr_00h0bqmpiv): the research guest's bar while recording, with Stop (research.tsx) */
+.research-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: var(--r); border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--bg)); background: color-mix(in srgb, var(--bad) 12%, var(--bg)); }
+.research-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.research-form input { flex: 1 1 14rem; min-width: 0; }
+/* the research guide (gr_00h0bqmpiv step 2): the friend's chat under the research bar, and the admin's transcript */
+.guide-chat { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border-radius: var(--r); border: 1px solid var(--line); }
+.guide-lines { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-md); }
+.guide-lines.transcript { max-height: 360px; }
+.guide-line.friend b { color: var(--accent); }
+.guide-line.note { color: var(--muted); }
+.guide-form { display: flex; gap: 6px; }
+.guide-form input { flex: 1 1 auto; min-width: 0; }
+.research-bar.ended { border-color: color-mix(in srgb, var(--ok) 40%, var(--bg)); background: color-mix(in srgb, var(--ok) 10%, var(--bg)); }
 .here-line { font-size: var(--fs-md); color: var(--muted); margin-bottom: 6px; }
 .here-line b { color: var(--text); }
 .here-list { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
@@ -811,6 +824,9 @@ textarea[data-drop="over"] { outline: 2px dashed var(--accent); outline-offset: 
 /* a section's sum checks folded into one "✓ N checks pass" line */
 .check-fold { margin: 6px 0; }
 .check-fold > summary { cursor: pointer; margin: 4px 0; font-size: var(--fs-sm); }
+/* Balance: the two ledger CSV links (gr_igal9x7xnx) and their folded checks */
+.ledger-links { margin: 8px 0 0; }
+.ledger-links-row { margin: 4px 0; font-size: var(--fs-sm); }
 .finance-terms { margin: 10px 0 4px; font-size: var(--fs-md); }
 .finance-terms dl { margin: 6px 0 0; }
 .finance-terms dd { margin: 0 0 6px 12px; }
@@ -1124,6 +1140,8 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .queue-item-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: var(--fs-sm); }
 .queue-sheet .link.queue-look, .queue-sheet .link.queue-back, .queue-foot .link { color: var(--muted); font-size: var(--fs-sm); }
 .queue-sheet .link.queue-look:hover, .queue-sheet .link.queue-back:hover, .queue-foot .link:hover { color: var(--accent); }
+.queue-sheet .link.queue-new { align-self: flex-start; color: var(--accent); font-weight: 600; font-size: var(--fs-sm); }
+.queue-sheet .link.queue-new:hover { text-decoration: underline; }
 .queue-foot { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); }
 .queue-writing { margin-top: 12px; font-size: var(--fs-sm); display: grid; gap: 2px; }
 .queue-list .intray-line-lead { display: inline-flex; align-items: baseline; gap: 6px; }

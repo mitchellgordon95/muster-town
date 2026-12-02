@@ -12,6 +12,7 @@ import { buildApp } from "../src/app.ts";
 import { runtimeOff, startRuntimeUnlessOff } from "../src/throwaway.ts";
 import { BackupJob, backupSources, FRESH_TOWN, backupKeyFrom, decryptBackup, encryptBackup, keysToDelete, msUntilNextRun, objectKey, parseObjectKey, S3 } from "../src/backup/index.ts";
 import { restoreOnFirstBoot } from "../src/backup/restore.ts";
+import { copyDatabase } from "../src/backup/worker.ts";
 import { signV4 } from "../src/backup/sigv4.ts";
 import { json, REPO_ROOT, seededApp } from "./helpers.ts";
 
@@ -229,7 +230,7 @@ describe("the job", () => {
     const env = { BUCKET_NAME: "bkt", AWS_ENDPOINT_URL_S3: endpoint, AWS_ACCESS_KEY_ID: "AK", AWS_SECRET_ACCESS_KEY: "SK", MUSTER_TOWN_BACKUP_KEY: KEY };
     const job = new BackupJob({ db, dir, env, now: () => now, log: { log: (m: string) => logs.push(m), warn: (m: string) => logs.push(m) } });
     expect(job.configured).toBe(true);
-    expect(job.snapshot()).toEqual({ lastAt: null, verifiedAt: null, bytes: null, dest: `127.0.0.1:${(server.address() as AddressInfo).port}/bkt/town/`, error: null, mode: "hourly", copies: null, transcripts: null });
+    expect(job.snapshot()).toEqual({ lastAt: null, verifiedAt: null, bytes: null, dest: `127.0.0.1:${(server.address() as AddressInfo).port}/bkt/town/`, error: null, mode: "hourly", copyMs: null, restarts: null, copies: null, transcripts: null });
     // a town with a copy history (a fresh one refuses while the bucket holds copies: the next describe)
     db.prepare("UPDATE backup_state SET lastAt = ? WHERE id = 1").run("2026-09-30T00:00:00.000Z");
 
@@ -255,7 +256,8 @@ describe("the job", () => {
     const got = Buffer.from(await (await new S3({ endpoint, bucket: "bkt", creds: { accessKeyId: "AK", secretAccessKey: "SK", region: "auto" } }).get(r1.key)).arrayBuffer());
     expect(got.equals(blob)).toBe(true);
     const snap = job.snapshot()!;
-    expect(snap).toEqual({ lastAt: "2026-10-27T04:00:00.000Z", verifiedAt: "2026-10-27T04:00:00.000Z", bytes: r1.bytes, dest: snap.dest, error: null, mode: "hourly", copies: [], transcripts: { files: 0, uploaded: 0, uploadedBytes: 0, deleted: 0 } });
+    expect(snap).toEqual({ lastAt: "2026-10-27T04:00:00.000Z", verifiedAt: "2026-10-27T04:00:00.000Z", bytes: r1.bytes, dest: snap.dest, error: null, mode: "hourly", copyMs: r1.copyMs, restarts: 0, copies: [], transcripts: { files: 0, uploaded: 0, uploadedBytes: 0, deleted: 0 } });
+    expect(typeof r1.copyMs).toBe("number");
     expect(JSON.stringify(snap)).not.toMatch(/SK|AK|7777/);
 
     // the next day: a new object, the older local copy goes
@@ -301,6 +303,56 @@ describe("the job", () => {
     expect(job.snapshot()).toMatchObject({ lastAt: now.toISOString(), verifiedAt: now.toISOString(), error: null });
     expect(took).toBeGreaterThan(100); // the run is long enough for a blocked loop to show
     expect(maxGap).toBeLessThan(100);
+    s3.close();
+    db.close();
+  });
+
+  it("the copy is one step: a writer on another connection restarts 10-page steps but never the one-step copy (gr_lrg7hfiyb9)", async () => {
+    const path = join(tmp, "steps.db");
+    const db = openDb(path);
+    db.exec("CREATE TABLE blobs (id INTEGER PRIMARY KEY, b BLOB)");
+    const ins = db.prepare("INSERT INTO blobs (b) VALUES (?)");
+    db.transaction(() => { for (let i = 0; i < 500; i++) ins.run(randomBytes(4_000)); })(); // ~500 pages
+    const writer = new Database(path);
+    const write = writer.prepare("INSERT INTO blobs (b) VALUES (?)");
+    const copyUnderWrites = async (dest: string, pagesPerStep?: number) => {
+      // 20 writes, then quiet: under endless writes the stepped copy would restart forever (the bug this grant fixed)
+      let n = 0;
+      const t = setInterval(() => { if (n++ < 20) write.run(randomBytes(100)); }, 1);
+      try { return await copyDatabase(path, dest, pagesPerStep); } finally { clearInterval(t); }
+    };
+    const stepped = await copyUnderWrites(join(tmp, "steps-10.db"), 10);
+    expect(stepped.restarts).toBeGreaterThan(0);
+    const whole = await copyUnderWrites(join(tmp, "steps-all.db"));
+    expect(whole.restarts).toBe(0);
+    expect(whole.copyMs).toBeGreaterThanOrEqual(0);
+    expect(integrityCheck(join(tmp, "steps-all.db"))).toBe("ok");
+    writer.close();
+    db.close();
+  });
+
+  it("a run under a write every 25 ms on a WAL database: no restart, worst main-thread insert under 500 ms, health shows copyMs and restarts", async () => {
+    const objects = new Map<string, Buffer>();
+    const s3 = await fakeS3(objects);
+    const db = openDb(join(tmp, "busy.db"));
+    expect(db.pragma("journal_mode", { simple: true })).toBe("wal");
+    db.exec("CREATE TABLE blobs (id INTEGER PRIMARY KEY, b BLOB)");
+    const ins = db.prepare("INSERT INTO blobs (b) VALUES (?)");
+    db.transaction(() => { for (let i = 0; i < 2000; i++) ins.run(randomBytes(10_000)); })(); // ~20 MB
+    db.prepare("UPDATE backup_state SET lastAt = ? WHERE id = 1").run("2026-11-01T03:00:00.000Z");
+    const now = new Date("2026-11-01T05:00:00Z");
+    const job = new BackupJob({ db, dir: join(tmp, "busy"), env: s3.env, now: () => now, log: { log: () => {}, warn: () => {} } });
+    const small = db.prepare("INSERT INTO blobs (b) VALUES (?)");
+    let worst = 0;
+    let writes = 0;
+    const t = setInterval(() => { const a = performance.now(); small.run(randomBytes(200)); worst = Math.max(worst, performance.now() - a); writes++; }, 25);
+    const r = await job.run();
+    clearInterval(t);
+    expect(r?.restarts).toBe(0);
+    expect(writes).toBeGreaterThan(0);
+    expect(worst).toBeLessThan(500);
+    expect(job.snapshot()).toMatchObject({ error: null, restarts: 0, copyMs: r!.copyMs });
+    expect(job.snapshot()!.copyMs).toBeGreaterThanOrEqual(0);
     s3.close();
     db.close();
   });

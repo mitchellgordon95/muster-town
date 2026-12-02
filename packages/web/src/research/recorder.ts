@@ -124,7 +124,7 @@ export async function startResearchRecording(api: Api, rsId: string): Promise<vo
   // the session ended (or consent was taken back): stop and send what is left
   const check = setInterval(() => {
     api.me().then((me) => {
-      const rs = (me as { researchSession?: { id: string; status: string } | null }).researchSession;
+      const rs = me.researchSession;
       if (rs?.id !== rsId || rs.status !== "consented") stop();
     }, () => undefined);
   }, 60_000);

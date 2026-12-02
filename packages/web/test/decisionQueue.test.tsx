@@ -38,7 +38,7 @@ async function mount(el: React.ReactElement) {
   await act(async () => { root.render(el); });
   return root;
 }
-afterEach(async () => { for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = ""; vi.restoreAllMocks(); });
+afterEach(async () => { for (const r of roots) await act(async () => r.unmount()); roots = []; document.body.innerHTML = ""; vi.restoreAllMocks(); store.state = { ...store.state, queueHold: { id: null, seenTop: null } }; });
 const buttons = () => [...document.body.querySelectorAll("button")];
 const button = (text: string) => buttons().find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
 const cards = () => [...document.body.querySelectorAll(".ask-card")].map((c) => c.getAttribute("aria-label"));
@@ -131,6 +131,69 @@ describe("the decision queue sheet", () => {
     expect(document.body.textContent).toContain("2 of 9");
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "k" })); });
     expect(cards()).toEqual([ask("ak_hud").title]);
+  });
+
+  it("holds the card on screen when a reload ranks a new item above it; the bright line jumps to it; deciding releases the hold", async () => {
+    signIn();
+    vi.spyOn(api(), "decideAsk").mockResolvedValue({} as AskView);
+    const first = { ...ask("ak_policy"), rank: 1 }, second = { ...ask("ak_ocean"), rank: 2 }, urgent = { ...ask("ak_land"), rank: 0 };
+    const gs = grants.filter((g) => g.id === "gr_ocean" || g.id === "gr_land");
+    const root = await mount(<DecisionQueueView data={read({ asks: [first, second], grants: gs })} onReload={() => undefined} onClose={() => undefined} />);
+    expect(cards()).toEqual([first.title]);
+    expect(button("New card at the top →")).toBeUndefined();
+    // the queue changes underneath: a new ask ranks first; the card being read stays
+    await act(async () => { root.render(<DecisionQueueView data={read({ asks: [urgent, first, second], grants: gs })} onReload={() => undefined} onClose={() => undefined} />); });
+    expect(cards()).toEqual([first.title]);
+    expect(document.body.textContent).toContain("2 of 3");
+    expect(button("New card at the top →")?.className).toContain("queue-new");
+    // and reprioritized again: still the same card
+    await act(async () => { root.render(<DecisionQueueView data={read({ asks: [urgent, second, first], grants: gs })} onReload={() => undefined} onClose={() => undefined} />); });
+    expect(cards()).toEqual([first.title]);
+    // deciding the held card releases the hold: the front comes in, no new-card line
+    await act(async () => button("Add").click());
+    expect(cards()).toEqual([urgent.title]);
+    expect(button("New card at the top →")).toBeUndefined();
+  });
+
+  it("leaving the queue and coming back keeps the held card (mt_14k7pyshx5: to change a setting for the card)", async () => {
+    signIn();
+    const first = { ...ask("ak_policy"), rank: 1 }, second = { ...ask("ak_ocean"), rank: 2 }, urgent = { ...ask("ak_land"), rank: 0 };
+    const gs = grants.filter((g) => g.id === "gr_ocean" || g.id === "gr_land");
+    const root = await mount(<DecisionQueueView data={read({ asks: [first, second], grants: gs })} onReload={() => undefined} onClose={() => undefined} />);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" })); });
+    expect(cards()).toEqual([second.title]);
+    await act(async () => root.unmount());
+    roots = roots.filter((r) => r !== root);
+    expect(store.state.queueHold.id).toBe("ak_ocean");
+    // back again, with a new ask at the front meanwhile: the held card is still on screen, the line points at the new one
+    await mount(<DecisionQueueView data={read({ asks: [urgent, first, second], grants: gs })} onReload={() => undefined} onClose={() => undefined} />);
+    expect(cards()).toEqual([second.title]);
+    expect(button("New card at the top →")).toBeTruthy();
+  });
+
+  it("the new-card line goes to the new front; J / K count the front as seen; the view select releases the hold", async () => {
+    signIn();
+    const first = { ...ask("ak_policy"), rank: 1 }, second = { ...ask("ak_ocean"), rank: 2 }, urgent = { ...ask("ak_land"), rank: 0 };
+    const gs = grants.filter((g) => g.id === "gr_ocean" || g.id === "gr_land");
+    const root = await mount(<DecisionQueueView data={read({ asks: [first, second], grants: gs })} onReload={() => undefined} onClose={() => undefined} />);
+    // peeking with J is not a new card at the top
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" })); });
+    expect(cards()).toEqual([second.title]);
+    expect(button("New card at the top →")).toBeUndefined();
+    await act(async () => { root.render(<DecisionQueueView data={read({ asks: [urgent, first, second], grants: gs })} onReload={() => undefined} onClose={() => undefined} />); });
+    expect(cards()).toEqual([second.title]);
+    await act(async () => button("New card at the top →").click());
+    expect(cards()).toEqual([urgent.title]);
+    expect(document.body.textContent).toContain("Front of the queue");
+    expect(button("New card at the top →")).toBeUndefined();
+    // hold the second card again, then a new front; changing the view lets go of the hold
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "j" })); });
+    const newer = { ...ask("ak_hud"), rank: -1 };
+    await act(async () => { root.render(<DecisionQueueView data={read({ asks: [newer, urgent, first, second], grants: [...gs, ...grants.filter((g) => !gs.includes(g))] })} onReload={() => undefined} onClose={() => undefined} />); });
+    expect(cards()).toEqual([first.title]);
+    const select = document.body.querySelector("select[aria-label='Show']") as HTMLSelectElement;
+    await act(async () => { select.value = "all"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(cards()).toEqual([newer.title]);
   });
 
   it("Look at the queue lists one line per item; a line becomes the current item; ← One at a time goes back", async () => {

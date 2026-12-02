@@ -2,9 +2,9 @@
 import type { Tile, AccessRequest, AccessRequestView, CaptainRequest, CaptainRequestView, Agent, Assignment, AssignmentCard, AuthMe, BlockedAssignment, BlockedBy, BuildingStats, ScheduleView, Building, Doc, Event, Meeting, MeetingFocusKind, Membership, MapLayout, RedeployLive, ReviewDeck, ReviewSlide } from "@muster-town/schema";
 import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, funderSlide, parseDeck } from "@muster-town/schema";
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
-import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
+import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
-import type { ClientErrorKindView, ClientErrorsView } from "../api";
+import type { ClientErrorKindView, ClientErrorsView, GuideLine, ResearchSessionAdmin } from "../api";
 import type { ClientErrorPost } from "../clientErrors";
 import type { BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
 import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
@@ -104,6 +104,20 @@ const MOCK_CAP: Record<string, number> = { gl_town: 3_000_000 };
 const MOCK_DESKS: Record<string, number> = { gl_join: 12 };
 const F_SPENT_TODAY = () => Object.values(explorationSpentToday).reduce((s, n) => s + n, 0);
 
+// the Balance tab's ledger links (core finance-ledger.ts, gr_igal9x7xnx): the toy's sessions file is 3,849 short of used, all
+// on one agent whose sessions ran before exact session counts (the shape of the live diff), so the traced sentence shows
+function toyLedgerCheck(used: number, credited: number, creditRows: number): NonNullable<Finance["ledgerCheck"]> {
+  const diff = used > 3_849 ? 3_849 : 0, exactFrom = "2026-10-31T00:36:54.000Z";
+  const byAgent = diff ? [{ agentId: "ag_toy_early", name: "Nell 1", debits: 10_000 + diff, sessions: 10_000, diff, firstAt: "2026-10-28T10:00:00.000Z", lastAt: "2026-10-30T22:00:00.000Z" }] : [];
+  return {
+    ok: true, identity: "Σ sessions.csv adjusted_tokens + diff = used; Σ credits.csv tokens = credited",
+    sessions: { rows: 1_284, sum: used - diff, used, diff, running: 2 },
+    credits: { rows: creditRows, sum: credited, credited, diff: 0 },
+    explained: { ok: true, identity: "diff = Σ byAgent (debits − sessions) + donation spend", byAgent, otherAgents: { agents: 0, diff: 0 }, donations: 0, beforeExact: diff, exactFrom },
+    paths: { sessions: "/api/finance/ledger/sessions.csv", credits: "/api/finance/ledger/credits.csv" },
+  };
+}
+
 export class MockApi implements Api {
   readonly mock = true;
   private sim = new Sim();
@@ -190,27 +204,49 @@ export class MockApi implements Api {
     await wait(120);
     this.direct = this.direct.filter((d) => !(d.userId === userId && d.goalId === goalId));
   }
+  private research: ResearchSessionAdmin[] = [];
+  async researchSessions(): Promise<ResearchSessionAdmin[]> { await wait(60); return clone(this.research); }
+  async makeResearchLink(friendName: string) {
+    await wait(120);
+    const now = Date.now();
+    const session: ResearchSessionAdmin = { id: `rx_mock${this.research.length}`, friendName, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 48 * 3_600_000).toISOString(), openedAt: null, status: "invited", consentedAt: null, declinedAt: null, endedAt: null };
+    this.research.unshift(session);
+    return { url: `${location.origin}/research/mock-token-${session.id}`, session: clone(session) };
+  }
+  async endResearch() { await wait(60); }
+  private guide: GuideLine[] = [];
+  async guideChat(): Promise<GuideLine[]> { await wait(60); return clone(this.guide); }
+  async askGuide(text: string, screen: string): Promise<GuideLine[]> {
+    await wait(600);
+    const lines: GuideLine[] = [
+      { at: new Date().toISOString(), speaker: "friend", text, screen },
+      { at: new Date().toISOString(), speaker: "guide", text: "The hydrant in the Town Hall is the decision queue: what waits on a human, one item at a time. Walk into the Town Hall and click it to look." },
+    ];
+    this.guide.push(...lines);
+    return clone(lines);
+  }
+  async researchTranscript(): Promise<GuideLine[]> { await wait(60); return clone(this.guide); }
   async accessRequests(): Promise<AccessRequestView[]> {
     await wait(60);
     return clone(this.access.filter((r) => r.status === "pending"));
   }
   /** the mock's recording: chunk sizes by seq (the browser console reads `__research`) */
-  private research = { startedAt: "", chunks: new Map<number, number>(), raw: [] as string[] };
+  private recording = { startedAt: "", chunks: new Map<number, number>(), raw: [] as string[] };
   async researchStart(_rsId: string, _body: { clientStartMs: number; rttMs: number }) {
-    this.research.startedAt ||= new Date().toISOString();
-    (globalThis as { __research?: unknown }).__research = this.research;
-    return { startedAt: this.research.startedAt, chunks: [...this.research.chunks.keys()], bytes: [...this.research.chunks.values()].reduce((a, b) => a + b, 0) };
+    this.recording.startedAt ||= new Date().toISOString();
+    (globalThis as { __research?: unknown }).__research = this.recording;
+    return { startedAt: this.recording.startedAt, chunks: [...this.recording.chunks.keys()], bytes: [...this.recording.chunks.values()].reduce((a, b) => a + b, 0) };
   }
   async researchChunk(_rsId: string, chunk: ResearchChunk) {
     const raw = JSON.stringify(chunk);
-    if (!this.research.chunks.has(chunk.seq)) this.research.raw.push(raw);
-    this.research.chunks.set(chunk.seq, raw.length);
-    return { bytes: [...this.research.chunks.values()].reduce((a, b) => a + b, 0) };
+    if (!this.recording.chunks.has(chunk.seq)) this.recording.raw.push(raw);
+    this.recording.chunks.set(chunk.seq, raw.length);
+    return { bytes: [...this.recording.chunks.values()].reduce((a, b) => a + b, 0) };
   }
-  /** `?research=1`: the signed-in user is a consented research friend, so the recorder runs (gr_oi1nj61b6t; the field is Onboarding's) */
+  /** `?research=1`: the signed-in user is a consented research friend, so the recorder runs (gr_oi1nj61b6t) */
   async me(): Promise<AuthMe> {
     const r = await this.meBase();
-    return new URLSearchParams(location.search).get("research") ? Object.assign(r, { researchSession: { id: "rx_mockfriend", status: "consented", consentedAt: this.research.startedAt || null } }) : r;
+    return new URLSearchParams(location.search).get("research") ? { ...r, researchSession: { id: "rx_mockfriend", status: "consented" as const, openedAt: null, consentedAt: this.recording.startedAt || null, endedAt: null } } : r;
   }
   private async meBase(): Promise<AuthMe> {
     await wait(60);
@@ -1148,6 +1184,7 @@ export class MockApi implements Api {
       ...this.toyCash(toyUsd(burn * 30)),
       // the toy Bank has drawn nothing yet: the chart gets a toy 120M over the window so its bars show
       ...this.toyDaily(usedBank || 120_000_000, b.dailyInflowTokens),
+      ledgerCheck: toyLedgerCheck(used, credited, this.bankInputs.filter((i) => !i.cancelledAt).length),
       at: now(),
     };
   }
@@ -1229,7 +1266,17 @@ export class MockApi implements Api {
     };
   }
   // the toy has no sessions table: all of `used` (and a toy unpaid part) is one building row
+  // like the server (gr_8c049oph8k): the top level only, each row with its childCount; a building's tree on demand
   async financeSpend(window: "today" | "7d" = "today"): Promise<FinanceSpend> {
+    const full = await this.spendTree(window);
+    return { ...full, rows: full.rows.map(({ children, ...r }) => (children?.length ? { ...r, childCount: children.length } : r)) };
+  }
+  async financeSpendBuilding(buildingId: string): Promise<{ row: SpendNode }> {
+    const row = (await this.spendTree()).rows.find((r) => r.kind === "building" && r.id === buildingId);
+    if (!row) throw new Error("No building with that id has spent tokens.");
+    return { row };
+  }
+  private async spendTree(window: "today" | "7d" = "today"): Promise<FinanceSpend> {
     const { used } = await this.finance();
     // sessions counted past what was paid: one building row and a toy not-funded row (so the Spending tab shows its note,
     // split two buildings and the unattributed part, summing to it exactly); with a not-funded row nothing is unattributed

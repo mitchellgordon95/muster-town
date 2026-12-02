@@ -7,7 +7,7 @@
       "ignoreBinaries": ["scripts/serve.sh"]
     },
     "packages/server": {
-      "entry": ["src/main.ts", "src/index.ts", "src/backup/worker.ts", "build.mjs"],
+      "entry": ["src/main.ts", "src/index.ts", "src/backup/worker.ts", "build.mjs", "scripts/**/*.ts"],
       "ignoreDependencies": ["@anthropic-ai/claude-agent-sdk"]
     },
     "packages/desk": {

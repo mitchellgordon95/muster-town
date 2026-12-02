@@ -12,6 +12,7 @@ import { blogRoutes, docHookPages, docHooks, docPosts } from "./blog.ts";
 import { mailFromEnv, type MailSender } from "./mail.ts";
 import { mailingListRoutes } from "./mailing-list.ts";
 import { clientErrorRoutes } from "./client-errors.ts";
+import { researchRoutes } from "./research.ts";
 import { authRoutes, defaultAuthSettings, sessionAuth, type AuthSettings } from "./auth/index.ts";
 import { townEnv } from "@muster-town/schema";
 import { ASK_FIRST, bearer, INTERACT_ALLOWLIST, interactingUser, parse, requireUser, resolveToken, WEB_BASE, type RuntimeHooks } from "./context.ts";
@@ -36,7 +37,7 @@ import { goalRoutes } from "./routes/goals.ts";
 import { askRoutes } from "./routes/asks.ts";
 import { grantRoutes } from "./routes/grants.ts";
 import { mediaRoutes } from "./routes/media.ts";
-import { researchRoutes } from "./routes/research.ts";
+import { researchRecordingRoutes } from "./routes/research-recordings.ts";
 import { secretRoutes } from "./routes/secrets.ts";
 import { skillRoutes } from "./routes/skills.ts";
 import { townRoutes } from "./routes/town.ts";
@@ -207,7 +208,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await c.register(askRoutes);
     await c.register(goalRoutes);
     await c.register(mediaRoutes);
-    await c.register(researchRoutes);
+    await c.register(researchRecordingRoutes);
     await c.register(skillRoutes);
     await c.register(secretRoutes);
     await c.register(verbRoutes);
@@ -368,6 +369,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await app.register(siteRoutes({ origin, pages, ...(indexNow && { indexNowKey: indexNow.key }) }));
     // its mailing list: the signup at the foot of each blog page (mailing-list.ts); double opt-in once RESEND_API_KEY is set
     await app.register(mailingListRoutes({ clientIpHeader: process.env.FLY_APP_NAME ? "fly-client-ip" : null, origin, mail: opts.mail ?? mailFromEnv() }));
+    // UX research mode (gr_00h0bqmpiv): an admin's one-use friend link, its consent screen and the guest it signs in (research.ts)
+    await app.register(researchRoutes({ world: opts.world, auth: authSettings }));
     if (opts.directory) await app.register(directoryRoutes(opts.directory));
     // public uptime (gr_hbz0twkfp9): every root town; UptimeRobot's numbers and the restart gaps
     await app.register(uptimeRoutes(new Uptime(opts.world)));

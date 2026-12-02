@@ -1,4 +1,4 @@
-import { AppError, badRequest, openManagerEntries, LANE_KIND_WINDOWS, type LaneKindWindow, BANK_ACCOUNTING, BANK_MODEL, deskPreset, deskSizeFor, type World, buildingStats, accessContext, canDirect, accessRequestOf, defaultDirectGoal, directGrantsOf, grantDirect, membersView, revokeDirect, boardWithTownDocs, canInteract, decideAccess, resetOwnAccount, pendingAccessRequests, deskSlotRows, requestAccess, townManagerShares, sessionView, sessionListUsd, cents, setDeskSlot, cabinetCounts, cabinetDocs, reportChains, reviewDeck, presentedReviewDeck, intrayRoutes, funderWeek, rankRunView, listNotices, stepCalibration, legibleMeasures, operatingManualDoc } from "@muster-town/core";
+import { AppError, badRequest, openManagerEntries, LANE_KIND_WINDOWS, type LaneKindWindow, BANK_ACCOUNTING, BANK_MODEL, deskPreset, deskSizeFor, type World, buildingStats, accessContext, canDirect, accessRequestOf, defaultDirectGoal, directGrantsOf, grantDirect, membersView, revokeDirect, boardWithTownDocs, canInteract, decideAccess, resetOwnAccount, pendingAccessRequests, deskSlotRows, requestAccess, townManagerShares, spendTopRows, spendBuildingRow, sessionView, sessionListUsd, cents, setDeskSlot, cabinetCounts, cabinetDocs, reportChains, reviewDeck, presentedReviewDeck, intrayRoutes, funderWeek, rankRunView, listNotices, stepCalibration, legibleMeasures, operatingManualDoc, researchSessionOf } from "@muster-town/core";
 import { funderSlide, AccessDecisionInput, DirectGrantInput, AccessRequestInput, AddBankFee, AddBankInput, EndBankFee, CreateBuildingInput, DesksPatch, MapLayout, PutPublishInput, SiteVerificationInput, TownDefaultsPatch, DocType, DonateInput, LayoutInput, Membership, PlantFlagInput, RedeployInput, UpdateBuildingInput, apiKeyProblem, grantPricingOf, townEnv, REVIEW_DECK_ID, type AccessRequest, type AuthMe, type RedeployLive } from "@muster-town/schema";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { brotliDecompressSync } from "node:zlib";
@@ -138,6 +138,7 @@ export async function townRoutes(app: FastifyInstance) {
       direct: directGoals(user.id),
       directDefaultGoalId: defaultDirectGoal(world, holder),
       captainOf: world.buildings.all().filter((b) => world.goalTree.captainsBuilding(holder, b.id)).map((b) => b.id),
+      researchSession: researchSessionOf(world, user.id),
       directBuildingIds: world.buildings.where("kind != 'town-hall'", [], "ORDER BY createdAt, rowid").filter((b) => canDirect(world, holder, b.id)).map((b) => b.id),
     };
   });
@@ -416,12 +417,12 @@ export async function townRoutes(app: FastifyInstance) {
   app.put("/api/town/defaults", async (req) => {
     const user = requireUser(req);
     world.permissions.requireAdmin({ kind: "user", id: user.id }, "Only an admin can change the collective defaults.");
-    const { stepSizes, oversell, exploreTokensPerDeskPerDay, exploreChunkTokens, exploreOn, ...rest } = parse(TownDefaultsPatch, req.body);
+    const { stepSizes, oversell, exploreTokensPerDeskPerDay, exploreChunkTokens, exploreOn, grantsInFlightPerDesk, ...rest } = parse(TownDefaultsPatch, req.body);
     const by = world.ops.ensureAvatar(user.id).id;
     // the step-size table, oversell (docs/legible-delegation.md §7.3) and the two exploration defaults (gr_bre43gflz9:
-    // tokens a desk buys per day, an explorer's chunk, the town's on/off switch) ride the same route; the rest are building defaults
+    // tokens a desk buys per day, an explorer's chunk, the town's on/off switch, grants in flight per desk) ride the same route; the rest are building defaults
     const t = world.town.get();
-    const pricingPatch = { stepSizes, oversell, exploreTokensPerDeskPerDay, exploreChunkTokens, exploreOn };
+    const pricingPatch = { stepSizes, oversell, exploreTokensPerDeskPerDay, exploreChunkTokens, exploreOn, grantsInFlightPerDesk };
     const pricing = Object.values(pricingPatch).some((v) => v !== undefined) ? world.setGrantPricing(pricingPatch, by) : grantPricingOf(t);
     const saved = Object.values(rest).some((v) => v !== undefined) ? world.setTownDefaults(rest, by) : { defaults: world.town.defaults(), buildings: [] };
     return { ...saved, ...pricing };
@@ -594,13 +595,22 @@ export async function townRoutes(app: FastifyInstance) {
   });
   // public, read-only: `used` by building → grant → assignment from the sessions table; rows sum to used (gr_8gtgmd828o)
   // ?window=today|7d (default today) picks the window of `byLaneKind`, the lane × token-kind table (gr_lwgus14rd2 step 1); every other field is all-time
+  // `rows` is the top level only, each with `childCount` (gr_8c049oph8k): the tree under a building is GET /api/finance/spend/building/:id,
+  // so the body no longer grows with every grant and assignment ever run (782 kB on 2026-12-02); every other field is computed on the whole tree
   app.get<{ Querystring: { window?: string } }>("/api/finance/spend", async (req) => {
     const window = req.query.window ?? "today";
     if (!(LANE_KIND_WINDOWS as readonly string[]).includes(window)) throw badRequest(`window must be one of ${LANE_KIND_WINDOWS.join(", ")}`);
     const now = new Date();
     const spend = world.bank.spend(now, window as LaneKindWindow);
     // `managerShares` (gr_064fmkq31s step 1): the same window's manage sessions split onto the jobs they worked + upkeep + 1:1s
-    return { ...spend, managerShares: townManagerShares(world, spend.managerWakes.from, now) };
+    return { ...spend, rows: spendTopRows(spend.rows), managerShares: townManagerShares(world, spend.managerWakes.from, now) };
+  });
+  // public, read-only (gr_8c049oph8k, kr_atq5i6ew8o): one building's row of /api/finance/spend with its whole subtree (grants → steps → assignments,
+  // its "Not under a grant" lanes); the Bank's Spending drill-down and a building's Grants tab fetch it when they open the building
+  app.get<{ Params: Params }>("/api/finance/spend/building/:id", async (req) => {
+    const row = spendBuildingRow(world.bank.spend(new Date()).rows, req.params.id);
+    if (!row) throw new AppError("not_found", "No building with that id has spent tokens.");
+    return { row };
   });
   // public, read-only: what the directed work a meeting started cost (gr_k71b7b6px7, kr_ig4qu7vil3): its rows of /api/finance/spend directedBySource,
   // the meeting's id and its notes doc's summed; the meeting panel's "Work asked for here" line
@@ -609,6 +619,13 @@ export async function townRoutes(app: FastifyInstance) {
     return { cost: world.bank.sourceCost(m.notesDocId ? [m.id, m.notesDocId] : [m.id]) };
   });
   app.get("/api/finance/sources", async () => world.bank.sources());
+  // public, read-only: the Bank's ledger as two CSV files a stranger re-adds in a spreadsheet (gr_igal9x7xnx; docs/bank.md
+  // "The ledger as CSV"): every session with the adj. tokens booked for it, every Bank credit; /api/finance ledgerCheck says what they sum to
+  app.get<{ Params: { file: string } }>("/api/finance/ledger/:file", async (req, reply) => {
+    const which = req.params.file === "sessions.csv" ? "sessions" : req.params.file === "credits.csv" ? "credits" : null;
+    if (!which) throw new AppError("not_found", "The ledger has sessions.csv and credits.csv.");
+    return reply.type("text/csv; charset=utf-8").header("content-disposition", `attachment; filename="muster-town-${which}.csv"`).send(world.bank.ledgerCsv(which));
+  });
   // the Fly.io hosting estimate (Bank Transparency, 1:1 mt_s6f8mvjw9h): desks priced only on the fly backend, the town Machine only when the server runs on one;
   // the daily desk bill cap is Prod's desk-perf step 3 (gr_uhh6u39vv9): desks.billCapUsd, as health `desks` shows it
   app.get<{ Querystring: { days?: string } }>("/api/finance/fly", async (req) => {

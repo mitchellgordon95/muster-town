@@ -143,6 +143,10 @@ the same day. Still open:
   as `town/<YYYY-MM-DD>T<HH>.db.gz.enc`, signed with a small SigV4 signer (no SDK). Worst case, a dead volume loses about 1 h of town state.
   The whole run (copy, checks, streamed gzip, encrypt, upload, verify, prune) runs in a `worker_threads` worker (`worker.ts`) with its own
   database connection, so it never blocks the event loop that serves HTTP (post-mortem docs/postmortem-2026-10-31-cpu-throttle-503.md).
+  The online copy is **one step** (grant gr_lrg7hfiyb9, `copyDatabase` in `worker.ts`): one read transaction over every page, so a live write
+  cannot restart it. The old 100-page steps restarted on every write and froze the main thread's inserts for seconds while the town was busy.
+  Bench `packages/server/scripts/bench-backup-under-writes.ts` (200 MB WAL, an insert every 250 ms, 1 vCPU desk, 2026-12-02): 100-page steps 107 s, 345
+  restarts, worst insert 1,422 ms; one step 2.4-3.8 s, 0 restarts, worst insert 0.8-4 ms.
   (Objects named `town/<YYYY-MM-DD>.db.gz.enc` are the nightly copies from before 2026-11-01; restore reads both.)
 - **Hosted collectives and transcripts** (Mitchell, 1:1 mt_1vs893enaw, 2026-11-04): after `town.db`, the same run (same worker) copies
   - `/data/hosted/hub.db` as `hosted/hub/<YYYY-MM-DD>T<HH>.db.gz.enc` and each `/data/hosted/<slug>/data/town.db` as
@@ -173,8 +177,9 @@ the same day. Still open:
 - **Retention** (`keysToDelete`, after each verified run): the newest **48 hourly objects**, plus the newest object of each of the newest
   **30 dates** (so the 23:00 copy of each past day; a nightly object stays until a newer object of its date exists); everything else under
   `town/` with the backup naming is deleted. On the volume, the **last local copy** `/data/workshop/backups/town-<date>T<HH>.db` (older ones deleted). Fly's daily volume snapshots (5 kept) stay as the on-host copy.
-- **Health:** `GET https://muster.town/api/health` shows `backup: {lastAt, verifiedAt, bytes, dest, error, mode, copies, transcripts}`
-  (`copies`: the last run's hosted copies `[{prefix, key, bytes}]`; `transcripts`: `{files, uploaded, uploadedBytes, deleted}`; read-only; never the key or
+- **Health:** `GET https://muster.town/api/health` shows `backup: {lastAt, verifiedAt, bytes, dest, error, mode, copyMs, restarts, copies, transcripts}`
+  (`copyMs`, `restarts`: the last run's online copy of `town.db`, its ms and how often it started over, 0 with the one-step copy; `copies`: the
+  last run's hosted copies `[{prefix, key, bytes, copyMs, restarts}]`; `transcripts`: `{files, uploaded, uploadedBytes, deleted}`; read-only; never the key or
   credentials), or `backup: null` while any of the five env vars is missing: the job is then off, with one boot warning naming them. Healthy:
   `lastAt` = `verifiedAt`, under ~70 min old, `error` null. The monitor's `backup` metric goes yellow on `error` or a copy older than 2 h, red
   older than 6 h.

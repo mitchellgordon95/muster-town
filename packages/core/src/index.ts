@@ -15,7 +15,7 @@ export { reconcileFunding, reconciled, RECONCILED_MARKER, type ReconcileResult }
 export { Skills, parseSkillMd, type SkillMd } from "./skills.ts";
 export { pinnedPagesBlock } from "./pins.ts";
 export { forkStatus, ToolResults, resultLine, inputLine, type ForkStatus, type ForkStatusCall } from "./forkstatus.ts";
-export { RESEARCH_CHUNK_MAX_BYTES } from "./research.ts";
+export { RESEARCH_CHUNK_MAX_BYTES } from "./research-recordings.ts";
 export { Transcripts, TRANSCRIPT_DEFAULT_DAYS, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MAX_UPLOAD, brotli, type TranscriptInfo } from "./transcripts.ts";
 export { Media, MEDIA_MAX_BYTES, MEDIA_DAILY_BYTES, MEDIA_TYPES, mediaUrl, type MediaInfo } from "./media.ts";
 export { Secrets, REPO_TOKEN_SECRET, PUBLISH_TOKEN_SECRET, dataKeyFrom, encryptSecret, decryptSecret } from "./secrets.ts";
@@ -33,7 +33,7 @@ export { buildingBoard, goalBoard, queueLane, QUEUE_DONE_MS } from "./kanban.ts"
 export { queueMainFix, type RedCommit } from "./main-fix.ts";
 export { linkPostmortem, postmortemBuilding, postmortemNote, postmortemTag, queuePostmortem } from "./postmortems.ts";
 export { intrayRoutes } from "./intray-routes.ts";
-export { bankConvertedAt, countersSince, directedBySource, sourceCost, type SourceCost, DIRECTED_SOURCE_IDENTITY, type DirectedBySource, type DirectedSourceRow, type DirectedAsker, financeSpend, grantTitle, spendGrants, spendOutcome, GRANTS_IDENTITY, ledgerBookedBeforeConversion, notFundedUsage, townSpend, NO_ASSIGNMENT, NO_BUILDING, NO_GRANT, NOT_FUNDED, OFF_STEP, STEPS_IDENTITY, stepPriced, type SpendStep, NOT_FUNDED_MATCH_MS, NOT_FUNDED_SPLIT_REASON, NOT_FUNDED_UNATTRIBUTED, SPEND_IDENTITY, UNATTRIBUTED, WEIGHT_MISMATCH, type FinanceSpend, type NotFundedBuilding, type SpendInputs, type SpendKind, type SpendNode, type SpendGrants, type SpendOutcome, type KrCounts } from "./finance-spend.ts";
+export { bankConvertedAt, countersSince, directedBySource, sourceCost, type SourceCost, DIRECTED_SOURCE_IDENTITY, type DirectedBySource, type DirectedSourceRow, type DirectedAsker, financeSpend, grantTitle, spendBuildingRow, spendTopRows, spendGrants, spendOutcome, GRANTS_IDENTITY, ledgerBookedBeforeConversion, notFundedUsage, townSpend, NO_ASSIGNMENT, NO_BUILDING, NO_GRANT, NOT_FUNDED, OFF_STEP, STEPS_IDENTITY, stepPriced, type SpendStep, NOT_FUNDED_MATCH_MS, NOT_FUNDED_SPLIT_REASON, NOT_FUNDED_UNATTRIBUTED, SPEND_IDENTITY, UNATTRIBUTED, WEIGHT_MISMATCH, type FinanceSpend, type NotFundedBuilding, type SpendInputs, type SpendKind, type SpendNode, type SpendGrants, type SpendOutcome, type KrCounts } from "./finance-spend.ts";
 export { financeDaily, FINANCE_DAILY_DAYS, type FinanceDaily, type FinanceDailyCheck, type FinanceDailyInputs, type FinanceDailyRow } from "./finance-daily.ts";
 export { spendByLaneKind, laneKindRow, LANE_KIND_WINDOWS, type LaneKindWindow, type SpendByLaneKind } from "./finance-lane-kind.ts";
 export { managerWakes } from "./finance-manager-wakes.ts";
@@ -44,8 +44,9 @@ export { financeUtilization, utilizationAgainstDaily, UTILIZATION_IDENTITY, type
 export { financeSources, townSources, DELETED_INPUT, SOURCES_IDENTITY, type FinanceSources, type SourceCredit, type SourceDonation, type SourceInput, type SourcesInputs } from "./finance-sources.ts";
 export { cashCheck, financeCash, CASH_FLY_DAYS, CASH_IDENTITY, CASH_WINDOW_DAYS, type CashCheck, type CashInputs, type FinanceCash } from "./finance-cash.ts";
 export { financeFly, flyRate, townFly, DESK_MACHINE_DEFAULTS, FLY_IDENTITY, FLY_NOT_COUNTED, FLY_PRICES, TOWN_MACHINE, type FinanceFly, type FlyBuilding, type FlyDay, type FlyDayBuilding, type FlyInputs, type FlyOptions, type FlyRate } from "./finance-fly.ts";
+export { csvCell, ledgerCheck, ledgerCreditRows, ledgerSessionRows, toCsv, townLedgerInputs, CREDIT_COLUMNS, LEDGER_AGENTS_LISTED, LEDGER_DIFF_IDENTITY, LEDGER_EXACT_FROM, LEDGER_IDENTITY, SESSION_COLUMNS, type LedgerAgentDiff, type LedgerCheck, type LedgerInputs, type LedgerRow, type LedgerSession } from "./finance-ledger.ts";
 export { deskPreset, deskSizeFor, DESK_FALLBACK_SIZE, type DeskBill, type DeskSize } from "./desk-bill.ts";
-export { desksAt, desksTotalAt, desksUnder, exploreCapAt, exploreCapsOnPath, exploreRuleAt, exploreSpentToday, freeTokens, freeTokensAll, goalFunding } from "./free-tokens.ts";
+export { desksAt, desksTotalAt, desksUnder, exploreCapAt, exploreCapsOnPath, exploreRuleAt, exploreSpentToday, freeTokens, freeTokensAll, goalFunding, grantsInFlightAt, grantsInFlightHeld, grantsInFlightUnder, bindingGrantsInFlight } from "./free-tokens.ts";
 export { EXPLORE_CEILING_SHARE, EXPLORE_MAX_GAP_MS, EXPLORE_MIN_GAP_MS, assignmentSpent, emptyExplorations, exploreBlock, exploreGapMs, exploreResetAt, exploreOrder, exploreTick, reservationLeft, type SubTimer } from "./explore.ts";
 export { JOURNAL_MAX_LINES, JOURNAL_SEED_DAYS, JOURNAL_TITLE, ensureJournal, ensureJournals, journalLine, reportReason } from "./exploration-journal.ts";
 export { SESSION_CIRCUIT_BREAKER, circuitBreakerTick, type CircuitCut } from "./circuit-breaker.ts";
@@ -61,6 +62,8 @@ export { Presence, STAMP_EVERY_MS, OFFLINE_AFTER_MS, PRESENCE_TICK_MS, OFFER_TTL
 export { upsertGithubUser, type GithubProfile, type GithubUpsertResult } from "./github-users.ts";
 export { countBlogRead, countHookView, countFunnel, countFunnelDecision, countVisitor, countVisitorFrom, funnelSource, isAutomatedClient, MAX_SOURCES_PER_DAY, type BlogReadRow, type HookViewRow, type FunnelSourceRow, type SourceStep, joinFunnel, sumFunnels, DOORS, HOME_STEPS, FUNNEL_DAYS, FUNNEL_STEPS, type DoorStep, type HomeStep, type FunnelStep, type FunnelCounts, type FunnelDay, type JoinFunnel } from "./join-funnel.ts";
 export { clientErrorOf, clientErrors, recordClientError } from "./client-errors.ts";
+export { beginGuideTurn, endGuideTurn, GUIDE_MAX_CHARS, guideChatOf, researchTranscript, type TranscriptLine } from "./research-guide.ts";
+export { answerResearch, mintResearchLink, openResearchLink, researchSession, researchSessionOf, researchSessions, REFUSED as RESEARCH_REFUSED, RESEARCH_LINK_HOURS, type ResearchSessionRow, type ResearchSessionView } from "./research.ts";
 export { engagement } from "./engagement.ts";
 export { healthOf, healthLine, grantHolds, townHealth, isoWeekStart, PAPERWORK_MAX, HIT_MIN, type TownHealth, type HealthLine, type HealthInputs, type GrantHold } from "./health.ts";
 export { requestAccess, decideAccess, pendingAccessRequests, pendingAccessCount, accessContext, accessRequestOf, canInteract, countMemberAct, parseAccessMessage, ASK_AGAIN_MS } from "./access.ts";

@@ -4,10 +4,11 @@
  * cancels the assignment into its building's in-tray. Waits are only set where a decision is already made (assign,
  * meeting decide, a manager's work/continue/redirect) or by an agent parking its own work (`submit_report` resumeWhen).
  */
-import { WAIT_TTL_MS, WaitFor, waitKindsFor, type Assignment, type LiveCheck } from "@muster-town/schema";
+import { WAIT_TTL_MS, WaitFor, grantName, waitKindsFor, type Assignment, type LiveCheck } from "@muster-town/schema";
 import { runLiveCheck, verifyKeyResult, type CheckDeps } from "./ask-checks.ts";
 import { createDoc, setAssignmentStatus } from "./domain.ts";
 import { appendEntry, jobOf } from "./jobs.ts";
+import { planDoneFor } from "./grants.ts";
 import { requestDone } from "./notices.ts";
 import { AppError } from "./errors.ts";
 import { nowIso, truncate } from "./util.ts";
@@ -139,10 +140,41 @@ function closeWithoutSession(world: World, a: Assignment, e: { suffix: string; n
     const done = setAssignmentStatus(world, a.id, "done", { waitFor: null });
     appendEntry(world, { id: `en_${a.id}_${e.suffix}`, jobId: jobOf(a).id, authorKind: "code", authorId: "system", level: "none", assignmentId: a.id, note: e.note, body: e.body, moved: e.moved });
     also(done);
-    if (a.grantStep != null && a.fromReportId) world.grantDesk.queueNextStep(done, a.fromReportId, "continue");
+    const next = a.grantStep != null && a.fromReportId ? world.grantDesk.queueNextStep(done, a.fromReportId, "continue") : null;
+    if (!next) planDoneEntry(world, done);
     const parkedBy = a.fromReportId ? world.docs.get(a.fromReportId) : null;
     if (parkedBy) requestDone(world, parkedBy, done);
     return done;
+  });
+}
+
+/**
+ * Grant chains never drop (gr_ko4k7e5i4o step 1): the town closed a live grant's last plan step (or work beside a plan
+ * that is all done) with no session, so no report will reach the manager. One manager-level entry on the grant's thread
+ * says the plan is done: close it with close_grant, or file an ask. It lists the steps no work finished, the key results
+ * still open and the tokens the grant still holds.
+ */
+function planDoneEntry(world: World, a: Assignment): void {
+  if (!a.grantId) return;
+  const g = world.grants.get(a.grantId);
+  if (!g || !(g.status === "funded" || g.status === "checkpoint") || !g.steps.length) return;
+  const last = a.grantStep != null && a.grantStep >= g.steps.length - 1;
+  if (!last && !(a.grantStep == null && planDoneFor(world, a))) return;
+  const notRun = world.grantDesk.stepsNotDone(g);
+  const open = world.grantDesk.keyResultsOf(g.id).filter((k) => k.status === "open" || k.status === "claimed");
+  const total = g.grantTokens ?? 0;
+  const left = Math.max(0, total - world.grantDesk.spent(g.id));
+  const lines = [
+    notRun.length ? `Steps no work finished: ${notRun.map((i) => `${i + 1}. ${g.steps[i]!.title}`).join("; ")}.` : `All ${g.steps.length} steps of the plan are done.`,
+    open.length ? `Key results not yet met: ${open.map((k) => `${k.id} (${k.status}${k.due ? `, due ${k.due}` : ""})`).join(", ")}.` : "Every key result is met or missed.",
+    `The grant still holds ${left.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} tokens.`,
+    "Close it with close_grant (its open key results go to met, the rest of its tokens return to the Bank), or file an ask if a human must decide what comes next.",
+  ];
+  appendEntry(world, {
+    id: `en_${a.id}_plan-done`, jobId: `jb_${g.id}`, authorKind: "code", authorId: "system", level: "manager", assignmentId: a.id,
+    note: `The plan of ${grantName(g)} is done: close it with close_grant, or file an ask`,
+    body: lines.join("\n\n"),
+    moved: { kind: "plan-done", grantId: g.id, stepsNotRun: notRun.map((i) => i + 1), openKeyResults: open.map((k) => k.id), tokensLeft: left },
   });
 }
 

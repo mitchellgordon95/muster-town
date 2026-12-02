@@ -1,159 +1,140 @@
 /**
- * UX research recordings (grant gr_oi1nj61b6t, design dc_yh5nowmqhp): what a consented friend saw during a research
- * session, as rrweb DOM events plus our map snapshots and action trail, kept privately next to the database
- * (<data>/research/<rsId>/meta.json and <seq>.ndjson.gz). Never in /api/media (public) or town.db (backed up).
+ * UX research mode (grant gr_00h0bqmpiv step 1): an admin mints a one-use link (`/research/<token>`, 48 h) for one friend.
+ * Opening it makes a guest user (no GitHub, the town `visitor` role only: no member or admin rights) and binds the link to
+ * that browser; a second open anywhere else is refused. The friend sees the consent screen first: Agree starts the session
+ * (`consented`, recording may start: UI/UX's recorder reads `/api/me.researchSession`), Decline ends it (`declined`, the
+ * plain homepage, signed out). A consented session ends when the friend presses Stop (`ended`).
+ * The token is never stored, only its sha256.
  *
- * Pure core: `placeEvents`, `offsetOf`, `acceptChunk` (data in, data out, the clock an argument). Stateful shell:
- * `ResearchRecordings` (files). Who may write is the research session's own friend while it is consented; the session
- * itself is Onboarding's (gr_00h0bqmpiv step 1), read here through the `ResearchSessionSource` seam.
+ * Pure core (AGENTS.md rule 8): `linkVerdict` and `consentStep` take a row and the time and return what happens;
+ * `mintResearchLink`, `openResearchLink`, `answerResearch` and the reads are the shell on `world.db`, with the clock passed in.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { createHash, randomBytes } from "node:crypto";
+import { createUser } from "./entities.ts";
 import { AppError } from "./errors.ts";
+import { townRoleId } from "./permissions.ts";
+import { newId } from "./util.ts";
+import type { World } from "./world.ts";
 
-/** Hard cap per session (kr_f17zyhemtq: a 20-minute session stays under it). */
-export const RESEARCH_MAX_BYTES = 60 * 1024 * 1024;
-/** One chunk POST, as JSON. */
-export const RESEARCH_CHUNK_MAX_BYTES = 1024 * 1024;
+/** How long a minted link may be opened. */
+export const RESEARCH_LINK_HOURS = 48;
+const RESEARCH_STATUSES = ["invited", "consented", "declined", "ended"] as const;
+type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
 
-/** A research session as Onboarding keeps it (table research_sessions, dc_0evlpy28i3): the friend's user and where consent stands. */
-export interface ResearchSession {
+/** One research session: one link, one friend. `userId` is the guest made when the link was first opened. */
+export interface ResearchSessionRow {
   id: string;
-  userId: string;
-  status: "invited" | "consented" | "declined" | "ended";
+  friendName: string;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  openedAt: string | null;
+  userId: string | null;
+  status: ResearchStatus;
   consentedAt: string | null;
+  declinedAt: string | null;
+  endedAt: string | null;
 }
 
-/** The seam with Onboarding's step 1: read a session by id (their core `researchSession(world, id)`, ids rx_). */
-interface ResearchSessionSource {
-  get(id: string): ResearchSession | null;
+/** What `/api/me` carries for the friend's guest user (null for everyone else): the recorder starts on `consented`, stops on `ended`. */
+export interface ResearchSessionView { id: string; status: ResearchStatus; openedAt: string | null; consentedAt: string | null; endedAt: string | null }
+
+const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
+/** A link token's shape: base64url, what `mintResearchLink` makes (32 chars). */
+const TOKEN = /^[A-Za-z0-9_-]{20,80}$/;
+
+/** Why a link is refused, in the words the refusal page shows. */
+export const REFUSED: Record<"unknown" | "expired" | "used", string> = {
+  unknown: "This research link is not valid. Ask the person who sent it for a new one.",
+  expired: "This research link has expired. Links work for 48 hours. Ask the person who sent it for a new one.",
+  used: "This research link was already opened. Each link opens once, in one browser. Ask the person who sent it for a new one.",
+};
+
+/**
+ * Opening a link (pure): the consent screen (`first`: the first open, which makes the guest) or a refusal. The browser that
+ * first opened it (its session is the guest, `viewerUserId`) sees the consent screen again until it answers; anyone else,
+ * and that browser after it answered, is refused as `used`. An unopened link past `expiresAt` is `expired`.
+ */
+export function linkVerdict(row: Pick<ResearchSessionRow, "expiresAt" | "openedAt" | "userId" | "status"> | null, o: { now: number; viewerUserId: string | null }):
+  { ok: true; first: boolean } | { ok: false; reason: keyof typeof REFUSED } {
+  if (!row) return { ok: false, reason: "unknown" };
+  if (row.openedAt) {
+    return row.status === "invited" && o.viewerUserId != null && o.viewerUserId === row.userId ? { ok: true, first: false } : { ok: false, reason: "used" };
+  }
+  return o.now >= Date.parse(row.expiresAt) ? { ok: false, reason: "expired" } : { ok: true, first: true };
 }
 
-/** Until Onboarding's research sessions land there are none, so nobody records. */
-const NO_RESEARCH_SESSIONS: ResearchSessionSource = { get: () => null };
-
-interface RecordingMeta {
-  rsId: string;
-  userId: string;
-  /** server clock at the start call: the time base of every event and transcript line */
-  startedAt: string;
-  /** the client's Date.now() when it got `startedAt` back (sent with each chunk) */
-  clientStartMs: number | null;
-  /** round trip of the start call as the client measured it; skew is at most half of it */
-  rttMs: number | null;
-  chunks: number[];
-  bytes: number;
-  events: number;
-  lastAt: string;
+/** The friend's answer (pure): `agree` and `decline` from `invited`, `end` from `consented`; the fields to set, or why not. */
+export function consentStep(row: Pick<ResearchSessionRow, "status">, action: "agree" | "decline" | "end", nowIso: string):
+  { ok: true; set: Partial<Pick<ResearchSessionRow, "status" | "consentedAt" | "declinedAt" | "endedAt">> } | { ok: false; why: string } {
+  if (action === "end") {
+    return row.status === "consented" ? { ok: true, set: { status: "ended", endedAt: nowIso } } : { ok: false, why: `This research session is ${row.status}: only a running session can be stopped.` };
+  }
+  if (row.status !== "invited") return { ok: false, why: `This research session was already answered (${row.status}).` };
+  return action === "agree" ? { ok: true, set: { status: "consented", consentedAt: nowIso } } : { ok: true, set: { status: "declined", declinedAt: nowIso } };
 }
 
-/** A recorded event: rrweb's `{type, timestamp, data}` plus `t`, ms from the session's start. */
-interface RecordedEvent { type: number; timestamp: number; t: number; data?: unknown; [k: string]: unknown }
+const view = (r: ResearchSessionRow): ResearchSessionView => ({ id: r.id, status: r.status, openedAt: r.openedAt, consentedAt: r.consentedAt, endedAt: r.endedAt });
 
-// ---- pure core ----
-
-/** Place client-clock events on the session's time base: t = timestamp − clientStartMs, never negative. */
-export function placeEvents(events: readonly { timestamp: number }[], clientStartMs: number): RecordedEvent[] {
-  return events.map((e) => ({ ...(e as RecordedEvent), t: Math.max(0, Math.round(e.timestamp - clientStartMs)) }));
+/** A session by id (UI/UX's recorder routes check the writer against `userId`). */
+export function researchSession(world: World, id: string): ResearchSessionRow | null {
+  return (world.db.prepare("SELECT * FROM research_sessions WHERE id = ?").get(id) as ResearchSessionRow | undefined) ?? null;
 }
 
-/** Where a server-stamped line (a transcript line) sits: ms from `startedAt`, never negative. */
-export function offsetOf(serverIso: string, startedAt: string): number {
-  return Math.max(0, Date.parse(serverIso) - Date.parse(startedAt));
+/** Every session, newest first (the admin's list; the token is never in it). */
+export function researchSessions(world: World): ResearchSessionRow[] {
+  return world.db.prepare("SELECT * FROM research_sessions ORDER BY createdAt DESC, rowid DESC LIMIT 200").all() as ResearchSessionRow[];
 }
 
-type ChunkVerdict = { ok: true; duplicate: boolean } | { ok: false; reason: "cap" | "seq" };
-
-/** Whether a chunk is taken: a seq already stored is a duplicate (a retry, idempotent); past the cap it is refused. */
-export function acceptChunk(meta: Pick<RecordingMeta, "chunks" | "bytes">, seq: number, size: number, cap = RESEARCH_MAX_BYTES): ChunkVerdict {
-  if (!Number.isInteger(seq) || seq < 0 || seq > 1_000_000) return { ok: false, reason: "seq" };
-  if (meta.chunks.includes(seq)) return { ok: true, duplicate: true };
-  if (meta.bytes + size > cap) return { ok: false, reason: "cap" };
-  return { ok: true, duplicate: false };
+/** The guest's own session for `/api/me`: the latest one bound to this user, or null (everyone who is not a research guest). */
+export function researchSessionOf(world: World, userId: string): ResearchSessionView | null {
+  const r = world.db.prepare("SELECT * FROM research_sessions WHERE userId = ? ORDER BY openedAt DESC, rowid DESC LIMIT 1").get(userId) as ResearchSessionRow | undefined;
+  return r ? view(r) : null;
 }
 
-// ---- stateful shell ----
+/** An admin makes a link for one friend: the session row and the token (shown once; only its hash is kept). */
+export function mintResearchLink(world: World, adminUserId: string, friendName: string, o: { now: number }): { session: ResearchSessionRow; token: string } {
+  world.permissions.requireAdmin({ kind: "user", id: adminUserId }, "Only an admin can make a research link.");
+  const name = friendName.replace(/\s+/g, " ").trim().slice(0, 60);
+  if (!name) throw new AppError("bad_request", "Give the friend's name.");
+  const token = randomBytes(24).toString("base64url");
+  const row: ResearchSessionRow = {
+    id: newId("rx"), friendName: name, createdBy: adminUserId, createdAt: new Date(o.now).toISOString(),
+    expiresAt: new Date(o.now + RESEARCH_LINK_HOURS * 3_600_000).toISOString(),
+    openedAt: null, userId: null, status: "invited", consentedAt: null, declinedAt: null, endedAt: null,
+  };
+  world.db.prepare("INSERT INTO research_sessions (id, tokenHash, friendName, createdBy, createdAt, expiresAt, status) VALUES (?, ?, ?, ?, ?, ?, 'invited')")
+    .run(row.id, hashOf(token), row.friendName, row.createdBy, row.createdAt, row.expiresAt);
+  return { session: row, token };
+}
 
-const RS_ID = /^[a-z]{2}_[A-Za-z0-9]{4,40}$/;
+/**
+ * Open a link. The first open makes the guest: a user with no GitHub holding only the town `visitor` role, named as the
+ * admin named the friend, and binds the link to it (the caller sets that user's session cookie). The same browser may open
+ * it again until it answers; anything else is refused (AppError forbidden, `REFUSED` words).
+ */
+export function openResearchLink(world: World, token: string, o: { now: number; viewerUserId: string | null }): { session: ResearchSessionRow; userId: string; first: boolean } {
+  return world.transaction(() => {
+    const row = TOKEN.test(token) ? (world.db.prepare("SELECT * FROM research_sessions WHERE tokenHash = ?").get(hashOf(token)) as ResearchSessionRow | undefined) ?? null : null;
+    const v = linkVerdict(row, o);
+    if (!v.ok) throw new AppError(v.reason === "unknown" ? "not_found" : "forbidden", REFUSED[v.reason]);
+    if (!v.first) return { session: row!, userId: row!.userId!, first: false };
+    world.permissions.ensureTownRoles();
+    const { user } = createUser(world, row!.friendName);
+    world.permissions.grant({ kind: "user", id: user.id }, townRoleId("visitor"));
+    const openedAt = new Date(o.now).toISOString();
+    world.db.prepare("UPDATE research_sessions SET openedAt = ?, userId = ? WHERE id = ?").run(openedAt, user.id, row!.id);
+    return { session: { ...row!, openedAt, userId: user.id }, userId: user.id, first: true };
+  });
+}
 
-export class ResearchRecordings {
-  readonly dir: string;
-  /** Onboarding's research sessions (the seam); none until their step 1 lands */
-  sessions: ResearchSessionSource = NO_RESEARCH_SESSIONS;
-
-  constructor(dbFile: string | undefined) {
-    this.dir = !dbFile || dbFile === ":memory:" ? mkdtempSync(join(tmpdir(), "muster-research-")) : join(dbFile.replace(/[^/]*$/, ""), "research");
-  }
-
-  private folder(rsId: string): string {
-    if (!RS_ID.test(rsId)) throw new AppError("bad_request", `Not a research session id: ${rsId}`);
-    return join(this.dir, rsId);
-  }
-
-  /** The user's session if they may record into it now: theirs and consented. Anyone else: 403. */
-  writable(rsId: string, userId: string): ResearchSession {
-    const s = this.sessions.get(rsId);
-    if (!s || s.userId !== userId || s.status !== "consented") throw new AppError("forbidden", "Only the friend who consented to this research session can record it.");
-    return s;
-  }
-
-  meta(rsId: string): RecordingMeta | null {
-    const f = join(this.folder(rsId), "meta.json");
-    return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) as RecordingMeta : null;
-  }
-
-  private save(m: RecordingMeta): void {
-    const dir = this.folder(m.rsId);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "meta.json.tmp"), JSON.stringify(m));
-    renameSync(join(dir, "meta.json.tmp"), join(dir, "meta.json"));
-  }
-
-  /** Start (or rejoin) the recording: the first call fixes `startedAt`; a later one keeps it. */
-  start(rsId: string, userId: string, now: Date, client: { clientStartMs?: number; rttMs?: number } = {}): RecordingMeta {
-    this.writable(rsId, userId);
-    const had = this.meta(rsId);
-    if (had) return had;
-    const m: RecordingMeta = { rsId, userId, startedAt: now.toISOString(), clientStartMs: client.clientStartMs ?? null, rttMs: client.rttMs ?? null, chunks: [], bytes: 0, events: 0, lastAt: now.toISOString() };
-    this.save(m);
-    return m;
-  }
-
-  /** Store one chunk of events (client clock) as `<seq>.ndjson.gz`. A seq already stored is a no-op. */
-  put(rsId: string, userId: string, chunk: { seq: number; clientStartMs: number; events: { timestamp: number }[] }, now: Date): { meta: RecordingMeta; duplicate: boolean } {
-    this.writable(rsId, userId);
-    const m = this.meta(rsId);
-    if (!m) throw new AppError("conflict", "Start the recording first (POST /api/research/<id>/recording).");
-    const body = gzipSync(placeEvents(chunk.events, chunk.clientStartMs).map((e) => JSON.stringify(e)).join("\n"));
-    const v = acceptChunk(m, chunk.seq, body.length);
-    if (!v.ok) throw new AppError(v.reason === "cap" ? "conflict" : "bad_request", v.reason === "cap" ? `This recording reached its ${RESEARCH_MAX_BYTES / 1024 / 1024} MB cap.` : `Bad chunk seq: ${chunk.seq}`);
-    if (v.duplicate) return { meta: m, duplicate: true };
-    writeFileSync(join(this.folder(rsId), `${chunk.seq}.ndjson.gz`), body);
-    const next: RecordingMeta = { ...m, clientStartMs: m.clientStartMs ?? chunk.clientStartMs, chunks: [...m.chunks, chunk.seq].sort((a, b) => a - b), bytes: m.bytes + body.length, events: m.events + chunk.events.length, lastAt: now.toISOString() };
-    this.save(next);
-    return { meta: next, duplicate: false };
-  }
-
-  /** Every recording, newest first. */
-  list(): RecordingMeta[] {
-    if (!existsSync(this.dir)) return [];
-    return readdirSync(this.dir).filter((d) => RS_ID.test(d)).map((d) => this.meta(d)).filter((m): m is RecordingMeta => !!m)
-      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-  }
-
-  /** Events from chunk `fromSeq` on, in seq order, at most `maxChunks` chunks; `next` is the seq to ask for next, or null. */
-  events(rsId: string, fromSeq = 0, maxChunks = 20): { meta: RecordingMeta; events: RecordedEvent[]; next: number | null } {
-    const m = this.meta(rsId);
-    if (!m) throw new AppError("not_found", `No recording for research session ${rsId}.`);
-    const seqs = m.chunks.filter((s) => s >= fromSeq);
-    const take = seqs.slice(0, maxChunks);
-    const events: RecordedEvent[] = [];
-    for (const s of take) {
-      const text = gunzipSync(readFileSync(join(this.folder(rsId), `${s}.ndjson.gz`))).toString("utf8");
-      for (const l of text.split("\n")) if (l) events.push(JSON.parse(l) as RecordedEvent);
-    }
-    return { meta: m, events, next: seqs.length > take.length ? seqs[take.length]! : null };
-  }
+/** The guest answers the consent screen (agree or decline), or stops a running session (end). */
+export function answerResearch(world: World, userId: string, action: "agree" | "decline" | "end", o: { now: number }): ResearchSessionView {
+  const r = world.db.prepare("SELECT * FROM research_sessions WHERE userId = ? ORDER BY openedAt DESC, rowid DESC LIMIT 1").get(userId) as ResearchSessionRow | undefined;
+  if (!r) throw new AppError("not_found", "You have no research session.");
+  const step = consentStep(r, action, new Date(o.now).toISOString());
+  if (!step.ok) throw new AppError("conflict", step.why);
+  const next = { ...r, ...step.set };
+  world.db.prepare("UPDATE research_sessions SET status = ?, consentedAt = ?, declinedAt = ?, endedAt = ? WHERE id = ?").run(next.status, next.consentedAt, next.declinedAt, next.endedAt, r.id);
+  return view(next);
 }

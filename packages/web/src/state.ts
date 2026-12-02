@@ -73,6 +73,11 @@ interface TownState {
   blocked: Record<string, BlockedAssignment[]>;
   /** `GET /api/scheduled`: every building's active schedules, soonest run first (the map's schedule boards) */
   scheduled: ScheduleView[];
+  /**
+   * The decision queue's held card (Mitchell, mt_14k7pyshx5): `id` the item on screen, `seenTop` the front the human has
+   * seen, `view` the Mine / All pick. Kept here, not in the sheet, so leaving the queue (to change a setting for the card) and coming back keeps it.
+   */
+  queueHold: { id: string | null; seenTop: string | null; view?: string | null };
 }
 
 const MAX_EVENTS = 600;
@@ -80,7 +85,7 @@ const MAX_EVENTS = 600;
 class Store {
   state: TownState = {
     conn: "connecting", me: null, town: null, buildings: [], agents: {}, places: [], flags: [], bulletinUnread: 0, grid: null, gridVersion: 0,
-    meetings: {}, events: [], cacheAlerts: [], docs: {}, assignments: {}, panel: null, sheet: null, toasts: [], rev: 0, bank: null, health: null, redeployLive: null, blocked: {}, scheduled: [],
+    meetings: {}, events: [], cacheAlerts: [], docs: {}, assignments: {}, panel: null, sheet: null, toasts: [], rev: 0, bank: null, health: null, redeployLive: null, blocked: {}, scheduled: [], queueHold: { id: null, seenTop: null },
   };
   /** Latest server position per agent (tile coords). Mutated in place; the renderer interpolates. */
   readonly livePos = new Map<string, { x: number; y: number; at: number }>();

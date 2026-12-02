@@ -1,0 +1,1 @@
+- 2026-12-02: desk branches are one per chain (`<title>-<chain id>`); a desk resets an empty or merged-and-deleted local branch to origin/main, and npm installs when package-lock.json changed; `npm run check` installs first when node_modules differs from the lockfile (gr_hi2xh8kvv3 step 1).

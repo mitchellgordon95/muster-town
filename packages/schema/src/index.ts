@@ -81,15 +81,19 @@ export const EXPLORE_TOKENS_PER_DESK_SEED = 22_727;
 /** The tokens one explorer reserves (its chunk), the town default (gr_bre43gflz9 step 1; it was the root goal's inherited 100,000). */
 export const EXPLORE_CHUNK_SEED = 100_000;
 /** A town's grant pricing with the seeds filled in: the step-size table, oversell (0 = earmark at the ceiling), and the two exploration defaults. */
-export function grantPricingOf(t: { stepSizes?: StepSizeTable; oversell?: number; exploreTokensPerDeskPerDay?: number; exploreChunkTokens?: number; exploreOn?: boolean }): GrantPricingDefaults {
+export function grantPricingOf(t: { stepSizes?: StepSizeTable; oversell?: number; exploreTokensPerDeskPerDay?: number; exploreChunkTokens?: number; exploreOn?: boolean; grantsInFlightPerDesk?: number | null }): GrantPricingDefaults {
   return {
     stepSizes: t.stepSizes ?? STEP_SIZES_SEED, oversell: t.oversell ?? 0,
     exploreTokensPerDeskPerDay: t.exploreTokensPerDeskPerDay ?? EXPLORE_TOKENS_PER_DESK_SEED, exploreChunkTokens: t.exploreChunkTokens ?? EXPLORE_CHUNK_SEED,
-    exploreOn: t.exploreOn ?? true,
+    exploreOn: t.exploreOn ?? true, grantsInFlightPerDesk: t.grantsInFlightPerDesk ?? null,
   };
 }
 /** What `grantPricingOf` returns and PUT /api/town/defaults answers with. */
-export interface GrantPricingDefaults { stepSizes: StepSizeTable; oversell: number; exploreTokensPerDeskPerDay: number; exploreChunkTokens: number; exploreOn: boolean }
+export interface GrantPricingDefaults {
+  stepSizes: StepSizeTable; oversell: number; exploreTokensPerDeskPerDay: number; exploreChunkTokens: number; exploreOn: boolean;
+  /** grants in flight a desk allows (gr_bre43gflz9 step 3): null = no limit */
+  grantsInFlightPerDesk: number | null;
+}
 /** `PUT /api/town/defaults` (admin): the keys to change. */
 export const TownDefaultsPatch = patchOf(BuildingDefaults).extend({
   /** the step-size table (all three sizes) */
@@ -102,6 +106,8 @@ export const TownDefaultsPatch = patchOf(BuildingDefaults).extend({
   exploreChunkTokens: z.number().int().min(10_000).max(2_000_000).optional(),
   /** the town's exploration switch (gr_bre43gflz9 step 2): off = the explore tick starts no explorer anywhere */
   exploreOn: z.boolean().optional(),
+  /** grants in flight a desk allows (gr_bre43gflz9 step 3): a goal holds new explorers at its desks × this; null = no limit */
+  grantsInFlightPerDesk: z.number().positive().max(100).nullable().optional(),
 }).refine((p) => Object.values(p).some((v) => v !== undefined), "give at least one default");
 export type TownDefaultsPatch = z.infer<typeof TownDefaultsPatch>;
 
@@ -178,6 +184,12 @@ export const Town = z.object({
   exploreChunkTokens: z.number().int().positive().optional(),
   /** The town's exploration switch (gr_bre43gflz9 step 2; it was the goal editor's on/off). Unset = on; PUT /api/town/defaults sets it. */
   exploreOn: z.boolean().optional(),
+  /**
+   * Grants in flight a desk allows (gr_bre43gflz9 step 3): proposed, countered, funded and checkpoint grants filed at or
+   * under a goal may number its desks × this before the explore tick holds new explorers there (core free-tokens.ts
+   * `grantsInFlightAt`). Unset or null = no limit; PUT /api/town/defaults sets it.
+   */
+  grantsInFlightPerDesk: z.number().positive().nullable().optional(),
   /** Publish to GitHub (TownPublish): unset until an admin saves a repo */
   publish: TownPublish.optional(),
   /** search engines' site-verification tokens shown as meta tags on the root homepage (gr_92sfjss7w3); PUT /api/town/site-verification (an admin) sets them */
@@ -224,7 +236,7 @@ export const DirectoryList = z.object({ towns: z.array(DirectoryTown) });
 export type DirectoryList = z.infer<typeof DirectoryList>;
 
 /** Path segments a hosted collective can't take: the Workshop's own routes and the homepage's (docs/hosted-collectives.md). */
-export const RESERVED_SLUGS: readonly string[] = ["workshop", "api", "auth", "ws", "mcp", "media", "next", "skill.md", "hosted", "assets", "home", "blog", "hooks"];
+export const RESERVED_SLUGS: readonly string[] = ["workshop", "api", "auth", "ws", "mcp", "media", "next", "skill.md", "hosted", "assets", "home", "blog", "hooks", "research"];
 /** A hosted collective's address segment: lowercase letters, digits and dashes, 2 to 40, no dash at either end. */
 export const COLLECTIVE_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])$/;
 /** The address a name gets (`Garden Club!` → `garden-club`): what the Start form shows and `POST /api/collectives` uses. */
@@ -1690,6 +1702,8 @@ export interface GoalTreeNode {
 /** A goal's funding as GET /api/goals shows it (core goals.ts `fundingAt` + free-tokens.ts). */
 /** The explore rule in effect at a goal (core free-tokens.ts `exploreRuleAt`). */
 export interface ExploreRule { on: boolean; onFrom: string | null; chunkTokens: number; chunkFrom: string | null }
+/** One goal's grants-in-flight limit (core free-tokens.ts `grantsInFlightAt`): its desks × the town factor, and the grants open under it. */
+export interface GrantsInFlightLimit { goalId: string; text: string; desks: number; limit: number; open: number }
 export interface GoalFunding {
   exploreCap: { tokensPerDay: number; goalId: string } | null;
   /** the effective explore rule (docs/how-work-gets-done.md §3): on/off and the chunk, each with the goal it comes from (null = the root's default) */
@@ -1698,6 +1712,12 @@ export interface GoalFunding {
   exploreSpentTodayTokens: number;
   /** the desk total in force (the smallest on the path to the root) with the goal that sets it and the desks (sum of headcounts) under that goal now; null = none */
   desksTotal?: { total: number; goalId: string; desks: number } | null;
+  /**
+   * Grants in flight (gr_bre43gflz9 step 3): the town's per-desk factor (null = no limit), the grants open at or under
+   * this goal (proposed, countered, funded, checkpoint), and the binding limit on the path (desks × the factor, the goal
+   * with the least room); limit null = no limit.
+   */
+  grantsInFlight?: { perDesk: number | null; open: number; limit: GrantsInFlightLimit | null };
   free: FreeTokens;
 }
 /**
@@ -2173,7 +2193,7 @@ export const Session = z.object({
   agentId: Id,
   assignmentId: Id.nullable(),
   meetingId: Id.nullable().default(null),
-  purpose: z.enum(["work", "manage", "review", "facilitate", "summary", "meeting-reply", "naming", "estimate"]),
+  purpose: z.enum(["work", "manage", "review", "facilitate", "summary", "meeting-reply", "naming", "estimate", "guide"]),
   /** where the session runs: in-process on the host, or inside the agent's desk container */
   backend: z.enum(["host", "docker"]).default("host"),
   status: SessionStatus,
@@ -3112,6 +3132,14 @@ export const AuthMe = z.object({
   captainOf: z.array(Id).optional(),
   /** the buildings (not the Town Hall) where core `canDirect` holds for them: the web shows "Talk to ★ <manager>" there and nowhere else */
   directBuildingIds: z.array(Id).default([]),
+  /**
+   * a research guest's own session (gr_00h0bqmpiv, core research.ts); null for everyone else. UI/UX's recorder starts on
+   * `consented` and stops on `ended`; `consentedAt` is the server's time the friend pressed Agree.
+   */
+  researchSession: z.object({
+    id: Id, status: z.enum(["invited", "consented", "declined", "ended"]),
+    openedAt: z.string().nullable(), consentedAt: z.string().nullable(), endedAt: z.string().nullable(),
+  }).nullable().optional(),
 });
 export type AuthMe = z.infer<typeof AuthMe>;
 /** `GET /api/auth/config`: what sign-in the server offers (`githubClientId` null = GitHub login not configured). */

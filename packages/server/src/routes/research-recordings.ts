@@ -14,13 +14,13 @@ const ChunkInput = z.object({
 const privateReply = (reply: FastifyReply) => reply.header("cache-control", "private, no-store");
 
 /**
- * UX research recordings (grant gr_oi1nj61b6t, core research.ts). Onboarding's gr_00h0bqmpiv owns the sessions
+ * UX research recordings (grant gr_oi1nj61b6t, core research-recordings.ts). Onboarding's gr_00h0bqmpiv owns the sessions
  * themselves (`/api/research`, `/api/research/:id`, links, consent); these routes are only the recording beside them. Writes: only the friend the research session names,
  * while it is consented (anyone else 403). Reads: admins only (`requireAdmin`), never cached.
  */
-export async function researchRoutes(app: FastifyInstance) {
+export async function researchRecordingRoutes(app: FastifyInstance) {
   const world = app.world;
-  const rec = world.research;
+  const rec = world.researchRecordings;
 
   app.post<{ Params: { id: string } }>("/api/research/:id/recording", async (req, reply) => {
     const user = requireUser(req);

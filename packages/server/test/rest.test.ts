@@ -415,6 +415,19 @@ describe("meetings, roles, budget, events, human moves", () => {
     expect(finance.body.free).toMatchObject({ goalId: "gl_town" });
     expect(typeof finance.body.free.freeTokens).toBe("number");
     expect(finance.body).not.toHaveProperty("pools");
+    // the ledger as CSV (gr_igal9x7xnx): public files whose sums ledgerCheck states against used and credited
+    expect(finance.body.ledgerCheck).toMatchObject({ credits: { rows: 1, sum: 2000, credited: 2000, diff: 0 }, explained: { ok: true }, paths: { sessions: "/api/finance/ledger/sessions.csv" } });
+    const creditsCsv = await app.inject({ method: "GET", url: "/api/finance/ledger/credits.csv" });
+    expect(creditsCsv.statusCode).toBe(200);
+    expect(creditsCsv.headers["content-type"]).toContain("text/csv");
+    expect(creditsCsv.headers["content-disposition"]).toContain("attachment");
+    const lines = creditsCsv.body.trim().split("\n");
+    expect(lines[0]).toBe("credit_id,created_at,expires_at,input_id,input,source,funder,raw_tokens,tokens");
+    expect(lines.slice(1).reduce((s, l) => s + Number(l.split(",").at(-1)), 0)).toBe(2000);
+    const sessionsCsv = await app.inject({ method: "GET", url: "/api/finance/ledger/sessions.csv" });
+    expect(sessionsCsv.statusCode).toBe(200);
+    expect(sessionsCsv.body.trim().split("\n")).toHaveLength(finance.body.ledgerCheck.sessions.rows + 1);
+    expect((await app.inject({ method: "GET", url: "/api/finance/ledger/other.csv" })).statusCode).toBe(404);
     // Paid in cash, last 30 days (gr_qggxximtru step 2): no plan recorded; hosting is the Fly estimate over the same 30 days
     expect(finance.body.cash).toMatchObject({ windowDays: 30, plans: 0, pricedAt: "cash" });
     expect(finance.body.cash.hosting).toBeGreaterThanOrEqual(0);
@@ -508,6 +521,12 @@ describe("meetings, roles, budget, events, human moves", () => {
     const put = await json(app, "PUT", "/api/town/defaults", { headers: auth, body: { exploreTokensPerDeskPerDay: 500, exploreChunkTokens: 50_000 } });
     expect(put.body).toMatchObject({ exploreTokensPerDeskPerDay: 500, exploreChunkTokens: 50_000 });
     expect((await json(app, "GET", `/api/goals/${own}`)).body.funding).toMatchObject({ exploreCap: { tokensPerDay: desks * 500, goalId: own }, explore: { chunkTokens: 50_000 } });
+    // grants in flight per desk (gr_bre43gflz9 step 3): no limit by default; set, the goal's funding shows its limit; null clears it
+    expect((await json(app, "GET", "/api/goals/gl_town")).body.funding.grantsInFlight).toMatchObject({ perDesk: null, limit: null });
+    expect((await json(app, "PUT", "/api/town/defaults", { headers: auth, body: { grantsInFlightPerDesk: 1 } })).body.grantsInFlightPerDesk).toBe(1);
+    expect((await json(app, "GET", `/api/goals/${own}`)).body.funding.grantsInFlight).toMatchObject({ perDesk: 1, limit: { goalId: own, desks, limit: desks, open: 0 } });
+    expect((await json(app, "PUT", "/api/town/defaults", { headers: auth, body: { grantsInFlightPerDesk: null } })).body.grantsInFlightPerDesk).toBeNull();
+    expect((await json(app, "PUT", "/api/town/defaults", { headers: auth, body: { grantsInFlightPerDesk: 0 } })).status).toBe(400);
     // the goal's old column is still accepted but read by nothing
     expect((await json(app, "PATCH", "/api/goals/gl_town", { headers: auth, body: { exploreCapTokensPerDay: 500 } })).body.goal.exploreCapTokensPerDay).toBe(500);
     expect((await json(app, "PATCH", `/api/goals/${own}`, { body: { exploreCapTokensPerDay: 1 } })).status).toBe(401);
@@ -694,5 +713,29 @@ describe("the operating reserve (1:1 mt_lb7tm75jgb)", () => {
     expect((await json(app, "GET", "/api/bank")).body).toMatchObject({ balanceTokens: 2000, reserveTokens: 500, freeTokens: 1500 });
     expect((await json(app, "GET", "/api/town")).body.town.operatingReserveTokens).toBe(500);
     expect(world.events.recent({ limit: 20 }).some((e) => (e.payload as { operatingReserveTokens?: number }).operatingReserveTokens === 500)).toBe(true);
+  });
+});
+
+describe("GET /api/finance/spend: top level by default, a building's tree on demand (gr_8c049oph8k)", () => {
+  it("sends the top-level rows with childCount, summing to used; GET /api/finance/spend/building/:id sends that row's whole tree with the same totals", async () => {
+    const { app, world, seed } = await setup();
+    world.bank.addInput(seed.admin.id, { label: "Key", source: "api-key", model: "m", tokens: 50_000, apiKey: "sk" });
+    const agent = world.agents.all().find((x) => x.buildingId);
+    expect(agent).toBeDefined();
+    const se = world.ops.startSession(agent!.id, { purpose: "work", model: "claude-opus-5-5" });
+    world.ops.endSession(se.id, { status: "done", counts: { input: 0, output: 700, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 } });
+    const sp = (await json(app, "GET", "/api/finance/spend?window=7d")).body;
+    expect(sp.rows.every((r: any) => r.children === undefined)).toBe(true);
+    expect(sp.rows.reduce((t: number, r: any) => t + r.tokens, 0)).toBe(sp.used);
+    const tops = sp.rows.filter((r: any) => r.kind === "building" && r.childCount);
+    expect(tops.length).toBeGreaterThan(0);
+    for (const top of tops) {
+      const one = await json(app, "GET", `/api/finance/spend/building/${top.id}`);
+      expect(one.status).toBe(200);
+      const { children, ...row } = one.body.row;
+      expect({ ...row, childCount: children.length }).toEqual(top);
+      expect(children.reduce((t: number, r: any) => t + r.tokens, 0)).toBe(top.tokens);
+    }
+    expect((await json(app, "GET", "/api/finance/spend/building/bl_nope")).status).toBe(404);
   });
 });

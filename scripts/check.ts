@@ -6,13 +6,18 @@
 //                                 plus those that read a changed non-code file (scripts/fast-tests.ts: docs/manual.md,
 //                                 fly.town.toml, ...); typecheck is incremental either way (tsbuildinfo in node_modules/.cache/tsc)
 //   npm run check --push          what the pre-push hook (.githooks/pre-push) runs: --fast without the module-graph tests
-//                                 (they can be most of the suite after a core change; CI runs them), so a push waits
-//                                 seconds, not minutes, and still stops the docs, knip, typecheck and file-read failures
+//                                 (they can be most of the suite after a core change; CI runs them), but with the test
+//                                 files the change itself edits (at most 10, scripts/fast-tests.ts), so a push waits
+//                                 seconds, not minutes, and still stops the docs, knip, typecheck, file-read and
+//                                 edited-test failures
+//   before typecheck or tests, every mode compares node_modules with package-lock.json (scripts/stale-modules.ts) and
+//   runs `npm install` when any package is missing or at another version: "node_modules out of date: N packages"
 //   npm run check -- typecheck    only the named steps (docs, deadcode, typecheck, tests); `npm run typecheck` is this
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { TESTED, testSources, testsReading } from "./fast-tests.ts";
+import { PUSH_TESTS_CAP, TESTED, changedTests, testSources, testsReading } from "./fast-tests.ts";
+import { stalePackages } from "./stale-modules.ts";
 
 const STEPS = ["docs", "deadcode", "typecheck", "tests"] as const;
 type Step = (typeof STEPS)[number];
@@ -64,10 +69,20 @@ const RUN: Record<Step, () => boolean> = {
   tests: () => {
     if (!fast) return TESTED.every((ws) => vitest(ws, []));
     const base = git(["merge-base", "HEAD", "origin/main"]) ?? "HEAD";
-    const reading = testsReading(changedFiles(base), testSources(".", TESTED));
+    const changed = changedFiles(base);
+    const reading = testsReading(changed, testSources(".", TESTED));
     console.log(`check:${mode} runs ${push ? "" : "the tests whose module graph changed since " + base.slice(0, 7) + " and "}${reading.length} test file(s) reading a changed non-code file${reading.length ? `: ${reading.join(", ")}` : ""}`);
+    // --fast's module-graph run already holds the edited test files; --push runs them itself, up to a cap
+    let edited = push ? changedTests(changed, TESTED, existsSync) : [];
+    if (edited.length > PUSH_TESTS_CAP) {
+      console.log(`check:${mode} skips the ${edited.length} test files changed since ${base.slice(0, 7)} (over ${PUSH_TESTS_CAP}; CI runs them)`);
+      edited = [];
+    } else if (push) {
+      console.log(`check:${mode} runs ${edited.length} test file(s) changed since ${base.slice(0, 7)}${edited.length ? `: ${edited.join(", ")}` : ""}`);
+    }
+    const files = [...new Set([...reading, ...edited])];
     return TESTED.every((ws) => {
-      const own = reading.filter((t) => t.startsWith(`packages/${ws}/`)).map((t) => t.slice(`packages/${ws}/`.length));
+      const own = files.filter((t) => t.startsWith(`packages/${ws}/`)).map((t) => t.slice(`packages/${ws}/`.length));
       return (push || vitest(ws, ["--changed", base])) && (!own.length || vitest(ws, own));
     });
   },
@@ -85,6 +100,16 @@ function fail(msg: string): never {
 
 const timings: string[] = [];
 const t0 = Date.now();
+// never typecheck or test against packages the lockfile no longer names (gr_hi2xh8kvv3: a desk ran vitest 3 while CI ran 5)
+if (steps.includes("typecheck") || steps.includes("tests")) {
+  const stale = stalePackages(".");
+  if (stale.length) {
+    console.log(`check: node_modules out of date: ${stale.length} package${stale.length === 1 ? "" : "s"} (${stale.slice(0, 3).map((p) => p.replace(/^.*node_modules\//, "")).join(", ")}${stale.length > 3 ? ", ..." : ""}); npm install`);
+    const t = Date.now();
+    if (!run("npm", ["install", "--no-audit", "--no-fund"])) fail("npm install failed");
+    timings.push(`install ${fmt(Date.now() - t)}`);
+  }
+}
 let failed: Step | null = null;
 for (const step of steps) {
   console.log(`\ncheck: ${step}${fast ? ` (${mode.trim().slice(2)})` : ""}`);

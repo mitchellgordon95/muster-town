@@ -1,7 +1,7 @@
 /**
  * One backup run, off the server's event loop (docs/postmortem-2026-10-31-cpu-throttle-503.md suggestion 2). BackupJob
  * (index.ts) starts this file as a `worker_threads` worker per run, and the worker does every heavy step on its own thread:
- * it opens town.db again with its own connection, copies it with SQLite's online backup API (WAL-safe), seals and checks the
+ * it opens town.db again with its own connection, copies it with SQLite's online backup API in one step (WAL-safe), seals and checks the
  * copy, gzips it as a stream, encrypts, uploads, downloads it back and checks it, then prunes. It posts one WorkerMessage;
  * the main thread only records the outcome in backup_state, so health and the monitor's `backup` rule read what they did before.
  *
@@ -43,12 +43,14 @@ export interface WorkerInput {
 }
 
 /** One database copied this run (town.db or another one of `dbs`). */
-export interface CopyResult { prefix: string; key: string; bytes: number; rawBytes: number; deleted: string[] }
+export interface CopyResult { prefix: string; key: string; bytes: number; rawBytes: number; deleted: string[]; copyMs: number; restarts: number }
 /** The transcripts part of a run: files on disk, newly uploaded, deleted past retention. */
 export interface TranscriptsResult { files: number; uploaded: number; uploadedBytes: number; deleted: number }
 
 export interface WorkerResult {
   key: string; bytes: number; rawBytes: number; deleted: string[]; localCopy: string;
+  /** town.db's online copy: ms and restarts (health backup.copyMs, backup.restarts) */
+  copyMs: number; restarts: number;
   /** the other databases' copies (town.db's is the fields above) */
   copies?: CopyResult[];
   transcripts?: TranscriptsResult;
@@ -78,16 +80,44 @@ function integrity(path: string, seal: boolean): string {
   } finally { db.close(); }
 }
 
+/** How the online copy went: its time and how often it started over because another connection wrote the source. */
+export interface CopyStats { copyMs: number; restarts: number }
+
+/** pages per backup step: "all of them" (better-sqlite3 clamps the step to 0x7fffffff) */
+const ALL_PAGES = 0x7fffffff;
+
+/**
+ * SQLite's online backup of `dbPath` to `dest` (committed pages only: safe with WAL and writers). By default the whole copy
+ * is one step, one read transaction on this thread: a write on the live connection cannot restart it, and the live writer
+ * never waits on a copy that takes the source's locks over and over (grant gr_lrg7hfiyb9: the old 100-page steps restarted
+ * 264 times under a write every 250 ms and stalled the main thread's inserts up to 2,848 ms). `pagesPerStep` is for the test
+ * that shows the restart count. A restart is a step after which more pages remain than before.
+ */
+export async function copyDatabase(dbPath: string, dest: string, pagesPerStep: number = ALL_PAGES): Promise<CopyStats> {
+  const live = new Database(dbPath, { readonly: true, fileMustExist: true });
+  const started = performance.now();
+  let restarts = 0;
+  let remaining = Infinity;
+  try {
+    await live.backup(dest, {
+      progress: ({ remainingPages }) => {
+        if (remainingPages > remaining) restarts++;
+        remaining = remainingPages;
+        return pagesPerStep;
+      },
+    });
+  } finally { live.close(); }
+  return { copyMs: Math.round(performance.now() - started), restarts };
+}
+
 /**
  * Copy one live database to `localCopy` (online backup, sealed, integrity_checked), gzip + encrypt + PUT it as `key`, and
  * verify-by-download. Throws on any failure; the read-back as `verify <key> failed: ...`.
  */
-async function copyOne(s3: S3, cipherKey: Buffer, dbPath: string, localCopy: string, key: string, deepCheck: boolean): Promise<{ bytes: number }> {
+async function copyOne(s3: S3, cipherKey: Buffer, dbPath: string, localCopy: string, key: string, deepCheck: boolean): Promise<{ bytes: number } & CopyStats> {
   const tmp = `${localCopy}.tmp`;
   rmSync(tmp, { force: true });
-  // the online backup API copies committed pages only and restarts on a concurrent write: safe with WAL and writers
-  const live = new Database(dbPath, { readonly: true, fileMustExist: true });
-  try { await live.backup(tmp); } finally { live.close(); }
+  const copy = await copyDatabase(dbPath, tmp);
   const check = integrity(tmp, true);
   for (const side of ["-wal", "-shm"]) rmSync(tmp + side, { force: true });
   if (check !== "ok") { rmSync(tmp, { force: true }); throw new Error(`integrity_check on the copy failed: ${check}`); }
@@ -121,7 +151,7 @@ async function copyOne(s3: S3, cipherKey: Buffer, dbPath: string, localCopy: str
   } finally {
     rmSync(file, { force: true });
   }
-  return { bytes: blob.byteLength };
+  return { bytes: blob.byteLength, ...copy };
 }
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
@@ -134,7 +164,7 @@ export async function runBackup(input: WorkerInput): Promise<WorkerResult> {
   const s3 = new S3(input.s3);
   mkdirSync(dir, { recursive: true });
   const localCopy = join(dir, `town-${stamp}.db`);
-  const { bytes } = await copyOne(s3, cipherKey, input.dbPath, localCopy, key, input.deepCheck);
+  const { bytes, copyMs, restarts } = await copyOne(s3, cipherKey, input.dbPath, localCopy, key, input.deepCheck);
 
   // retention: 48 hourly + the newest of each of 30 days (retention.ts); only after this run's object is verified
   const deleted: string[] = [];
@@ -153,7 +183,7 @@ export async function runBackup(input: WorkerInput): Promise<WorkerResult> {
   for (const t of input.transcripts ?? []) {
     try { await uploadTranscripts(s3, cipherKey, t, input.transcriptDays ?? 90, new Date(`${stamp}:00:00Z`), transcripts, problems); } catch (e) { problems.push(`${t.prefix}: ${message(e)}`); }
   }
-  return { key, bytes, rawBytes: statSync(localCopy).size, deleted, localCopy, copies, transcripts, problems };
+  return { key, bytes, rawBytes: statSync(localCopy).size, deleted, localCopy, copyMs, restarts, copies, transcripts, problems };
 }
 
 /** Another database (a hosted collective's town.db, hub.db): the same copy under its prefix, the same never-replace guard and
@@ -163,11 +193,11 @@ async function copyOther(s3: S3, cipherKey: Buffer, input: WorkerInput, other: {
   if ((await s3.list(other.prefix)).includes(key)) throw new Error(`${key} is already in the bucket; a run never replaces an object`);
   const local = join(input.dir, `other-${other.prefix.replace(/[^A-Za-z0-9]+/g, "-")}${input.stamp}.db`);
   try {
-    const { bytes } = await copyOne(s3, cipherKey, other.path, local, key, input.deepCheck);
+    const { bytes, copyMs, restarts } = await copyOne(s3, cipherKey, other.path, local, key, input.deepCheck);
     const rawBytes = statSync(local).size;
     const deleted: string[] = [];
     for (const old of keysToDelete(await s3.list(other.prefix), undefined, undefined, other.prefix)) { await s3.delete(old); deleted.push(old); }
-    return { prefix: other.prefix, key, bytes, rawBytes, deleted };
+    return { prefix: other.prefix, key, bytes, rawBytes, deleted, copyMs, restarts };
   } finally {
     for (const side of ["", ".tmp", ".tmp-wal", ".tmp-shm", ".verify"]) rmSync(local + side, { force: true });
   }

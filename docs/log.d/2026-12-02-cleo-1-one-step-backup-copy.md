@@ -1,0 +1,1 @@
+- 2026-12-02 Cleo 1 (Prod): the hourly backup copies town.db in one online-backup step, so a live write no longer restarts it; health `backup.copyMs` and `backup.restarts` show the last run. Bench (200 MB, insert every 250 ms): worst insert 1,422 ms → 4 ms. Grant gr_lrg7hfiyb9.

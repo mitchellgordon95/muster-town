@@ -1,0 +1,168 @@
+/**
+ * UX research mode, the friend link (grant gr_00h0bqmpiv step 1; core research.ts). Root app only.
+ * - `POST /api/research/links {friendName}` (an admin): a one-use link `/research/<token>`, 48 h; the token is in this reply only.
+ * - `GET /api/research`, `GET /api/research/:id` (an admin): the sessions, never their tokens.
+ * - `GET /research/:token`: the first open makes a guest (no GitHub, `visitor` only), signs this browser in as it and shows the
+ *   consent screen; the same browser may reload it until it answers; any other open is refused with a plain page.
+ * - `POST /research/agree` → the Workshop, recording may start (`/api/me.researchSession.status` "consented").
+ *   `POST /research/decline` → the plain homepage, signed out. `POST /api/research/end`: the friend's Stop.
+ * - `GET /api/research/guide`, `POST /api/research/guide {text, screen}` (the guest, step 2; core research-guide.ts): the guide
+ *   chat in the sidebar. The question is saved with the friend's screen, the runtime's cheap model answers (runtime guide.ts),
+ *   the answer is saved; both lines carry the server's time. One question at a time per session. The admin's
+ *   `GET /api/research/:id` carries the whole transcript.
+ * The friend POSTs are on the write gate's allowlist (context.ts): a guest has no `town.interact`.
+ */
+import { answerResearch, AppError, beginGuideTurn, endGuideTurn, findManual, GUIDE_MAX_CHARS, guideChatOf, isAppError, isAutomatedClient, mintResearchLink, openResearchLink, RESEARCH_REFUSED, researchSession, researchSessions, researchTranscript, type TranscriptLine, type World } from "@muster-town/core";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+import { clearSessionCookie, sessionCookie, type AuthSettings } from "./auth/index.ts";
+import { parse, requireUser, WEB_BASE } from "./context.ts";
+
+const MintInput = z.object({ friendName: z.string().trim().min(1).max(60) });
+const GuideInput = z.object({ text: z.string().max(GUIDE_MAX_CHARS * 2), screen: z.string().max(20_000).default("") });
+/** A line as the friend sees it in their chat: no screen, no id. */
+const chatLine = (l: TranscriptLine) => ({ at: l.at, speaker: l.speaker, text: l.text });
+const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+
+const CSS = `body{margin:0;background:#e9e4d8;color:#22201c;font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:34rem;margin:3rem auto;padding:1.6rem 1.8rem;background:#fbf8f1;border:1px solid #cfc6b4;border-radius:6px;box-shadow:0 2px 0 #cfc6b4}
+h1{font-size:1.5rem;margin:0 0 .6rem}h2{font-size:1rem;margin:1.2rem 0 .3rem}ul{margin:.2rem 0;padding-left:1.2rem}p{margin:.4rem 0}
+.acts{display:flex;gap:.8rem;margin-top:1.4rem;flex-wrap:wrap}form{margin:0}
+button{font:inherit;padding:.55rem 1.2rem;border-radius:4px;border:1px solid #8a7f6c;background:#fff;cursor:pointer}
+button.primary{background:#2b5d8a;border-color:#2b5d8a;color:#fff}.muted{color:#6b6458;font-size:.9rem}
+@media (max-width:600px){main{margin:0;border:0;border-radius:0;min-height:100vh;box-sizing:border-box}}`;
+
+function page(title: string, body: string): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><title>${esc(title)}</title><style>${CSS}</style></head>
+<body><main>${body}</main></body></html>`;
+}
+
+/** The consent screen: what is recorded, who sees it, how to stop; Agree and Decline. Agree is the primary button. */
+function consentPage(friendName: string): string {
+  return page("Muster Town: before you start", `
+<h1>Hi ${esc(friendName)}, before you start</h1>
+<p>You are invited to try Muster Town and tell us where it is confusing. Nothing starts until you press Agree.</p>
+<h2>What is recorded</h2>
+<ul>
+<li>Your screen in Muster Town and your clicks, while this tab is open.</li>
+<li>What you write to the guide, and what it writes back.</li>
+<li>Your voice and the guide's voice, only when you turn voice on.</li>
+</ul>
+<p class="muted">Nothing outside this tab is recorded. Do not type passwords or private details.</p>
+<h2>Who sees it</h2>
+<p>Only the admins of this collective. It is not public.</p>
+<h2>How to stop</h2>
+<p>Press Stop in the research bar at any time, or close the tab. Recording stops at once.</p>
+<p class="muted">You join as a guest: no account, and you can look around but not change anything.</p>
+<div class="acts">
+<form method="post" action="/research/agree"><button class="primary" type="submit">Agree and start</button></form>
+<form method="post" action="/research/decline"><button type="submit">Decline</button></form>
+</div>`);
+}
+
+/**
+ * A chat app's link preview fetches the link before the friend taps it (iMessage, Slack, WhatsApp, Telegram, Discord...),
+ * and so would a HEAD: neither may use up the one open. Crawlers and scripts (core `isAutomatedClient`) count as previewers too.
+ */
+const PREVIEWER = /WhatsApp|TelegramBot|Twitterbot|LinkedInBot|Discordbot|Slack|SkypeUriPreview|Iframely|Embedly|redditbot|Mastodon|Signal|Viber|Line\//i;
+const isLinkPreview = (method: string, userAgent: string | undefined) => method === "HEAD" || isAutomatedClient(userAgent) || PREVIEWER.test(userAgent ?? "");
+const previewPage = () => page("Muster Town: research invitation", `<h1>An invitation to try Muster Town</h1><p>Open this link in your web browser to start.</p>`);
+
+/** A refused link: why, and the way to the homepage. */
+function refusedPage(why: string): string {
+  return page("Muster Town: research link", `<h1>This link cannot be used</h1><p>${esc(why)}</p><p><a href="/">Go to the Muster Town homepage</a></p>`);
+}
+
+export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () => number }) {
+  const { world, auth } = o;
+  const now = o.now ?? Date.now;
+  const viewer = (req: FastifyRequest) => (req.auth?.kind === "user" ? req.auth.user.id : null);
+  const admin = (req: FastifyRequest) => {
+    const user = requireUser(req);
+    world.permissions.requireAdmin({ kind: "user", id: user.id }, "Only an admin sees research sessions.");
+    return user;
+  };
+  /** research sessions whose guide is answering now: one question at a time */
+  const asking = new Set<string>();
+  return async (app: FastifyInstance) => {
+    // the consent forms post with an empty urlencoded body
+    app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => done(null, body));
+
+    app.post("/api/research/links", async (req, reply) => {
+      const user = requireUser(req);
+      const { friendName } = parse(MintInput, req.body);
+      const { session, token } = mintResearchLink(world, user.id, friendName, { now: now() });
+      reply.header("cache-control", "private, no-store");
+      return reply.code(201).send({ session, url: `${auth.publicUrl}/research/${token}` });
+    });
+    app.get("/api/research", async (req, reply) => {
+      admin(req);
+      reply.header("cache-control", "private, no-store");
+      return { sessions: researchSessions(world) };
+    });
+    app.get<{ Params: { id: string } }>("/api/research/:id", async (req, reply) => {
+      admin(req);
+      const s = researchSession(world, req.params.id);
+      if (!s) throw new AppError("not_found", `No research session ${req.params.id}.`);
+      reply.header("cache-control", "private, no-store");
+      return { session: s, transcript: researchTranscript(world, s.id) };
+    });
+
+    app.get("/api/research/guide", async (req, reply) => {
+      const user = requireUser(req);
+      reply.header("cache-control", "private, no-store");
+      return { lines: (guideChatOf(world, user.id)?.lines ?? []).map(chatLine) };
+    });
+    app.post("/api/research/guide", async (req, reply) => {
+      const user = requireUser(req);
+      const input = parse(GuideInput, req.body);
+      const chat = guideChatOf(world, user.id);
+      if (chat && asking.has(chat.researchId)) throw new AppError("conflict", "The guide is still answering your last question.");
+      const turn = beginGuideTurn(world, user.id, { ...input, manual: findManual(world)?.body ?? "" }, { now: now() });
+      asking.add(turn.session.id);
+      try {
+        const out = app.runtime?.askGuide ? await app.runtime.askGuide(turn.call) : { text: "", error: "no runtime" };
+        if (out.error) req.log.warn({ researchId: turn.session.id, error: out.error }, "research guide could not answer");
+        const answer = endGuideTurn(world, turn.session.id, out, { now: now() });
+        reply.header("cache-control", "private, no-store");
+        return { lines: [chatLine(turn.line), chatLine(answer)] };
+      } finally {
+        asking.delete(turn.session.id);
+      }
+    });
+
+    app.get<{ Params: { token: string } }>("/research/:token", async (req, reply) => {
+      reply.header("cache-control", "private, no-store").header("referrer-policy", "no-referrer").header("x-robots-tag", "noindex");
+      if (isLinkPreview(req.method, req.headers["user-agent"])) return reply.type("text/html; charset=utf-8").send(previewPage());
+      try {
+        const opened = openResearchLink(world, req.params.token, { now: now(), viewerUserId: viewer(req) });
+        return reply.header("set-cookie", sessionCookie(auth, opened.userId, now())).type("text/html; charset=utf-8").send(consentPage(opened.session.friendName));
+      } catch (e) {
+        if (!isAppError(e)) throw e;
+        return reply.code(e.status).type("text/html; charset=utf-8").send(refusedPage(e.message));
+      }
+    });
+
+    const answer = (req: FastifyRequest, action: "agree" | "decline") => {
+      const id = viewer(req);
+      if (!id) throw new AppError("unauthorized", RESEARCH_REFUSED.unknown);
+      return answerResearch(world, id, action, { now: now() });
+    };
+    app.post("/research/agree", async (req, reply) => {
+      const id = viewer(req);
+      answer(req, "agree");
+      world.ops.ensureAvatar(id!);
+      return reply.redirect(WEB_BASE, 303);
+    });
+    app.post("/research/decline", async (req, reply) => {
+      answer(req, "decline");
+      return reply.header("set-cookie", clearSessionCookie(auth)).redirect("/", 303);
+    });
+    app.post("/api/research/end", async (req) => {
+      const user = requireUser(req);
+      return { researchSession: answerResearch(world, user.id, "end", { now: now() }) };
+    });
+  };
+}

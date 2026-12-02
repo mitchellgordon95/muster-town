@@ -5,7 +5,7 @@
  * flag opens its own pocket job; passing an entry up files the human's ask and the decision comes back on the thread.
  */
 import { describe, expect, it } from "vitest";
-import { buildingQueue, createBuilding, createResident, decideAsk, fileDeadSession, forkManager, intrayOf, jobThread, managerIntrayBlock, managerQueue, openManagerEntries, retireFork, setAssignmentStatus, updateBuilding } from "../src/index.ts";
+import { buildingQueue, createAssignment, createBuilding, createResident, decideAsk, fileDeadSession, forkManager, intrayOf, jobThread, managerIntrayBlock, managerQueue, openManagerEntries, retireFork, setAssignmentStatus, updateBuilding } from "../src/index.ts";
 import { creditBank, seededWorld } from "./helpers.ts";
 
 const body = (need: string) => `## What I did\nx\n## Findings\ny\n## What I need from you\n${need}`;
@@ -81,6 +81,27 @@ describe("the one loop: submit_report is answered at the lowest level that can s
     expect(managerIntrayBlock(world, b, pix.id)).toContain(last.doc.id);
   });
 
+  it("finished work beside the plan of a grant whose plan is done is the manager's, not settled by code (gr_ko4k7e5i4o)", async () => {
+    const { world, b, pix, fund, report } = lab();
+    const g = fund();
+    const beside = () => createAssignment(world, { agentId: pix.id, buildingId: b.id, title: "Merge the PR", description: "d", createdBy: { kind: "system", id: "system" }, laneOverride: { lane: "grant", grantId: g.id, gap: null, sourceId: null }, front: true });
+    // the plan is not done yet: finished work beside it is settled by the code, as before
+    beside();
+    const early = await report("stop", QUIET, {});
+    expect(early.a.grantStep).toBeNull();
+    expect(early.doc.decision).toBe("approve");
+    expect(early.doc.decisionNote).toContain("finished work on a grant, nothing asked");
+    await report("continue");
+    const last = await report("stop", QUIET, { left: "Nothing." });
+    await world.verbs.review(pix, { docId: last.doc.id, decision: "approve", note: "" });
+    // every step is done and the grant is still funded: the same work now reaches the manager
+    beside();
+    const late = await report("stop", QUIET, {});
+    expect(late.doc.decision).toBe("pending");
+    expect(managerQueue(world, b.id).map((x) => x.id)).toEqual([late.doc.id]);
+    expect(jobThread(world, g.id)!.entries.find((x) => x.id === `en_${late.doc.id}`)!.level).toBe("manager");
+  });
+
   it("a pivot never queues the next step and is the manager's", async () => {
     const { world, b, fund, report } = lab();
     fund();
@@ -154,13 +175,35 @@ describe("the one loop: a session that ended without a report", () => {
     const g = fund();
     const e = died(world, take());
     const res = await world.verbs.review(pix, { docId: e.id, decision: "redirect", note: "Split it: only the migration\nthen stop" });
-    expect(world.assignments.require(res.assignmentId!)).toMatchObject({ title: "Split it: only the migration", lane: "grant", grantId: g.id, grantStep: null });
+    // a dead plan step redirected stays that step (gr_ko4k7e5i4o, kr_5mqjr0ff7j)
+    expect(world.assignments.require(res.assignmentId!)).toMatchObject({ title: "Split it: only the migration", lane: "grant", grantId: g.id, grantStep: 0 });
+    expect(world.assignments.require(res.assignmentId!).description).toContain("It is still step 1 of its grant's plan");
     world.grantDesk.stop(admin, g.id, { reason: "wrong direction" });
     const [stop] = openManagerEntries(world, b.id);
     expect(stop).toMatchObject({ authorKind: "human", moved: { kind: "decision", action: "stop" } });
     await expect(world.verbs.review(pix, { docId: stop!.id, decision: "continue", note: "" })).rejects.toThrow(/approve it once you have taken it in/);
     await world.verbs.review(pix, { docId: stop!.id, decision: "approve", note: "read" });
     expect(openManagerEntries(world, b.id)).toEqual([]);
+  });
+
+  it("a redirected dead plan step's report queues the plan's next step by itself (gr_ko4k7e5i4o, kr_5mqjr0ff7j)", async () => {
+    const { world, b, pix, fund, take, report } = lab();
+    const g = fund();
+    const t = take();
+    const e = died(world, t);
+    retireFork(world, t.fork.id);
+    const res = await world.verbs.review(pix, { docId: e.id, decision: "redirect", note: "Only the migration this time" });
+    const done = await report("continue");
+    expect(done.a.id).toBe(res.assignmentId);
+    expect(done.r.nextStepId).toBeTruthy();
+    expect(buildingQueue(world, b.id).map((a) => [a.title, a.grantStep])).toEqual([["Check it live", 1]]);
+    expect(jobThread(world, g.id)!.entries.find((x) => x.id === `en_${done.doc.id}`)!.moved).toMatchObject({ stepsDone: [0] });
+    // a redirect onto another lane is new work, not the step
+    const t2 = take();
+    const e2 = died(world, t2);
+    retireFork(world, t2.fork.id);
+    const other = await world.verbs.review(pix, { docId: e2.id, decision: "redirect", note: "Something else", lane: "exploration", gap: "a gap" });
+    expect(world.assignments.require(other.assignmentId!)).toMatchObject({ lane: "exploration", grantStep: null });
   });
 
   it("a session someone stopped is a record: on the thread, not in the manager's queue", () => {

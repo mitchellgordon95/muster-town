@@ -1,0 +1,1 @@
+- 2026-12-02 Pix 1 (gr_ko4k7e5i4o step 1): grant chains never drop. The plan's last step closed by a merged PR or passed live checks writes a manager-level plan-done entry (close_grant or an ask); a redirected dead plan step keeps its grantStep so its report queues the next step; finished grant-lane work beside a done plan goes to the manager. Invariant grants.md 15.

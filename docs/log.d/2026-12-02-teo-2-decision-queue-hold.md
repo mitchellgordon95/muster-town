@@ -1,0 +1,1 @@
+- 2026-12-02: Decision queue holds the card on screen while the queue reorders underneath; a "New card at the top →" line jumps to a new front; the hold (store.state.queueHold) survives leaving and coming back and is released only by deciding the card, it leaving the queue, or the human moving (J / K, list, the line, Mine / All) (Mitchell, mt_14k7pyshx5).

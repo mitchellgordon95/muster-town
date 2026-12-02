@@ -391,6 +391,66 @@ function mixChecks(m: Json | undefined, bm: Json | undefined): Check[] {
   ];
 }
 
+/** RFC 4180 rows of a CSV body (quoted cells may hold commas, quotes and line breaks). */
+function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') quoted = false; else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(cell); cell = ""; } else if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; } else if (ch !== "\r") cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+async function csvSum(path: string, column: string): Promise<{ rows: number; sum: number; type: string }> {
+  const res = await fetch(base + path);
+  if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status}`);
+  const [head = [], ...rows] = parseCsv(await res.text());
+  const k = head.indexOf(column);
+  if (k < 0) throw new Error(`GET ${path}: no ${column} column`);
+  return { rows: rows.length, sum: sum(rows.map((r) => Number(r[k]))), type: res.headers.get("content-type") ?? "" };
+}
+/**
+ * The ledger as CSV (gr_igal9x7xnx): download both files, re-add them as a spreadsheet would, and compare with
+ * /api/finance ledgerCheck (fetched right after, so a running session's booking between the two reads is retried), with
+ * used and credited, and the sessions' diff with /api/finance/spend's (used − Σ sessions = unattributed − not funded − weight mismatch).
+ */
+async function ledgerChecks(): Promise<Check[]> {
+  let out: Check[] = [];
+  for (let round = 0; round < 3; round++) {
+    const [sc, cc] = await Promise.all([csvSum("/api/finance/ledger/sessions.csv", "adjusted_tokens"), csvSum("/api/finance/ledger/credits.csv", "tokens")]);
+    const [f, s] = await Promise.all([get("/api/finance"), get("/api/finance/spend")]);
+    const lc = f.ledgerCheck;
+    if (!lc) return [flag("ledger CSVs", false, "GET /api/finance has no ledgerCheck")];
+    const ex = lc.explained ?? {};
+    out = [
+      flag("ledger sessions.csv re-adds", sc.rows === lc.sessions.rows && sc.sum === lc.sessions.sum && sc.type.startsWith("text/csv"),
+        `${fmt(sc.rows)} rows, Σ adjusted_tokens ${fmt(sc.sum)} = ledgerCheck ${fmt(lc.sessions.rows)} rows, ${fmt(lc.sessions.sum)} (${lc.sessions.running} running)`),
+      eq("ledger sessions + diff = used", "Σ sessions.csv + ledgerCheck diff", sc.sum + lc.sessions.diff, "finance.used", f.used),
+      eq("ledger diff = spend's", "ledgerCheck.sessions.diff", lc.sessions.diff, "spend unattributed − not funded − weight mismatch", s.unattributed - s.notFunded - s.weightMismatch),
+      flag("ledger diff explained", ex.ok === true,
+        `diff ${fmt(lc.sessions.diff)} = Σ agents' debits − sessions (${(ex.byAgent ?? []).length} listed + ${ex.otherAgents?.agents} more) + donations ${fmt(ex.donations)}; on agents only before ${String(ex.exactFrom).slice(0, 10)}: ${fmt(ex.beforeExact)}`),
+      flag("ledger credits.csv re-adds", cc.rows === lc.credits.rows && cc.sum === f.credited && lc.credits.diff === 0,
+        `${fmt(cc.rows)} rows, Σ tokens ${fmt(cc.sum)} = finance.credited ${fmt(f.credited)}`),
+    ];
+    if (out.every((c) => c.ok)) break;
+  }
+  return out;
+}
+
+/**
+ * GET /api/finance/spend sends the top-level rows only, each with `childCount` (gr_8c049oph8k): fetch each building's tree
+ * (GET /api/finance/spend/building/:id) and splice it in, so the checks below walk the whole tree as before.
+ */
+async function withTrees(s: Json): Promise<Json> {
+  const rows = await Promise.all((s.rows ?? []).map(async (r: Json) => (r.kind === "building" && r.id && r.childCount && !r.children
+    ? (await get(`/api/finance/spend/building/${encodeURIComponent(r.id)}`)).row ?? r : r)));
+  return { ...s, rows };
+}
+
 async function get(path: string): Promise<Json> {
   const res = await fetch(base + path, { headers: { accept: "application/json" } });
   if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status}`);
@@ -402,7 +462,7 @@ async function main(): Promise<number> {
   let round = 0, bodies: Json[] = [], result: Check[] = [];
   while (round < 3) {
     round++;
-    bodies = await Promise.all(["/api/finance", "/api/finance/spend", "/api/finance/sources", "/api/bank", "/api/finance/fly"].map(get));
+    bodies = await Promise.all(["/api/finance", "/api/finance/spend", "/api/finance/sources", "/api/bank", "/api/finance/fly"].map((p) => (p === "/api/finance/spend" ? get(p).then(withTrees) : get(p))));
     const [f, s, src, bank, fly] = bodies as [Json, Json, Json, Json, Json];
     result = checks(f, s, src, bank, fly);
     if (result.every((c) => c.ok)) break;
@@ -411,6 +471,7 @@ async function main(): Promise<number> {
   if (s.grants) result.push(...await grantSampleChecks(s));
   if (s.grants) result.push(...await grantSessionChecks(s));
   const lk7d = (await get("/api/finance/spend?window=7d").catch(() => ({}))).byLaneKind;
+  result.push(...await ledgerChecks().catch((e: Error) => [flag("ledger CSVs", false, e.message)]));
   result.push(...laneKindChecks("today", s.byLaneKind), ...laneKindChecks("7d", lk7d), ...wakeChecks(s.managerWakes, lk7d));
   console.log(`${base}: commit ${String(health.commit).slice(0, 7)}${round > 1 ? `, round ${round} of 3` : ""}`);
   console.log(`at: finance ${f.at}, spend ${s.at}, sources ${src.at}, fly ${fly.at}`);
