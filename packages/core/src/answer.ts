@@ -10,6 +10,7 @@
  * - every entry gets exactly one level, and it is total (no combination throws);
  * - a pivot, a dead session, a flag, a visitor's report, a report that asks its reader for something, and a report on
  *   work the manager gave (outside a grant's plan) are never settled by code;
+ * - finished work on a live grant whose plan is done is never settled by code: the close is the manager's;
  * - a report for the humans (a rollup, an unhomed visitor's) is never the manager's;
  * - the code only acts on a report that ended its work (never on a parked one), and only queues a next step that exists.
  */
@@ -51,6 +52,8 @@ export interface ReportFacts {
   outsider: boolean;
   /** the manager gave this work itself (`assign`, a review's continue or redirect): its report is the answer the manager asked for */
   byManager: boolean;
+  /** its job is a live grant whose every plan step is done: closing it (or asking a human) is the manager's move (gr_ko4k7e5i4o) */
+  planDone?: boolean;
 }
 
 /** A session that ended without a report: the runtime writes the entry for it. */
@@ -146,7 +149,8 @@ function answerReport(e: ReportFacts): Answer {
   switch (e.rule) {
     case "ceiling":
       if (queues) settled = "the next step is queued";
-      else if (!e.step && e.verdict === "stop") settled = "finished work on a grant, nothing asked";
+      // work beside the plan of a grant whose plan is done: nobody else will close it, so it is the manager's (gr_ko4k7e5i4o)
+      else if (!e.step && e.verdict === "stop" && !e.planDone) settled = "finished work on a grant, nothing asked";
       break;
     case "chunk":
       if (e.proposed) settled = "the exploration ended in a proposal";
@@ -164,7 +168,9 @@ function answerReport(e: ReportFacts): Answer {
       break;
   }
   if (settled === null) {
-    const why = ceilingStep ? "the plan's last step: closing the grant is a judgment" : "it says continue and nothing is queued behind it";
+    const why = ceilingStep ? "the plan's last step: closing the grant is a judgment"
+      : e.rule === "ceiling" && e.planDone && e.verdict === "stop" ? "the grant's plan is done: close it with close_grant or file an ask"
+      : "it says continue and nothing is queued behind it";
     return { level: "manager", acts, why };
   }
   // past the ceiling the money question is the human's; the report itself needs nobody else

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { applyDecision, buildingQueue, checkWaits, describeWait, reviewDeck, createBuilding, createDoc, createResident, forkManager, jobThread, retireFork, updateBuilding } from "../src/index.ts";
+import { applyDecision, buildingQueue, checkWaits, describeWait, reviewDeck, createBuilding, createDoc, createResident, forkManager, jobThread, openManagerEntries, retireFork, updateBuilding } from "../src/index.ts";
 import { migrate } from "../src/db.ts";
 import { creditBank, renderNeeds, seededWorld } from "./helpers.ts";
 
@@ -167,6 +167,33 @@ describe("grant B: a step's report queues the next step", () => {
     // the plan moves on as the step's report would have made it: step 2 is queued, nothing else
     expect(buildingQueue(world, b.id).map((a) => [a.title, a.grantStep])).toEqual([["Check it live", 1]]);
     expect(world.sessions.where("assignmentId = ?", [cont.id])).toHaveLength(0);
+  });
+
+  it("the plan's last step closed by a merged PR puts one manager-level entry on the grant's thread: close_grant or an ask (gr_ko4k7e5i4o, kr_wdza2ktt7e)", async () => {
+    const { world, b, pix, fund, runStep } = lab();
+    world.town.set({ workspace: { path: ".", tools: [], branchPrefix: "agent", base: "main", repoUrl: "https://github.com/o/r.git" } });
+    const g = fund();
+    await runStep("continue");
+    // a step closed mid-plan by a merge writes no plan-done entry
+    const mid = await runStep("continue", { pr: 178, merge: true });
+    world.host.prChecks = () => ({ state: "merged", sha: "a".repeat(40), mergeSha: "cafe1234567890", mergedBy: "town", done: 1, total: 1, checkedAt: "2026-11-19T15:00:00Z" });
+    checkWaits(world);
+    expect(world.assignments.require(mid.r.nextAssignmentId!).status).toBe("done");
+    expect(jobThread(world, g.id)!.entries.filter((e) => e.moved.kind === "plan-done")).toEqual([]);
+    const last = await runStep("continue", { pr: 179, merge: true });
+    const { merged } = checkWaits(world);
+    expect(merged.map((a) => a.id)).toEqual([last.r.nextAssignmentId]);
+    expect(buildingQueue(world, b.id)).toHaveLength(0);
+    const entries = jobThread(world, g.id)!.entries;
+    const done = entries.filter((e) => e.moved.kind === "plan-done");
+    expect(done).toHaveLength(1);
+    expect(done[0]).toMatchObject({ level: "manager", authorKind: "code", assignmentId: last.r.nextAssignmentId, moved: { grantId: g.id, stepsNotRun: [] } });
+    expect(done[0]!.note).toContain("close_grant");
+    expect(done[0]!.body).toContain("All 3 steps of the plan are done.");
+    // it comes after the merged entry and waits in the manager's in-tray
+    expect(entries.indexOf(done[0]!)).toBeGreaterThan(entries.findIndex((e) => e.moved.kind === "merged" && e.assignmentId === last.r.nextAssignmentId));
+    expect(openManagerEntries(world, b.id).map((e) => e.id)).toContain(done[0]!.id);
+    void pix;
   });
 
   it("a merge wait whose PR failed wakes the work with the reason in its description", async () => {
