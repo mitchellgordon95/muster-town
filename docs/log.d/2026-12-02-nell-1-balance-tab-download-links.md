@@ -1,0 +1,1 @@
+- 2026-12-02 Nell 1 (gr_igal9x7xnx step 2, kr_wf0r2zllnm): the Balance tab shows the two ledger CSVs as download links naming their rows and sums from /api/finance ledgerCheck, with one folded ✓ line for the sessions-vs-used (diff traced) and credits-vs-credited checks; mock toyLedgerCheck; test bankLedgerLinks.test.tsx.
