@@ -5,7 +5,8 @@
  *
  * - approve: taken in, nothing follows (a dead session's work is dropped).
  * - continue: a dead session's work goes back on the queue as it was (same lane, same plan step), with what the session left.
- * - redirect: the note becomes a new assignment on the same job's lane (a dead session's) or the building queue.
+ * - redirect: the note becomes a new assignment on the same job's lane (a dead session's) or the building queue; a dead
+ *   plan step's stays that step of the plan, so its report queues the next one.
  * - stop: for a dead session, as approve; nothing else has an agent to stop.
  * Each writes one answer entry on the thread. Passing up is `passUpWithAsk`.
  */
@@ -35,6 +36,12 @@ export function requireOpenEntry(world: World, id: string): Entry & { buildingId
 
 /** The lane of the work an entry is about, so what follows it is charged where it was. */
 const laneOfAssignment = (a: Assignment) => ({ lane: a.lane, grantId: a.grantId, gap: a.gap, sourceId: a.sourceId });
+
+/** A dead plan step's redirect keeps its step when it stays on the step's grant (no lane given, or the same grant's). */
+function keepsStep(old: Assignment | undefined, lane: LaneFields | undefined): boolean {
+  if (!old || old.grantStep == null || !old.grantId) return false;
+  return !lane || (lane.lane === "grant" && lane.grantId === old.grantId);
+}
 
 /**
  * The lane of work that follows an entry with no assignment behind it: its job's grant while that grant can still run
@@ -81,8 +88,10 @@ export function reviewEntry(world: World, entryId: string, decision: ReviewDecis
     assignment = createAssignment(world, {
       agentId, buildingId: e.buildingId, title: firstLine(note), createdBy: decider, fromAssignmentId: old?.id ?? null, waitFor: opts.waitFor,
       ...(opts.lane ? { lane: opts.lane } : old ? { laneOverride: laneOfAssignment(old) } : followLane(world, e)),
-      description: dead ? `Your manager redirected this work after its session ended without a report:\n\n${note}\n\nThe work was "${old?.title ?? e.note}".${left}` : `${note}\n\nIt follows entry ${e.id} on job ${e.jobId}: ${e.note}${e.body.trim() ? `\n\n${e.body.trim().slice(0, 4000)}` : ""}`,
+      description: dead ? `Your manager redirected this work after its session ended without a report:\n\n${note}\n\nThe work was "${old?.title ?? e.note}".${keepsStep(old, opts.lane) ? ` It is still step ${old!.grantStep! + 1} of its grant's plan: your report queues the plan's next step by itself, unless your verdict is pivot.` : ""}${left}` : `${note}\n\nIt follows entry ${e.id} on job ${e.jobId}: ${e.note}${e.body.trim() ? `\n\n${e.body.trim().slice(0, 4000)}` : ""}`,
     });
+    // a dead plan step redirected stays that step (gr_ko4k7e5i4o, kr_5mqjr0ff7j): its report queues the next one, as continue's does
+    if (dead && keepsStep(old, opts.lane)) assignment = world.assignments.patch(assignment.id, { grantStep: old!.grantStep });
   }
   const answer = answerEntry(world, e.id, decider, decision, note);
   if (!answer) throw new AppError("conflict", `Entry ${entryId} is already answered.`);

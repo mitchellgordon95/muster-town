@@ -17,6 +17,7 @@ import { ftsQuery, NEED, oneLine, sectionOf } from "../text.ts";
 import { whereOf } from "../table.ts";
 import { nowIso } from "../util.ts";
 import { fileForecast } from "../grant-forecast.ts";
+import { planDoneFor } from "../grants.ts";
 import { answer, asksSomething } from "../answer.ts";
 import { answerEntry, appendEntry, entryOf, fileReportEntry, jobOf, refreshJob } from "../jobs.ts";
 import { requireOpenEntry, reviewEntry } from "../review-entry.ts";
@@ -399,6 +400,7 @@ export async function submit_report(world: World, me: Agent, input: VerbIn<"subm
       parked: !!resumeWhen, needs: reportAsks(body), proposed: !!proposed, overCeiling: !!forecast?.overCeiling, forHumans, outsider: me.kind === "visitor",
       // the building's manager gave it (assign, review continue / redirect, a delegated flag), not the plan, the town or a human
       byManager: !!current && current.createdByKind === "agent" && current.createdBy === manager?.id,
+      planDone: planDoneFor(world, current),
     });
     const entryJob = bid ? fileReportEntry(world, {
       docId: doc.id, buildingId: bid, title: input.title, body, verdict: input.verdict, authorId: me.id, manager: isManager, assignment: current ?? null, session: session ?? null, level: loop.level,
