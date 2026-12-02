@@ -196,6 +196,26 @@ describe("the ask card", () => {
     expect(req).toHaveBeenCalledWith("ak_req", "Done", { note: "Signed up; the monitor is live." });
   });
 
+  it("a key result's Missed opens a note and waits for it; Met stays one press (ak_8zh061ug0x: the server refuses a bare missed)", async () => {
+    expect(branchCall({ targetKind: "keyResult" }, { label: "Met", action: "met" })).toEqual({ kind: "keyResult", status: "met" });
+    expect(branchCall({ targetKind: "keyResult" }, { label: "Missed", action: "missed" })).toEqual({ kind: "keyResult", status: "missed", form: "note" });
+    signIn();
+    const kr = { ...ask("ak_policy"), id: "ak_kr", type: "click" as const, targetKind: "keyResult" as const, targetId: "kr_1", branches: [{ label: "Met", action: "met" }, { label: "Missed", action: "missed" }] };
+    const decide = vi.spyOn(api(), "decideAsk").mockResolvedValue(kr as never);
+    const el = await mount(<AskCard ask={kr} onDecided={() => undefined} />);
+    expect(button(el, "Met")).toBeTruthy();
+    await act(async () => button(el, "Missed…").click());
+    const field = el.querySelector("input[aria-label='Note']") as HTMLInputElement;
+    expect(field.placeholder).toContain("why it was missed");
+    const missedAct = () => [...el.querySelectorAll(".ask-form button")].find((b) => b.textContent?.trim() === "Missed") as HTMLButtonElement;
+    expect(missedAct().disabled).toBe(true);
+    await act(async () => typeInto(field, "The census never ran live."));
+    expect(missedAct().disabled).toBe(false);
+    await act(async () => missedAct().click());
+    await flush();
+    expect(decide).toHaveBeenCalledWith("ak_kr", "Missed", { note: "The census never ran live." });
+  });
+
   it("a goal proposal's card (1:1 mt_dwsxo7oms8 decision 4): Accept, Edit and accept with new words, Cut with an optional note, all on the proposal", async () => {
     expect(branchCall({ targetKind: "goalProposal" }, { label: "Accept", action: "accept" })).toEqual({ kind: "goal", action: "accept" });
     expect(branchCall({ targetKind: "goalProposal" }, { label: "Edit and accept", action: "edit" })).toEqual({ kind: "goal", action: "edit", form: "words" });

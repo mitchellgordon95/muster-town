@@ -27,8 +27,8 @@ export type BranchAct =
    * number), and for old cards its exploration cap per day (a column nothing reads) or exploration on/off
    */
   | { kind: "goalSetting"; set: { desksTotal: number | null } | { exploreCapTokensPerDay: number | null } | { explore: boolean } }
-  /** a key result a human marks met or missed */
-  | { kind: "keyResult"; status: "met" | "missed" }
+  /** a key result a human marks met or missed; Missed opens a required note first (the postmortem's source) */
+  | { kind: "keyResult"; status: "met" | "missed"; form?: "note" }
   /** an ask with no target whose branch says redeploy: the server redeploys */
   | { kind: "redeploy" }
   /** records the label (and note) as the human's words, and changes nothing else: policy, meeting and question asks, and a declared `keep` */
@@ -111,7 +111,9 @@ export function branchAct(ask: { targetKind?: AskTargetKind | null; type?: AskTy
       break;
     }
     case "keyResult":
-      if (v === "met" || v === "missed") return { kind: "keyResult", status: v };
+      if (v === "met") return { kind: "keyResult", status: "met" };
+      // the server refuses a human's missed with no note (grants.ts updateKeyResult): the button opens the note first
+      if (v === "missed") return { kind: "keyResult", status: "missed", form: "note" };
       break;
     case null:
     case undefined:

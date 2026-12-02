@@ -123,7 +123,7 @@ export function AskButtons({ ask, grant, retainer, onDecided, deckSlide }: { ask
               <Field label="Ends"><input type="date" value={until} onChange={(e) => setUntil(e.target.value)} aria-label="End date" title={retainer?.endsAt ? `Asked: ends ${retainer.endsAt.slice(0, 10)}` : "optional: a new last day"} /></Field>
             </div>
           ) : null}
-          <Field label="Note"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={form.call.kind === "request" ? (form.call.action === "done" ? "required: what you did and what you saw (your report back)" : "required: why you decline it") : noteOptional(form.call) || form.call.kind === "retainer" ? "optional" : "required: what to change"} aria-label="Note" /></Field>
+          <Field label="Note"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder={form.call.kind === "request" ? (form.call.action === "done" ? "required: what you did and what you saw (your report back)" : "required: why you decline it") : form.call.kind === "keyResult" ? "required: why it was missed (the postmortem starts from it)" : noteOptional(form.call) || form.call.kind === "retainer" ? "optional" : "required: what to change"} aria-label="Note" /></Field>
           {form.call.kind === "retainer" ? <div className="muted">Change the per-run amount, the end date or both, or just say what to change. The manager edits the schedule, which asks again.</div> : null}
           {form.call.kind === "grant" && form.call.action === "adjust" && grant ? <div className="muted">It has spent {fmtTokens(grant.spentTokens)} {ADJ}. The new ceiling must be more.</div> : null}
           <div className="actions">
