@@ -1,6 +1,6 @@
 /**
  * The pure core of the one loop (core answer.ts; 1:1 mt_msnjkpgwdb decisions 14-15): its invariants, stated over every
- * combination of facts. The space is finite (5 rules × 3 verdicts × 2^9 flags = 7,680 reports, plus the other kinds), so
+ * combination of facts. The space is finite (5 rules × 3 verdicts × 2^10 flags = 15,360 reports, plus the other kinds), so
  * the properties are checked exhaustively, not sampled.
  */
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import type { ReportFacts } from "../src/answer.ts";
 
 const RULES = ["chunk", "ceiling", "per-run", "pocket", "building"] as const;
 const VERDICTS = ["continue", "pivot", "stop"] as const;
-const FLAGS = ["step", "nextStep", "parked", "needs", "proposed", "overCeiling", "forHumans", "outsider", "byManager"] as const;
+const FLAGS = ["step", "nextStep", "parked", "needs", "proposed", "overCeiling", "forHumans", "outsider", "byManager", "planDone"] as const;
 const LEVELS = ["code", "manager", "human", "none"];
 
 /** Every report the town can file, as facts. */
@@ -44,6 +44,16 @@ describe("answer(entry): who settles an entry (pure core)", () => {
       expect(answer({ ...e })).toEqual(a);
     }
     expect(REPORTS).toHaveLength(5 * 3 * 2 ** FLAGS.length);
+  });
+
+  it("finished work on a live grant whose plan is done is the manager's (or the human's), never settled by code (gr_ko4k7e5i4o)", () => {
+    for (const e of REPORTS) {
+      if (e.rule !== "ceiling" || !e.planDone || e.parked || e.forHumans) continue;
+      if (e.step && e.nextStep) continue; // a step with a next step is not the plan's end
+      expect(answer(e).level, JSON.stringify(e)).not.toBe("code");
+    }
+    const a = answer({ kind: "report", rule: "ceiling", verdict: "stop", step: false, nextStep: false, parked: false, needs: false, proposed: false, overCeiling: false, forHumans: false, outsider: false, byManager: false, planDone: true });
+    expect(a).toMatchObject({ level: "manager", why: "the grant's plan is done: close it with close_grant or file an ask" });
   });
 
   it("what needs judgment is never settled by code: a pivot, a report that asks something, a visitor's report, work the manager gave, a dead session, a flag, a human's words", () => {

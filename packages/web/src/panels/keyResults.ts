@@ -3,7 +3,7 @@
  * same numbers and statuses as core's `keyResultsBlock` in the desk brief, so the web and the prompt agree.
  */
 import { krStatusWords, type GrantView, type KeyResult, type KeyResultStatus } from "@muster-town/schema";
-import type { FinanceSpend, SpendNode } from "../api";
+import type { SpendNode } from "../api";
 import { ADJ, fmtTokens, fmtTokensExact } from "../format";
 
 /** Share of `total` spent, 0..1 (0 when there's no total). */
@@ -100,9 +100,8 @@ export function grantsSummary(grants: Pick<GrantView, "status" | "createdAt" | "
   return `${plural(proposals.length, "proposal")}, ${funded.length} funded${settled.length ? `, ${settled.length} closed or held` : ""}`;
 }
 
-/** A grant's step assignments with their spend, from GET /api/finance/spend (building → grant → assignment). */
-export function grantSteps(spend: FinanceSpend | null | undefined, buildingId: string, grantId: string): SpendNode[] {
-  const b = spend?.rows.find((r) => r.kind === "building" && r.id === buildingId);
-  const g = b?.children?.find((r) => r.kind === "grant" && r.id === grantId);
+/** A grant's step assignments with their spend, from its building's row of the spend tree (GET /api/finance/spend/building/:id: building → grant → assignment). */
+export function grantSteps(building: SpendNode | null | undefined, grantId: string): SpendNode[] {
+  const g = building?.children?.find((r) => r.kind === "grant" && r.id === grantId);
   return (g?.children ?? []).filter((r) => r.kind === "assignment");
 }

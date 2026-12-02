@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countersSince, GRANTS_IDENTITY, spendOutcome, createBuilding, createResident, financeSpend, grantTitle, sourceCost, ledgerBookedBeforeConversion, NO_ASSIGNMENT, notFundedUsage, NOT_FUNDED_SPLIT_REASON, NO_BUILDING, NO_GRANT, OFF_STEP, STEPS_IDENTITY, UNATTRIBUTED, WEIGHT_MISMATCH, type SpendInputs, type SpendNode } from "../src/index.ts";
+import { countersSince, GRANTS_IDENTITY, spendOutcome, createBuilding, createResident, financeSpend, grantTitle, sourceCost, ledgerBookedBeforeConversion, NO_ASSIGNMENT, spendBuildingRow, spendTopRows, notFundedUsage, NOT_FUNDED_SPLIT_REASON, NO_BUILDING, NO_GRANT, OFF_STEP, STEPS_IDENTITY, UNATTRIBUTED, WEIGHT_MISMATCH, type SpendInputs, type SpendNode } from "../src/index.ts";
 import { seededWorld } from "./helpers.ts";
 
 const T0 = new Date("2026-10-28T12:00:00.000Z");
@@ -70,6 +70,17 @@ describe("financeSpend (GET /api/finance/spend)", () => {
     expect(lab.children![0].children![0].children!.map((c) => [c.id, c.tokens, c.sessions])).toEqual([["a4", 430, 2], ["a5", 0, 1]]);
     expect(f.noGrantCheck).toMatchObject({ ok: true, diff: 0 });
     expect(f.noGrant).toMatchObject({ tokens: 480, sessions: 4, byLane: { before: { tokens: 480, sessions: 4, assignments: 3 }, directed: { tokens: 0 } } });
+  });
+
+  it("the top level alone keeps every total and counts its children; one building's row keeps its whole tree (gr_8c049oph8k)", () => {
+    const f = financeSpend(base, 1_500, T0);
+    const top = spendTopRows(f.rows);
+    expect(top.map((r) => [r.kind, r.tokens, r.sessions, r.share, r.usd, r.childCount, r.children])).toEqual(f.rows.map((r) => [r.kind, r.tokens, r.sessions, r.share, r.usd, r.children?.length, undefined]));
+    expect(sum(top)).toBe(f.used);
+    expect(top[2]).not.toHaveProperty("childCount"); // the unattributed row has no children
+    expect(f.rows[0].children).toHaveLength(3); // the full tree is untouched
+    expect(spendBuildingRow(f.rows, "bank")).toBe(f.rows[0]);
+    expect(spendBuildingRow(f.rows, "nope")).toBeNull();
   });
 
   it("splits 'Not under a grant' by lane; directed rows name source and asker, exploration rows the proposal they ended in (gr_utygatbi85)", () => {

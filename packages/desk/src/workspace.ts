@@ -1,10 +1,12 @@
 /**
  * Contract step 5: make the building's repo ready in the desk's home volume.
  * clone if absent → fetch → check out the session branch (existing local or remote branch, else fresh
- * from origin/<base>) → npm install when package.json exists without node_modules. No shell strings.
+ * from origin/<base>; a local branch with nothing of its own on origin starts again from origin/<base>) → npm install
+ * when node_modules is missing or package-lock.json changed since the last install. No shell strings.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { DeskWorkspace } from "@muster-town/schema";
 
@@ -109,7 +111,20 @@ export function setupWorkspace(ws: DeskWorkspace, opts: WorkspaceOptions = {}): 
 
     const hasLocal = tryRun("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], dir) !== null;
     const hasRemote = tryRun("git", ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`], dir) !== null;
-    if (hasLocal) {
+    // a local branch not on origin and with no commits beyond origin/<base> holds nothing: start it from current
+    // <base>, not from wherever <base> stood when it was made (gr_hi2xh8kvv3: a desk 53 commits behind main)
+    const empty = hasLocal && !hasRemote && tryRun("git", ["rev-list", "--count", `origin/${base}..refs/heads/${branch}`], dir) === "0";
+    // pushed once (it tracks origin/<branch>: a branch made from origin/<base> tracks <base>) and gone from origin since: its PR was squash-merged or closed and the branch
+    // deleted, so the chain's next session (the next grant step) starts from current <base>; the old tip is kept
+    const gone = hasLocal && !hasRemote && !empty && tryRun("git", ["config", `branch.${branch}.merge`], dir) === `refs/heads/${branch}`;
+    if (empty || gone) {
+      const tip = run("git", ["rev-parse", `refs/heads/${branch}`], dir);
+      if (gone) run("git", ["update-ref", `refs/desk-backup/${branch}`, tip], dir);
+      run("git", ["checkout", "-B", branch, `origin/${base}`], dir);
+      log(empty
+        ? `reset branch ${branch} to origin/${base} (it had no commits of its own)`
+        : `reset branch ${branch} to origin/${base}: origin deleted it (PR merged or closed); its old tip ${tip.slice(0, 7)} is refs/desk-backup/${branch}`);
+    } else if (hasLocal) {
       run("git", ["checkout", branch], dir);
       log(`checked out existing branch ${branch}`);
     } else if (hasRemote) {
@@ -130,13 +145,38 @@ export function setupWorkspace(ws: DeskWorkspace, opts: WorkspaceOptions = {}): 
     throw new Error(`workspace setup failed${hint}: ${text}`);
   }
 
-  if (opts.npmInstall !== false && existsSync(join(dir, "package.json")) && !existsSync(join(dir, "node_modules"))) {
-    log("npm install");
-    try {
-      run("npm", ["install", "--no-audit", "--no-fund"], dir);
-    } catch (e) {
-      log(`npm install failed (continuing): ${errText(e).split("\n").slice(-1)[0]}`);
+  if (opts.npmInstall !== false && existsSync(join(dir, "package.json"))) {
+    const why = installReason(dir);
+    if (why) {
+      log(`npm install (${why})`);
+      try {
+        run("npm", ["install", "--no-audit", "--no-fund"], dir);
+        recordInstall(dir);
+      } catch (e) {
+        log(`npm install failed (continuing): ${errText(e).split("\n").slice(-1)[0]}`);
+      }
     }
   }
   return dir;
+}
+
+/** Where the desk records the package-lock.json it last installed from (inside node_modules: gone with it). */
+const INSTALLED_LOCK = join("node_modules", ".desk-installed-lock");
+
+const lockHash = (dir: string): string | null =>
+  existsSync(join(dir, "package-lock.json")) ? createHash("sha256").update(readFileSync(join(dir, "package-lock.json"))).digest("hex") : null;
+
+/** Why this checkout needs `npm install`, or null: no node_modules, or package-lock.json differs from the last install's. */
+export function installReason(dir: string): string | null {
+  if (!existsSync(join(dir, "node_modules"))) return "no node_modules";
+  const lock = lockHash(dir);
+  if (!lock) return null;
+  const recorded = existsSync(join(dir, INSTALLED_LOCK)) ? readFileSync(join(dir, INSTALLED_LOCK), "utf8").trim() : null;
+  return recorded === lock ? null : recorded ? "package-lock.json changed since the last install" : "no install recorded for this package-lock.json";
+}
+
+/** Record the package-lock.json node_modules was installed from. */
+export function recordInstall(dir: string): void {
+  const lock = lockHash(dir);
+  if (lock && existsSync(join(dir, "node_modules"))) writeFileSync(join(dir, INSTALLED_LOCK), `${lock}\n`);
 }

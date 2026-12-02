@@ -96,6 +96,24 @@ export interface SpendNode {
   /** step rows (kind "step") only: the step's number, size, table price, spent ÷ price and status */
   step?: SpendStep;
   children?: SpendNode[];
+  /**
+   * top-level rows of GET /api/finance/spend only (gr_8c049oph8k): how many children the row has; the route sends them
+   * on demand (GET /api/finance/spend/building/:id) instead of the whole tree, so the default body stops growing with history
+   */
+  childCount?: number;
+}
+
+/**
+ * The top-level rows without their subtrees (gr_8c049oph8k, kr_ytqmplcchw): each row with children loses them and carries
+ * `childCount` instead. Tokens, shares, dollars and sessions are untouched, so the rows still sum to `used`.
+ */
+export function spendTopRows(rows: SpendNode[]): SpendNode[] {
+  return rows.map(({ children, ...r }) => (children?.length ? { ...r, childCount: children.length } : r));
+}
+
+/** One building's row with its whole subtree (grants, steps, lanes, assignments), or null when no row has that id. */
+export function spendBuildingRow(rows: SpendNode[], buildingId: string): SpendNode | null {
+  return rows.find((r) => r.kind === "building" && r.id === buildingId) ?? null;
 }
 
 /** FinanceSpend.noGrant: every building's "Not under a grant" row summed, split by lane, and what the exploration rows ended in. */

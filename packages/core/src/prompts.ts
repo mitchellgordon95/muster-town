@@ -835,11 +835,27 @@ export function codeWorkspace(town: Town, building: Building | undefined): Works
   return building?.codeAccess ? town.workspace : undefined;
 }
 
-/** Where a desk checks out the collective's repo for this agent + assignment (undefined without code access or repoUrl). */
-export function deskWorkspace(town: Town, building: Building, agent: Agent, assignment: Assignment | null | undefined): DeskWorkspace | undefined {
+/**
+ * Chains whose first assignment was created before this keep the title-only branch: their PR is already on it, and a
+ * continuation (a red PR, a conflict) must land there. Later chains get the chain id in the name (gr_hi2xh8kvv3).
+ */
+export const CHAIN_BRANCHES_SINCE = "2026-12-03T00:00:00.000Z";
+
+/**
+ * Where a desk checks out the collective's repo for this agent + assignment (undefined without code access or repoUrl).
+ * `head` is the first assignment of the assignment's chain (the assignment itself when it heads it, or left out).
+ */
+export function deskWorkspace(town: Town, building: Building, agent: Agent, assignment: Assignment | null | undefined, head?: Assignment): DeskWorkspace | undefined {
   const ws = codeWorkspace(town, building);
   if (!ws?.repoUrl) return undefined;
-  const branch = `${ws.branchPrefix}/${branchSlug(agent.name, 20)}/${branchSlug(assignment?.title ?? "work")}`;
+  const prefix = `${ws.branchPrefix}/${branchSlug(agent.name, 20)}/`;
+  const first = head ?? assignment;
+  // one branch per chain: a title alone gave two chains one branch, and the second session landed on the first one's
+  // stale commits (17 of 127 desk sessions, 2026-10-31..12-02). The chain's first title and id name it, so every
+  // continuation (a red PR, a conflict, the next step) lands on its chain's branch
+  const branch = assignment && first && first.createdAt >= CHAIN_BRANCHES_SINCE
+    ? `${prefix}${branchSlug(first.title)}-${branchSlug(assignment.chainId ?? assignment.id, 20)}`
+    : `${prefix}${branchSlug(assignment?.title ?? "work")}`;
   return {
     repoUrl: httpsRepoUrl(ws.repoUrl), base: ws.base, branch, branchPrefix: ws.branchPrefix, dir: `/home/agent/work/${repoNameOf(ws.repoUrl)}`,
   };
@@ -859,7 +875,8 @@ export function composeWorkBrief(world: World, sessionId: string): DeskBrief {
   const building = world.buildings.require(bid, "building");
   const town = world.town.get();
   const assignment = session.assignmentId ? world.assignments.get(session.assignmentId) ?? null : null;
-  const workspace = deskWorkspace(town, building, agent, assignment);
+  const head = assignment?.chainId && assignment.chainId !== assignment.id ? world.assignments.get(assignment.chainId) : undefined;
+  const workspace = deskWorkspace(town, building, agent, assignment, head);
   // layer 1 (docs/prompt-caching.md): byte-identical for every fork of the building / every session of one agent;
   // a fork's skills are its manager's pins (building and town ones), not the fork's own, or the block differs per fork
   const parts = sessionMemory(world, agent, building, assignment);

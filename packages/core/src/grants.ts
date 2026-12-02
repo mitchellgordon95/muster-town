@@ -89,6 +89,15 @@ export class Grants {
     };
   }
 
+  /**
+   * The plan's steps (0-based) no assignment finished yet (gr_ko4k7e5i4o): empty once every step is done, so the plan is
+   * done and closing the grant is the manager's move. A grant with no steps has nothing left.
+   */
+  stepsNotDone(g: Grant): number[] {
+    const done = new Set((this.world.db.prepare("SELECT DISTINCT grantStep FROM assignments WHERE grantId = ? AND grantStep IS NOT NULL AND status = 'done'").all(g.id) as { grantStep: number }[]).map((r) => r.grantStep));
+    return g.steps.map((_, i) => i).filter((i) => !done.has(i));
+  }
+
   /** Per step of the plan, its latest assignment (`grantStep`): queued, running, done or cancelled, what the step spent and its table price; null while none was queued. */
   stepStates(g: Grant): (GrantStepState | null)[] {
     if (!g.steps.length) return [];
@@ -1036,3 +1045,13 @@ export function counteredTokens(g: Pick<Grant, "status" | "history">): number | 
   return last?.action === "counter" && last.tokens ? last.tokens : null;
 }
 
+
+/**
+ * Whether `a`'s grant is live with every plan step done (gr_ko4k7e5i4o): finished work on it then goes to the manager,
+ * whose move is close_grant or an ask, never "finished work on a grant, nothing asked".
+ */
+export function planDoneFor(world: World, a: Pick<Assignment, "grantId"> | null | undefined): boolean {
+  if (!a?.grantId) return false;
+  const g = world.grants.get(a.grantId);
+  return !!g && LIVE.includes(g.status) && g.steps.length > 0 && world.grantDesk.stepsNotDone(g).length === 0;
+}

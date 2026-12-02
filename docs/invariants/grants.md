@@ -83,6 +83,12 @@ The first code span is the test file. The second is the `it` text, copied exactl
    - Test: `packages/core/test/planner-calibration.test.ts` › `the projection is deterministic, falls as a size rises, and a ceiling margin is an alternative`
    - Test: `packages/core/test/planner-calibration.test.ts` › `stepCalibration reads each size's mean and p75 beside the median; holdSample has the funded grants' step mixes`
 
+15. **A grant's chain never drops: the end of its plan always reaches the manager** (gr_ko4k7e5i4o step 1). A plan step the town closes with no session (a merged PR, passed live checks: `closeWithoutSession`, `packages/core/src/waits.ts`) that was the plan's last step, or work beside the plan of a live grant whose every step is done, writes one manager-level `plan-done` entry on the grant's thread: close it with close_grant or file an ask, with the steps no work finished, the key results not yet met and the tokens it still holds. A manager's redirect of a dead plan step keeps the step (`grantStep`) when it stays on the step's grant, so its report queues the next step as a continue would. A report on grant-lane work beside the plan that ends stop while the grant is live and every step is done (`planDone`, `planDoneFor` in `packages/core/src/grants.ts`) is the manager's, never settled by code as "finished work on a grant, nothing asked".
+   - Test: `packages/core/test/grant-steps.test.ts` › `the plan's last step closed by a merged PR puts one manager-level entry on the grant's thread: close_grant or an ask (gr_ko4k7e5i4o, kr_wdza2ktt7e)`
+   - Test: `packages/core/test/answer-loop.test.ts` › `a redirected dead plan step's report queues the plan's next step by itself (gr_ko4k7e5i4o, kr_5mqjr0ff7j)`
+   - Test: `packages/core/test/answer-loop.test.ts` › `finished work beside the plan of a grant whose plan is done is the manager's, not settled by code (gr_ko4k7e5i4o)`
+   - Test: `packages/core/test/answer.test.ts` › `finished work on a live grant whose plan is done is the manager's (or the human's), never settled by code (gr_ko4k7e5i4o)`
+
 ## How it connects
 
 - **Budget → checkpoints.** After every charge, `Budget.afterCharge` calls `Grants.checkpoints` (wired in `packages/core/src/world.ts`). That moves a grant whose spend reached its hold point to `checkpoint`, with no assignment (invariant 5).

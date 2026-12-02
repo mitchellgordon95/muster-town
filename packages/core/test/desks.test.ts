@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { composeWorkBrief, deskWorkspace, originUrl } from "../src/index.ts";
+import { CHAIN_BRANCHES_SINCE, composeWorkBrief, deskWorkspace, originUrl } from "../src/index.ts";
 import { freshWorld, REPO_ROOT, seededWorld } from "./helpers.ts";
 
 describe("interrupt queue", () => {
@@ -57,11 +57,43 @@ describe("work brief", () => {
     const noor = by("Noor");
     expect(deskWorkspace(world.town.get(), seed.lab!, noor, null)).toBeUndefined(); // a collective repo alone grants nothing
     world.setTownDefaults({ codeAccess: true });
-    const asg = world.ops.createWork(null, noor.id, { title: "Fix the HUD!" });
+    const made = world.ops.createWork(null, noor.id, { title: "Fix the HUD!" });
+    const asg = world.assignments.upsert({ ...made, createdAt: CHAIN_BRANCHES_SINCE });
     const s = world.ops.startSession(noor.id, { purpose: "work", model: "m", assignmentId: asg.id });
     const b = composeWorkBrief(world, s.id);
-    expect(b.workspace).toEqual({ repoUrl: "https://github.com/me/agent-town.git", base: "main", branchPrefix: "agent", branch: "agent/noor/fix-the-hud", dir: "/home/agent/work/agent-town" });
+    const slug = asg.id.replace(/_/g, "-");
+    expect(b.workspace).toEqual({ repoUrl: "https://github.com/me/agent-town.git", base: "main", branchPrefix: "agent", branch: `agent/noor/fix-the-hud-${slug}`, dir: "/home/agent/work/agent-town" });
     expect(b.system).toContain("/home/agent/work/agent-town");
+  });
+
+  test("the branch carries the chain id: two chains with one title get two branches, a continuation keeps its chain's (gr_hi2xh8kvv3)", () => {
+    const { world, by } = seededWorld();
+    world.town.set({ workspace: { path: REPO_ROOT, repoUrl: "https://github.com/me/agent-town.git", base: "main", branchPrefix: "agent", tools: [] } });
+    world.setTownDefaults({ codeAccess: true });
+    const noor = by("Noor");
+    const at = (id: string, createdAt: string) => world.assignments.upsert({ ...world.assignments.get(id)!, createdAt });
+    // a continuation (a park, a retry, the next grant step) carries its chain's id (domain.ts createAssignment)
+    const cont = (title: string, chainId: string) => world.assignments.upsert({ ...world.ops.createWork(null, noor.id, { title }), chainId });
+    const one = at(world.ops.createWork(null, noor.id, { title: "Fix the HUD" }).id, CHAIN_BRANCHES_SINCE);
+    const two = at(world.ops.createWork(null, noor.id, { title: "Fix the HUD" }).id, CHAIN_BRANCHES_SINCE);
+    const next = cont("Fix the HUD: CI went red", one.id);
+    expect(next.chainId).toBe(one.id);
+    const branchOf = (asg: typeof one) => {
+      const s = world.ops.startSession(noor.id, { purpose: "work", model: "m", assignmentId: asg.id });
+      const branch = composeWorkBrief(world, s.id).workspace!.branch;
+      world.ops.endSession(s.id, { status: "done" });
+      return branch;
+    };
+    const b1 = branchOf(one);
+    expect(b1).toBe(`agent/noor/fix-the-hud-${one.id.replace(/_/g, "-")}`);
+    expect(branchOf(two)).not.toBe(b1);
+    // a continuation's own title differs, but it lands on its chain's branch: named by the chain's first title and id
+    expect(branchOf(next)).toBe(b1);
+    // a chain begun before the cutover keeps its title-only branch, so its open PR is where its continuation lands
+    const old = at(world.ops.createWork(null, noor.id, { title: "Old work" }).id, "2026-12-01T10:00:00.000Z");
+    const oldNext = cont("Old work", old.id);
+    expect(branchOf(oldNext)).toBe("agent/noor/old-work");
+    expect(branchOf(cont("Old work 2", old.id))).toBe("agent/noor/old-work-2");
   });
 });
 
