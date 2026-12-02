@@ -1,0 +1,1 @@
+- 2026-12-02 Teo 1 (UI / UX): a key result's ask now opens a note field on Missed and waits for it (the server refuses a human's bare missed); Met stays one press. From Mitchell on ak_8zh061ug0x in 1:1 mt_14k7pyshx5.
