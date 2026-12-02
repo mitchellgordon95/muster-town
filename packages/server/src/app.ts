@@ -37,6 +37,7 @@ import { goalRoutes } from "./routes/goals.ts";
 import { askRoutes } from "./routes/asks.ts";
 import { grantRoutes } from "./routes/grants.ts";
 import { mediaRoutes } from "./routes/media.ts";
+import { researchRecordingRoutes } from "./routes/research-recordings.ts";
 import { secretRoutes } from "./routes/secrets.ts";
 import { skillRoutes } from "./routes/skills.ts";
 import { townRoutes } from "./routes/town.ts";
@@ -207,6 +208,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await c.register(askRoutes);
     await c.register(goalRoutes);
     await c.register(mediaRoutes);
+    await c.register(researchRecordingRoutes);
     await c.register(skillRoutes);
     await c.register(secretRoutes);
     await c.register(verbRoutes);

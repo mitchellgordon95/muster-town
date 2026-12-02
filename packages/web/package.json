@@ -15,6 +15,7 @@
     "marked": "^15.0.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "rrweb": "2.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

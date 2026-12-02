@@ -25,6 +25,8 @@ import { Presence } from "./presence.ts";
 import { PUBLISH_TOKEN_SECRET, REPO_TOKEN_SECRET, Secrets } from "./secrets.ts";
 import { Media } from "./media.ts";
 import { Transcripts } from "./transcripts.ts";
+import { ResearchRecordings } from "./research-recordings.ts";
+import { researchSession } from "./research.ts";
 import { Skills } from "./skills.ts";
 import { seedDefaults, type SeedOptions, type SeedResult } from "./seed.ts";
 import { createRepos, type Repos } from "./store.ts";
@@ -157,6 +159,8 @@ export class World {
   readonly media: Media;
   /** session transcripts (SDK JSONL) kept for the retention period (docs/transcripts.md) */
   readonly transcripts: Transcripts;
+  /** UX research recordings, private files beside the database (gr_oi1nj61b6t, core research-recordings.ts) */
+  readonly researchRecordings: ResearchRecordings;
   /** live sessions' tool results (in memory) for `fork_status` */
   readonly toolResults = new ToolResults();
   readonly layout: WorldMap;
@@ -248,6 +252,14 @@ export class World {
     this.secrets = new Secrets(this);
     this.media = new Media(this);
     this.transcripts = new Transcripts(this);
+    this.researchRecordings = new ResearchRecordings(this.db.name);
+    // the writer check reads Onboarding's research sessions (core research.ts, gr_00h0bqmpiv): unopened links have no user yet
+    this.researchRecordings.sessions = {
+      get: (id) => {
+        const r = researchSession(this, id);
+        return r?.userId ? { id: r.id, userId: r.userId, status: r.status, consentedAt: r.consentedAt } : null;
+      },
+    };
     this.presence = new Presence(this);
     // agent.activity is server-maintained from events
     this.events.addHook((e) => {
