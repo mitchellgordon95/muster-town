@@ -628,6 +628,9 @@ export type RequestAction = "claim" | "done" | "delete" | "withdraw" | "decline"
 export interface Socket { send(msg: ClientMessage): void; close(): void }
 export interface SocketHandlers { onMessage(msg: unknown): void; onOpen(): void; onClose(): void }
 
+/** a recorded chunk as POSTed: rrweb events on the client clock, seq-numbered so a retry is a no-op */
+export interface ResearchChunk { seq: number; clientStartMs: number; events: { type: number; timestamp: number; data?: unknown }[] }
+
 export interface Api {
   readonly mock: boolean;
   devAdminToken(): Promise<string | null>;
@@ -638,6 +641,10 @@ export interface Api {
   decideAccess(id: string, grant: boolean, directGoalId?: string | null): Promise<AccessRequest>;
   /** pending requests, oldest first: admins only (the HUD notice) */
   accessRequests(): Promise<AccessRequestView[]>;
+  /** research recording (gr_oi1nj61b6t): start or rejoin; the server's startedAt is the time base */
+  researchStart(rsId: string, body: { clientStartMs: number; rttMs: number }): Promise<{ startedAt: string; chunks: number[]; bytes: number }>;
+  /** one chunk of recorded events; `keepalive` for the last one on pagehide (the browser caps it at 64 KB) */
+  researchChunk(rsId: string, chunk: ResearchChunk, keepalive?: boolean): Promise<{ bytes: number }>;
   town(): Promise<TownRead>;
   events(q: EventQuery): Promise<Event[]>;
   // buildings
@@ -1000,6 +1007,14 @@ class HttpApi implements Api {
     } catch { return null; }
   }
   me() { return this.get<AuthMe>("/api/me"); }
+  researchStart(rsId: string, body: { clientStartMs: number; rttMs: number }) { return this.post<{ startedAt: string; chunks: number[]; bytes: number }>(`/api/research/${rsId}/recording`, body); }
+  async researchChunk(rsId: string, chunk: ResearchChunk, keepalive = false) {
+    if (!keepalive) return this.post<{ bytes: number }>(`/api/research/${rsId}/chunks`, chunk);
+    const t = this.token();
+    // pagehide: fetch keepalive outlives the page and, unlike sendBeacon, carries the bearer token
+    void fetch(`${API_BASE}/api/research/${rsId}/chunks`, { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", ...(t ? { Authorization: `Bearer ${t}` } : {}) }, body: JSON.stringify(chunk) }).catch(() => {});
+    return { bytes: 0 };
+  }
   async requestAccess(message: string) { return unwrap<AccessRequest>(await this.post("/api/access-requests", { message }), "accessRequest"); }
   async decideAccess(id: string, grant: boolean, directGoalId?: string | null) { return unwrap<AccessRequest>(await this.post(`/api/access-requests/${id}/decide`, directGoalId && grant ? { grant, directGoalId } : { grant }), "accessRequest"); }
   async accessRequests() { return unwrap<AccessRequestView[]>(await this.get("/api/access-requests"), "access"); }

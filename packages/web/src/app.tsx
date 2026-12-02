@@ -83,6 +83,10 @@ async function boot(): Promise<Phase> {
   if (!token && !guestOnly && !a.mock && (cfg?.session ?? true)) {
     try { store.set({ me: await a.me() }); authStore.set({ session: true }); } catch { /* not signed in */ }
   }
+  // a consented research friend (gr_oi1nj61b6t): only then is the recorder (and rrweb) loaded; a plain visit posts nothing
+  // /api/me.researchSession is Onboarding's (gr_00h0bqmpiv step 1); read loosely so this works before and after it lands
+  const rs = (store.state.me as { researchSession?: { id: string; status: string } | null } | null)?.researchSession;
+  if (rs?.status === "consented") void import("./research/recorder").then((m) => m.startResearchRecording(a, rs.id), () => undefined);
   if (!store.state.me) {
     authStore.set({ guest: true });
     if (tokenRejected) store.toast("That token wasn't accepted. You're browsing as a guest.", "bad");
