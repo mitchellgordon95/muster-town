@@ -1,6 +1,6 @@
 #!/bin/sh
-# Tracked pre-push hook (grant gr_baf19xtg7p): runs `npm run check --push` (docs, dead code, typecheck, and the tests that
-# read a changed docs/config file; scripts/check.ts) and refuses the push when it fails, so knip, check:docs, typecheck
+# Tracked pre-push hook (grant gr_baf19xtg7p): runs `npm run check --push` (docs, dead code, typecheck, the tests that
+# read a changed docs/config file and the test files the branch edits, at most 10; scripts/check.ts) and refuses the push when it fails, so knip, check:docs, typecheck
 # and manual/fly.town.toml test failures are caught on the desk instead of costing a CI round-trip and a resumed session.
 # Installed by `npm install` (root `prepare`) or any `npm run check`: git config core.hooksPath .githooks.
 # Skip it for a known flake or an emergency: git push --no-verify.
