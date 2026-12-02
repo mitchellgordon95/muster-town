@@ -43,6 +43,7 @@ export { financeUtilization, utilizationAgainstDaily, UTILIZATION_IDENTITY, type
 export { financeSources, townSources, DELETED_INPUT, SOURCES_IDENTITY, type FinanceSources, type SourceCredit, type SourceDonation, type SourceInput, type SourcesInputs } from "./finance-sources.ts";
 export { cashCheck, financeCash, CASH_FLY_DAYS, CASH_IDENTITY, CASH_WINDOW_DAYS, type CashCheck, type CashInputs, type FinanceCash } from "./finance-cash.ts";
 export { financeFly, flyRate, townFly, DESK_MACHINE_DEFAULTS, FLY_IDENTITY, FLY_NOT_COUNTED, FLY_PRICES, TOWN_MACHINE, type FinanceFly, type FlyBuilding, type FlyDay, type FlyDayBuilding, type FlyInputs, type FlyOptions, type FlyRate } from "./finance-fly.ts";
+export { csvCell, ledgerCheck, ledgerCreditRows, ledgerSessionRows, toCsv, townLedgerInputs, CREDIT_COLUMNS, LEDGER_AGENTS_LISTED, LEDGER_DIFF_IDENTITY, LEDGER_EXACT_FROM, LEDGER_IDENTITY, SESSION_COLUMNS, type LedgerAgentDiff, type LedgerCheck, type LedgerInputs, type LedgerRow, type LedgerSession } from "./finance-ledger.ts";
 export { deskPreset, deskSizeFor, DESK_FALLBACK_SIZE, type DeskBill, type DeskSize } from "./desk-bill.ts";
 export { desksAt, desksTotalAt, desksUnder, exploreCapAt, exploreCapsOnPath, exploreRuleAt, exploreSpentToday, freeTokens, freeTokensAll, goalFunding } from "./free-tokens.ts";
 export { EXPLORE_CEILING_SHARE, EXPLORE_MAX_GAP_MS, EXPLORE_MIN_GAP_MS, assignmentSpent, emptyExplorations, exploreBlock, exploreGapMs, exploreResetAt, exploreOrder, exploreTick, reservationLeft, type SubTimer } from "./explore.ts";
@@ -60,6 +61,7 @@ export { Presence, STAMP_EVERY_MS, OFFLINE_AFTER_MS, PRESENCE_TICK_MS, OFFER_TTL
 export { upsertGithubUser, type GithubProfile, type GithubUpsertResult } from "./github-users.ts";
 export { countBlogRead, countHookView, countFunnel, countFunnelDecision, countVisitor, countVisitorFrom, funnelSource, isAutomatedClient, MAX_SOURCES_PER_DAY, type BlogReadRow, type HookViewRow, type FunnelSourceRow, type SourceStep, joinFunnel, sumFunnels, DOORS, HOME_STEPS, FUNNEL_DAYS, FUNNEL_STEPS, type DoorStep, type HomeStep, type FunnelStep, type FunnelCounts, type FunnelDay, type JoinFunnel } from "./join-funnel.ts";
 export { clientErrorOf, clientErrors, recordClientError } from "./client-errors.ts";
+export { answerResearch, mintResearchLink, openResearchLink, researchSession, researchSessionOf, researchSessions, REFUSED as RESEARCH_REFUSED, RESEARCH_LINK_HOURS, type ResearchSessionRow, type ResearchSessionView } from "./research.ts";
 export { engagement } from "./engagement.ts";
 export { healthOf, healthLine, grantHolds, townHealth, isoWeekStart, PAPERWORK_MAX, HIT_MIN, type TownHealth, type HealthLine, type HealthInputs, type GrantHold } from "./health.ts";
 export { requestAccess, decideAccess, pendingAccessRequests, pendingAccessCount, accessContext, accessRequestOf, canInteract, countMemberAct, parseAccessMessage, ASK_AGAIN_MS } from "./access.ts";

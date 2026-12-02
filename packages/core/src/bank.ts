@@ -15,6 +15,7 @@ import { financeUtilization, utilizationAgainstDaily, type FinanceUtilization } 
 import { townSources, type FinanceSources } from "./finance-sources.ts";
 import { townFly, type FinanceFly, type FlyInputs, type FlyOptions } from "./finance-fly.ts";
 import { cashCheck, financeCash, CASH_FLY_DAYS, type CashCheck, type FinanceCash } from "./finance-cash.ts";
+import { CREDIT_COLUMNS, ledgerCheck, ledgerCreditRows, ledgerSessionRows, SESSION_COLUMNS, toCsv, townLedgerInputs, type LedgerCheck } from "./finance-ledger.ts";
 import type { EventLog } from "./events.ts";
 import type { Holder, Permissions } from "./permissions.ts";
 import type { Repos } from "./store.ts";
@@ -973,8 +974,9 @@ export class Bank {
   }
 
   /** GET /api/finance: received, used, expired, left, overdrawn and a 30-day projection (finance.ts). */
-  finance(now = new Date()): FinanceSummary & { mix: TokenMix; cutoff: LedgerCutoff | null; daily: FinanceDaily; dailyCheck: FinanceDailyCheck; split: FinanceSplit; utilization: FinanceUtilization; limitsCheck: LimitsCheck; limitsNote: string } {
-    const f = townFinance(this.repos, now);
+  finance(now = new Date()): FinanceSummary & { mix: TokenMix; cutoff: LedgerCutoff | null; daily: FinanceDaily; dailyCheck: FinanceDailyCheck; split: FinanceSplit; utilization: FinanceUtilization; limitsCheck: LimitsCheck; limitsNote: string; ledgerCheck: LedgerCheck } {
+    const allSessions = this.repos.sessions.all(), debits = this.repos.bankDebits.all(), credits = this.repos.bankCredits.all();
+    const f = townFinance(this.repos, now, { sessions: allSessions, debits });
     // work versus coordination (finance-split.ts, gr_3ougmyubdm): session spend by lane, 7 and 30 days, and per chart day.
     // The sessions that could fall in the window (ended in it, or still running) are read once for the split and the limits.
     const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
@@ -983,7 +985,6 @@ export class Bank {
     const assignments = this.repos.assignments.all();
     const { split, byDay } = financeSplit({ sessions, assignments }, now, FINANCE_DAILY_DAYS);
     // the Balance tab's "Day by day" chart (finance-daily.ts, gr_epbcgb0hvs): Bank debits and credits per UTC day, by building
-    const debits = this.repos.bankDebits.all(), credits = this.repos.bankCredits.all();
     const { daily, dailyCheck } = financeDaily({
       debits, credits, usage: this.repos.usage.all(),
       buildingNames: new Map(this.repos.buildings.all().map((b) => [b.id, b.name])), usedBank: f.usedBank, usedDonations: f.usedDonations,
@@ -997,7 +998,15 @@ export class Bank {
     const utilization: FinanceUtilization = {
       ...u, d7: { ...u.d7, limits: windowLimits(daily.rows, u.d7.from, u.d7.to, u.d7.days) }, d30: { ...u.d30, limits: windowLimits(daily.rows, u.d30.from, u.d30.to, u.d30.days) },
     };
-    return { ...f, mix: this.mix(now), cutoff: this.repos.town.ledgerCutoff(), daily, dailyCheck, split, utilization, limitsCheck: limitsCheck(daily.rows, lim.noEnd), limitsNote: LIMITS_NOTE };
+    return { ...f, mix: this.mix(now), cutoff: this.repos.town.ledgerCutoff(), daily, dailyCheck, split, utilization, limitsCheck: limitsCheck(daily.rows, lim.noEnd), limitsNote: LIMITS_NOTE,
+      // the two ledger CSVs re-added against used and credited (finance-ledger.ts, gr_igal9x7xnx)
+      ledgerCheck: ledgerCheck({ sessions: allSessions, credits, debits, agents: new Map(this.repos.agents.all().map((a) => [a.id, { name: a.name, buildingId: a.buildingId }])) }, f) };
+  }
+
+  /** GET /api/finance/ledger/sessions.csv and credits.csv (finance-ledger.ts, gr_igal9x7xnx): every session or every Bank credit in the ledger, one row each. */
+  ledgerCsv(which: "sessions" | "credits"): string {
+    const inp = townLedgerInputs(this.repos);
+    return which === "sessions" ? toCsv(SESSION_COLUMNS, ledgerSessionRows(inp)) : toCsv(CREDIT_COLUMNS, ledgerCreditRows(inp));
   }
 
   /** GET /api/finance/spend: `used` by building → grant → assignment, from the sessions table (finance-spend.ts), plus the window's lane × token-kind table (finance-lane-kind.ts) and the 7 d manager wakes per building (finance-manager-wakes.ts). */

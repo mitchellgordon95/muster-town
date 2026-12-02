@@ -6,13 +6,15 @@
 //                                 plus those that read a changed non-code file (scripts/fast-tests.ts: docs/manual.md,
 //                                 fly.town.toml, ...); typecheck is incremental either way (tsbuildinfo in node_modules/.cache/tsc)
 //   npm run check --push          what the pre-push hook (.githooks/pre-push) runs: --fast without the module-graph tests
-//                                 (they can be most of the suite after a core change; CI runs them), so a push waits
-//                                 seconds, not minutes, and still stops the docs, knip, typecheck and file-read failures
+//                                 (they can be most of the suite after a core change; CI runs them), but with the test
+//                                 files the change itself edits (at most 10, scripts/fast-tests.ts), so a push waits
+//                                 seconds, not minutes, and still stops the docs, knip, typecheck, file-read and
+//                                 edited-test failures
 //   npm run check -- typecheck    only the named steps (docs, deadcode, typecheck, tests); `npm run typecheck` is this
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { TESTED, testSources, testsReading } from "./fast-tests.ts";
+import { PUSH_TESTS_CAP, TESTED, changedTests, testSources, testsReading } from "./fast-tests.ts";
 
 const STEPS = ["docs", "deadcode", "typecheck", "tests"] as const;
 type Step = (typeof STEPS)[number];
@@ -64,10 +66,20 @@ const RUN: Record<Step, () => boolean> = {
   tests: () => {
     if (!fast) return TESTED.every((ws) => vitest(ws, []));
     const base = git(["merge-base", "HEAD", "origin/main"]) ?? "HEAD";
-    const reading = testsReading(changedFiles(base), testSources(".", TESTED));
+    const changed = changedFiles(base);
+    const reading = testsReading(changed, testSources(".", TESTED));
     console.log(`check:${mode} runs ${push ? "" : "the tests whose module graph changed since " + base.slice(0, 7) + " and "}${reading.length} test file(s) reading a changed non-code file${reading.length ? `: ${reading.join(", ")}` : ""}`);
+    // --fast's module-graph run already holds the edited test files; --push runs them itself, up to a cap
+    let edited = push ? changedTests(changed, TESTED, existsSync) : [];
+    if (edited.length > PUSH_TESTS_CAP) {
+      console.log(`check:${mode} skips the ${edited.length} test files changed since ${base.slice(0, 7)} (over ${PUSH_TESTS_CAP}; CI runs them)`);
+      edited = [];
+    } else if (push) {
+      console.log(`check:${mode} runs ${edited.length} test file(s) changed since ${base.slice(0, 7)}${edited.length ? `: ${edited.join(", ")}` : ""}`);
+    }
+    const files = [...new Set([...reading, ...edited])];
     return TESTED.every((ws) => {
-      const own = reading.filter((t) => t.startsWith(`packages/${ws}/`)).map((t) => t.slice(`packages/${ws}/`.length));
+      const own = files.filter((t) => t.startsWith(`packages/${ws}/`)).map((t) => t.slice(`packages/${ws}/`.length));
       return (push || vitest(ws, ["--changed", base])) && (!own.length || vitest(ws, own));
     });
   },

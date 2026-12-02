@@ -14,8 +14,10 @@ WORKDIR /opt/seed
 COPY . .
 # the seed must be a clean checkout: the town's redeploy refuses to pull into a dirty tree (so the dockerignore must not hide tracked
 # files). build.sh swapped the repo's .dockerignore for deploy/fly/dockerignore to shape the build context; the context is read by now,
-# so the tracked one is put back before the check.
-RUN test -d gitdir && mv gitdir .git && git checkout -- .dockerignore && test -z "$(git status --porcelain)" \
+# so the tracked one is put back before the check. A context holding .git beside gitdir would have `mv` move gitdir *into* it
+# and fail later as "not a git repository" (3 CI image runs, gr_4ld3zbxvrf): it fails here instead, naming the cause.
+RUN if [ -e .git ]; then echo "Dockerfile: the build context has a .git beside gitdir (a git process wrote into it after the move?); rebuild the context" >&2; exit 1; fi \
+ && test -d gitdir && mv gitdir .git && git checkout -- .dockerignore && test -z "$(git status --porcelain)" \
  && npm ci --no-audit --no-fund && npm run build \
  && rm -rf /root/.npm
 
