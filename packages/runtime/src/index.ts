@@ -4,7 +4,7 @@
  * startup reconcile, dismissal (onAgentRetired), host redeploy (v1.3).
  */
 import { isAbsolute, resolve as resolvePath } from "node:path";
-import { AppError, type SubTimer, withTickMemo, checkWaits, circuitBreakerTick, originUrl, deskSizeFor, exploreTick, fireSchedules, setAssignmentStatus, codeWorkspace, deskSlotRows, forkableQueue, forkDeskSlot, forkManager, freeDesks, isForkingManager, liveForks, meetingNotice, walkIdleHome, nextStartable, nowIso, PRESENCE_TICK_MS, retireFork, sendMessage, stopOverdueForks, slugify, syncManagerRoles, type World } from "@muster-town/core";
+import { AppError, type SubTimer, withTickMemo, checkWaits, circuitBreakerTick, quietTick, originUrl, deskSizeFor, exploreTick, fireSchedules, setAssignmentStatus, codeWorkspace, deskSlotRows, forkableQueue, forkDeskSlot, forkManager, freeDesks, isForkingManager, liveForks, meetingNotice, walkIdleHome, nextStartable, nowIso, PRESENCE_TICK_MS, retireFork, sendMessage, stopOverdueForks, slugify, syncManagerRoles, type World } from "@muster-town/core";
 import { DesksConfig, townEnv, type Agent, type Assignment, type Building, type DeskActivityInput, type RedeployResult, type Session } from "@muster-town/schema";
 import { codeSource } from "./code.ts";
 import { makeProdWatch } from "./prod-watch.ts";
@@ -166,6 +166,8 @@ export interface Runtime {
 }
 
 const HOUR_MS = 3_600_000;
+/** How often the quiet-grant backstop looks (gr_ko4k7e5i4o): its clock is 72 h, so every 10 minutes is plenty. */
+const QUIET_TICK_MS = 10 * 60_000;
 /** a world that never exported runs its first export this long after boot (gr_30f8obzab8 KR3: deploys restarted /publish-check/ every <1 h) */
 export const FIRST_EXPORT_DELAY_MS = 10 * 60_000;
 
@@ -255,6 +257,7 @@ export function startRuntime(opts: RuntimeOptions): Runtime {
   let lastExport = exportBaseline(world.events.list({ types: ["export.done"], limit: 1, desc: true })[0]?.ts ?? null, startedAt);
   let exporting = false;
   let lastPresence = 0;
+  let lastQuiet = 0;
   let stopped = false;
   /** a redeploy is draining: no new work sessions */
   let draining = false;
@@ -783,6 +786,8 @@ export function startRuntime(opts: RuntimeOptions): Runtime {
       timed("reorgs", () => world.reorgs.tick(d));
       // needs and asks (1:1 mt_t65exni4et): a need its manager left unrendered for an hour gets one Secretary run
       timed("needsBackstop", () => { world.secretary.needsOverdue(d); }, "needs backstop");
+      // gr_ko4k7e5i4o step 2: a live grant with nothing in flight, no open ask and a thread quiet for 72 h gets one manager entry
+      if (t - lastQuiet >= QUIET_TICK_MS) { lastQuiet = t; timed("quietGrants", () => world.transaction(() => { quietTick(world, d); }), "quiet grants"); }
       timed("walkHome", () => walkIdleHome(world, t), "walk home");
       timed("blocked", () => { for (const b of world.buildings.all()) world.grantDesk.syncBlocked(b.id); }, "blocked buildings");
       await backendReady;

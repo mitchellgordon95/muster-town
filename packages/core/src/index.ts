@@ -64,7 +64,8 @@ export { clientErrorOf, clientErrors, recordClientError } from "./client-errors.
 export { beginGuideTurn, endGuideTurn, GUIDE_MAX_CHARS, guideChatOf, researchTranscript, type TranscriptLine } from "./research-guide.ts";
 export { answerResearch, mintResearchLink, openResearchLink, researchSession, researchSessionOf, researchSessions, REFUSED as RESEARCH_REFUSED, RESEARCH_LINK_HOURS, type ResearchSessionRow, type ResearchSessionView } from "./research.ts";
 export { engagement } from "./engagement.ts";
-export { healthOf, healthLine, grantHolds, townHealth, isoWeekStart, PAPERWORK_MAX, HIT_MIN, type TownHealth, type HealthLine, type HealthInputs, type GrantHold } from "./health.ts";
+export { healthOf, healthLine, grantHolds, townHealth, isoWeekStart, PAPERWORK_MAX, HIT_MIN, type TownHealth, type HealthLine, type HealthInputs, type GrantHold, type QuietLine } from "./health.ts";
+export { QUIET_MS, quietGrants, quietTick, type QuietGrant } from "./quiet-grants.ts";
 export { requestAccess, decideAccess, pendingAccessRequests, pendingAccessCount, accessContext, accessRequestOf, canInteract, countMemberAct, parseAccessMessage, ASK_AGAIN_MS } from "./access.ts";
 export { requestCaptain, decideCaptain, canDecideCaptain, pendingCaptainRequests, pendingCaptainCount } from "./captain.ts";
 export { resetOwnAccount } from "./reset.ts";

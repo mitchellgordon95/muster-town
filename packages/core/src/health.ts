@@ -1,6 +1,7 @@
 import { countsOf, isBackfilled, type Assignment, type Session, type TokenCounts } from "@muster-town/schema";
 import { sessionTokens } from "./bank.ts";
 import { laneKindRow } from "./finance-lane-kind.ts";
+import { quietGrants } from "./quiet-grants.ts";
 import type { World } from "./world.ts";
 
 /**
@@ -66,7 +67,9 @@ export interface TownHealth {
   /** the last 24 hours (the digest's line) */
   last24h: HealthLine;
   notCounted: { sessions: number; tokens: number };
-  definitions: Record<"paperwork" | "hitRatio" | "medianCacheWrite" | "overrun" | "perReport", string>;
+  /** live grants quiet now (quiet-grants.ts, gr_ko4k7e5i4o): how many and the tokens they still hold; `townHealth` only */
+  quiet?: QuietLine;
+  definitions: Record<"paperwork" | "hitRatio" | "medianCacheWrite" | "overrun" | "perReport" | "quiet", string>;
 }
 
 const DEFINITIONS: TownHealth["definitions"] = {
@@ -75,7 +78,10 @@ const DEFINITIONS: TownHealth["definitions"] = {
   medianCacheWrite: "The median session's cache writes (5 min + 1 h), raw tokens.",
   overrun: "Tokens of a grant's sessions started after its 100% hold and before a human continued, adjusted, cut or closed it.",
   perReport: "A lane's tokens ÷ its sessions that filed a report.",
+  quiet: "Funded grants with no work queued, running or parked, no open ask and no thread entry for 72 hours, and the tokens they still hold.",
 };
+
+export interface QuietLine { count: number; tokensHeld: number; grants: { grantId: string; title: string; buildingId: string; quietSince: string; tokensHeld: number }[] }
 
 interface Acc { sessions: number; tokens: number; paperwork: number; grantOrPaper: number; read: number; write: number; writes: number[]; overrun: number; lanes: Map<string, { tokens: number; reports: number }> }
 const newAcc = (): Acc => ({ sessions: 0, tokens: 0, paperwork: 0, grantOrPaper: 0, read: 0, write: 0, writes: [], overrun: 0, lanes: new Map() });
@@ -183,14 +189,22 @@ export function townHealth(world: World, now = new Date()): TownHealth {
   const sessions = world.sessions.where("COALESCE(endedAt, startedAt) >= ?", [since]);
   const ids = new Set(sessions.map((s) => s.assignmentId).filter(Boolean));
   const assignments = world.assignments.where("createdAt >= ?", [new Date(now.getTime() - 120 * DAY).toISOString()]).filter((a) => ids.has(a.id));
-  return healthOf({ sessions, assignments, holds: grantHolds(world) }, now);
+  const quiet = quietGrants(world, now);
+  return {
+    ...healthOf({ sessions, assignments, holds: grantHolds(world) }, now),
+    quiet: {
+      count: quiet.length, tokensHeld: quiet.reduce((n, q) => n + q.tokensHeld, 0),
+      grants: quiet.map((q) => ({ grantId: q.grantId, title: q.title, buildingId: q.buildingId, quietSince: q.quietSince, tokensHeld: q.tokensHeld })),
+    },
+  };
 }
 
 const pct = (x: number | null) => (x === null ? "n/a" : `${Math.round(x * 100)}%`);
 const k = (n: number | null) => (n === null ? "n/a" : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
 /** The digest's one Health line over the last 24 h, built in code. */
-export function healthLine(h: Pick<TownHealth, "last24h">): string {
+export function healthLine(h: Pick<TownHealth, "last24h" | "quiet">): string {
   const l = h.last24h;
-  return `Health: paperwork ${pct(l.paperworkShare)} · cache hits ${pct(l.hitRatio)} · overrun ${k(l.overrunTokens)} · ${k(l.perReport)}/report (last 24 h)`;
+  const quiet = h.quiet?.count ? ` · quiet grants ${h.quiet.count} (${k(h.quiet.tokensHeld)} held)` : "";
+  return `Health: paperwork ${pct(l.paperworkShare)} · cache hits ${pct(l.hitRatio)} · overrun ${k(l.overrunTokens)} · ${k(l.perReport)}/report (last 24 h)${quiet}`;
 }
