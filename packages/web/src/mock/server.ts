@@ -10,7 +10,7 @@ import type { BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillV
 import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
 import { Sim, newId, spent } from "./sim";
 import { asks as fixtureAsks, explorationSpentToday, legible, memoryDocs, notices as fixtureNotices, stepCalibration } from "./fixture";
-import type { Ask, Notice, NoticeKind } from "@muster-town/schema";
+import type { Ask, FeedNotice, Notice, NoticeKind } from "@muster-town/schema";
 import { branchAct, grantPricingOf } from "@muster-town/schema";
 import manualMd from "../../../../docs/manual.md?raw";
 
@@ -503,8 +503,16 @@ export class MockApi implements Api {
     // the goal filter covers the subtree; the root also keeps notices filed with no goal (core notices.ts goalNoticeWhere)
     const ids = q.goal ? await this.subtreeOf(q.goal) : null;
     const inGoal = (n: Notice) => !ids || (n.goalId ? ids.has(n.goalId) : q.goal === "gl_town" && ids.size > 0);
-    return clone(this.noticeRows.filter((n) => (!q.building || n.buildingId === q.building) && inGoal(n) && (!q.kind || n.kind === q.kind))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, Math.min(200, q.limit ?? 50)));
+    // with no kind filter a closed grant shows once: its shipped notices sit in its closed-loop card as items (core notices.ts listNotices)
+    const loops = this.noticeRows.filter((n) => n.kind === "closed-loop");
+    const folded = (n: Notice) => !q.kind && n.kind === "shipped" && loops.some((c) => n.refs.includes(c.refs[0]!) && c.goalId === n.goalId && c.buildingId === n.buildingId);
+    const rows: FeedNotice[] = this.noticeRows.filter((n) => (!q.building || n.buildingId === q.building) && inGoal(n) && (!q.kind || n.kind === q.kind) && !folded(n))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, Math.min(200, q.limit ?? 50));
+    if (q.kind) return clone(rows);
+    return clone(rows.map((n) => {
+      const items = n.kind === "closed-loop" ? this.noticeRows.filter((s) => s.kind === "shipped" && s.refs.includes(n.refs[0]!) && s.goalId === n.goalId && s.buildingId === n.buildingId).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
+      return items.length ? { ...n, items: items.map((it) => ({ id: it.id, title: it.title, body: it.body, picture: it.picture })) } : n;
+    }));
   }
   /** GET /api/town/pricing (admin): the table, oversell and the calibration */
   async pricing() { await wait(); return { ...clone(grantPricingOf(this.sim.town)), stepCalibration: clone(stepCalibration), figuresAt: now() }; }

@@ -62,6 +62,28 @@ describe("notices", () => {
     expect(listNotices(world, { kind: "verified" })).toHaveLength(0);
   });
 
+  it("the unfiltered feed shows a closed grant once: its shipped notices sit in its closed-loop card as items, each with its picture; kind = shipped still lists them (gr_p875127exg step 2)", async () => {
+    const { world, admin, mei, grant } = await setup();
+    const g = grant();
+    world.grantDesk.decide(admin, g.id, { action: "fund", tokens: 600_000 });
+    // a shipped notice of a grant still open stays in the feed on its own
+    const open = grant();
+    const lone = fileNotice(world, { kind: "shipped", buildingId: LAB, goalId: null, title: "A step landed", body: "", picture: null, refs: [open.id] });
+    world.grantDesk.closeDone(mei, g.id, { note: "the banner is live", shipped: SHIPPED });
+    const feed = listNotices(world);
+    expect(feed.map((n) => n.kind).sort()).toEqual(["closed-loop", "shipped"]);
+    expect(feed.find((n) => n.kind === "shipped")!.id).toBe(lone.id);
+    const loop = feed.find((n) => n.kind === "closed-loop")!;
+    expect(loop.items!.map((it) => [it.title, it.body, it.picture])).toEqual([
+      ["A spend banner", "Map → Bank shows today's spend.", "mf_abc123"],
+      ["A quieter board", "The board shows five cards.", null],
+    ]);
+    // the goal filter folds the same way; filtering by kind lists every shipped item one by one, and adds no items
+    expect(listNotices(world, { goal: loop.goalId! }).filter((n) => n.kind === "shipped").map((n) => n.id)).toEqual([lone.id]);
+    expect(listNotices(world, { kind: "shipped" })).toHaveLength(3);
+    expect(listNotices(world, { kind: "closed-loop" })[0]!.items).toBeUndefined();
+  });
+
   it("a key result a human marks met files a verified notice; the Secretary's pattern note is a notice (its slate: secretary-rank.test.ts); the list filters by building, goal, kind and limit, newest first", async () => {
     const { world, admin, mei, sec, grant } = await setup();
     const g = grant();
