@@ -3,7 +3,7 @@
  * open ask or need, and no thread entry for 72 h gets one manager-level quiet entry per quiet spell; Town health counts it.
  */
 import { describe, expect, it } from "vitest";
-import { appendEntry, createBuilding, createResident, healthLine, jobThread, openManagerEntries, quietGrants, quietTick, setAssignmentStatus, townHealth, updateBuilding } from "../src/index.ts";
+import { appendEntry, createBuilding, createSchedule, createResident, healthLine, jobThread, openManagerEntries, quietGrants, quietTick, setAssignmentStatus, townHealth, updateBuilding } from "../src/index.ts";
 import { creditBank, seededWorld } from "./helpers.ts";
 
 const HOUR = 3_600_000;
@@ -62,6 +62,20 @@ describe("quiet grants (gr_ko4k7e5i4o step 2)", () => {
     expect(quietGrants(world, since(100))).toEqual([]);
     expect(quietTick(world, since(163)).map((x) => x.grantId)).toEqual([g.id]);
     expect(jobThread(world, g.id)!.entries.filter((e) => e.moved.kind === "quiet")).toHaveLength(2);
+  });
+
+  it("a one-shot schedule in its lane still to fire is work in flight: not quiet until it has run", () => {
+    const { world, b, g } = lab();
+    for (const a of world.assignments.where("grantId = ?", [g.id])) setAssignmentStatus(world, a.id, "cancelled");
+    const lastEntry = jobThread(world, g.id)!.entries.at(-1)!.createdAt;
+    const at = new Date(Date.parse(lastEntry) + HOUR);
+    const later = new Date(Date.parse(lastEntry) + 200 * HOUR);
+    const admin = world.users.where("1 = 1", [])[0]!;
+    const s = createSchedule(world, b.id, { kind: "user", id: admin.id } as never, { title: "7-day read", description: "Read it", runsAt: new Date(at.getTime() + 300 * HOUR).toISOString(), lane: "grant", grantId: g.id }, null, at);
+    expect(s.grantId).toBe(g.id);
+    expect(quietGrants(world, later)).toEqual([]);
+    world.schedules.upsert({ ...world.schedules.require(s.id), status: "ended", nextRunAt: null });
+    expect(quietGrants(world, later).map((q) => q.grantId)).toEqual([g.id]);
   });
 
   it("an unanswered need or a live ask on its thread means it waits on a person: not quiet", () => {

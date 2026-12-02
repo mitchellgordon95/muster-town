@@ -5,7 +5,7 @@ import type { World } from "./world.ts";
 /**
  * The quiet-grant backstop (gr_ko4k7e5i4o step 2): every funded grant either has work in flight, waits on a named
  * person, or closes. A live grant (funded or held at its checkpoint) is quiet when
- * - no assignment on it is queued, running or parked (status pending or active),
+ * - no assignment on it is queued, running or parked (status pending or active), and no schedule in its lane is still due to fire,
  * - no ask on it or on its thread is live and no need on its thread is unanswered (nobody named owes a decision), and
  * - its thread has had no entry for QUIET_MS (its quiet entries aside), nor was it funded within QUIET_MS.
  * A quiet grant gets one manager-level `quiet` entry per quiet spell (`quietTick`): steps not run, key results past due,
@@ -46,6 +46,8 @@ function quietOf(world: World, g: Grant, now: Date): QuietGrant | null {
   const db = world.db;
   const jobId = `jb_${g.id}`;
   if (db.prepare("SELECT 1 FROM assignments WHERE grantId = ? AND status IN ('pending', 'active') LIMIT 1").get(g.id)) return null;
+  // a scheduled run in its lane still to fire (a retainer's weekly sweep, a one-shot 7-day read) is work in flight too
+  if (db.prepare("SELECT 1 FROM schedules WHERE grantId = ? AND status = 'active' AND nextRunAt IS NOT NULL LIMIT 1").get(g.id)) return null;
   if (db.prepare("SELECT 1 FROM asks WHERE status IN ('open', 'deferred') AND ((targetKind = 'grant' AND targetId = ?) OR sourceEntryId IN (SELECT id FROM entries WHERE jobId = ?)) LIMIT 1").get(g.id, jobId)) return null;
   // a need (level human) nobody answered yet: the thread waits on a named person even before its card is written
   if (db.prepare("SELECT 1 FROM entries e WHERE e.jobId = ? AND e.level = 'human' AND NOT EXISTS (SELECT 1 FROM entries x WHERE x.answers = e.id) LIMIT 1").get(jobId)) return null;
