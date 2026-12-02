@@ -39,7 +39,7 @@ export function withBuilding(rows: SpendNode[], row: SpendNode | null | undefine
  * The rows the drill-down walks (gr_8c049oph8k, kr_atq5i6ew8o): GET /api/finance/spend sends the top level only, so when the
  * picked path opens a building whose children are not here yet, fetch that building's tree and splice it in.
  */
-export function useSpendRows(sp: FinanceSpend, picked: string | null | undefined): { rows: SpendNode[]; loading: boolean } {
+function useSpendRows(sp: FinanceSpend, picked: string | null | undefined): { rows: SpendNode[]; loading: boolean } {
   const key = picked?.startsWith(SPEND_PICK) ? picked.slice(SPEND_PICK.length).split("/")[0] : null;
   const top = key ? sp.rows.find((r) => r.kind === "building" && r.id === key) : undefined;
   const need = top && !top.children && top.childCount ? top.id : null;
