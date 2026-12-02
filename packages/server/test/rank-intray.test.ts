@@ -63,11 +63,13 @@ describe("the Secretary's ranking in the Town Hall in-tray", () => {
     expect((await json(app, "POST", "/api/rank/run", { headers: auth })).status).toBe(409); // no open ask
     await proposal("A banner with today's spend");
     const view = (await json(app, "GET", "/api/buildings/town-hall/intray", { headers: auth })).body;
-    expect(view.rankRun).toEqual({ scheduleId: null, runningId: null, refused: null });
+    // the new ask queued a ranking run waiting out its 15-minute batch (grant gr_mcuj10tupi step 2): Rank now starts it
+    const waiting = world.assignments.first("agentId = ? AND title = 'Rank the open asks' AND status = 'pending'", [sec.id])!;
+    expect(view.rankRun).toEqual({ scheduleId: null, runningId: waiting.id, refused: null });
     expect(view.digestRun).toEqual(view.rankRun);
     const ran = await json(app, "POST", "/api/digest/run", { headers: auth });
     expect(ran.status).toBe(200);
-    expect(ran.body.assignment).toMatchObject({ agentId: sec.id, lane: "directed", sourceId: null, buildingId: "town-hall", runCapTokens: 40_000, model: "claude-fable-5-1" });
+    expect(ran.body.assignment).toMatchObject({ id: waiting.id, waitFor: null, agentId: sec.id, lane: "directed", sourceId: null, buildingId: "town-hall", runCapTokens: 40_000, model: "claude-fable-5-1" });
     expect((await json(app, "GET", "/api/buildings/town-hall/intray", { headers: auth })).body.rankRun.runningId).toBe(ran.body.assignment.id);
     expect((await json(app, "GET", "/api/buildings/town-hall/intray", { headers: meiAuth })).body.rankRun).toBeNull();
     expect((await json(app, "POST", "/api/rank/run", { headers: auth })).status).toBe(409);
