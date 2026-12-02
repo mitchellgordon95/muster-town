@@ -14,7 +14,7 @@ import { attachablePages } from "./schedules.ts";
 import type { EventType } from "./events.ts";
 import { AppError, badRequest, forbidden, notFound } from "./errors.ts";
 import type { Actor } from "./ops.ts";
-import { freeTokens, goalFunding, grantGoalOf } from "./free-tokens.ts";
+import { freeTokens, goalFunding, grantGoalOf, grantsInFlightAt } from "./free-tokens.ts";
 import { estimateGrant, estimateVsActual, type EstimateVsActual } from "./grant-estimate.ts";
 import { holderOf } from "./permissions.ts";
 import { queuePostmortem } from "./postmortems.ts";
@@ -522,7 +522,12 @@ export class Grants {
     const countered = counteredTokens(g);
     const priced = { ...g, askTokens: countered ?? sum };
     const pricedAt = countered !== null && countered !== sum ? `; priced at ${fmt(sum)}` : "";
-    const next = this.save(priced, actor, { status: "proposed", estimate: this.estimateFor(priced) }, "propose", priced.askTokens, countered !== null ? `${note ? `${note} ` : ""}(the counter's ${fmt(countered)} tokens${pricedAt})`.trim() : note);
+    // grants in flight (gr_bre43gflz9 step 3): a manager may still propose at the limit; the note says so (a countered one already counts)
+    const inFlight = grantsInFlightAt(this.world, grantGoalOf(this.world, g));
+    const atLimit = inFlight && inFlight.open - (g.status === "countered" ? 1 : 0) >= inFlight.limit
+      ? `(goal ${inFlight.goalId} is at its grants-in-flight limit: ${inFlight.open} open of ${inFlight.limit}, ${inFlight.desks} desks × the town's grants in flight per desk)` : "";
+    const noteNow = [note, atLimit].filter(Boolean).join(" ");
+    const next = this.save(priced, actor, { status: "proposed", estimate: this.estimateFor(priced) }, "propose", priced.askTokens, countered !== null ? `${noteNow ? `${noteNow} ` : ""}(the counter's ${fmt(countered)} tokens${pricedAt})`.trim() : noteNow);
     this.event("grant.proposed", next, actor, `Proposal: ${grantName(next)} (${fmt(next.askTokens)} tokens${countered !== null ? `, the counter's${pricedAt}` : ""})`);
     this.notifyFunders(next, actor, `${this.world.nameOf(next.proposedBy)} proposed "${grantName(next)}" for ${fmt(next.askTokens)} tokens${countered !== null ? ` (your counter${pricedAt})` : ""}. Fund, counter or reject it on the board.`);
     return this.view(next);

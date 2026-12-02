@@ -49,7 +49,7 @@ export function FreeTokensLine({ free }: { free: FreeTokens }) {
 /**
  * What a goal's desks buy (gr_bre43gflz9 step 2), from the server's funding figures: the desks in force (the smallest
  * total on the path, else the desks of the buildings under it), the binding exploration cap, the town's chunk per
- * explorer and on/off. Grants in flight have no limit until the town default for them exists (step 3).
+ * explorer and on/off, and the grants in flight against their limit (step 3: desks × the town default, else no limit).
  */
 export function desksBuyLine(node: Pick<GoalTreeNode, "id" | "funding" | "buildings" | "children">, root: GoalTreeNode): { desks: number; short: string; long: string } {
   const d = node.funding.desksTotal;
@@ -58,11 +58,15 @@ export function desksBuyLine(node: Pick<GoalTreeNode, "id" | "funding" | "buildi
   const cap = node.funding.exploreCap;
   const rule = node.funding.explore;
   const word = `${desks} desk${desks === 1 ? "" : "s"}`;
+  const gif = node.funding.grantsInFlight;
+  const lim = gif?.limit;
+  const inFlight = !lim ? `grants in flight no limit${gif ? ` (${gif.open} open)` : ""}`
+    : `grants in flight ${gif!.open} of ${lim.goalId === node.id ? lim.limit : `${lim.limit} under goal ${goalShortName(findGoal(root, lim.goalId)?.text ?? lim.goalId)} (${lim.open} open there)`}${lim.open >= lim.limit ? ", full: no new explorer" : ""}`;
   const explore = rule.on ? `up to ${cap ? fmtTokens(cap.tokensPerDay) : "no limit"} exploration a day, ${fmtTokens(rule.chunkTokens)} per explorer` : "exploration off for the town";
   return {
     desks,
     short: `${word}${from}`,
-    long: `${word}${from}: ${explore}, grants in flight no limit, ${desks} fork${desks === 1 ? "" : "s"} at once${cap && rule.on ? ` · ${fmtTokens(node.funding.exploreSpentTodayTokens)} explored today` : ""}`,
+    long: `${word}${from}: ${explore}, ${inFlight}, ${desks} fork${desks === 1 ? "" : "s"} at once${cap && rule.on ? ` · ${fmtTokens(node.funding.exploreSpentTodayTokens)} explored today` : ""}`,
   };
 }
 

@@ -4,7 +4,7 @@
  * goal's desks (gr_bre43gflz9 step 1: `exploreChunkTokens`, desks × `exploreTokensPerDeskPerDay`, `exploreCapsOnPath`).
  * The runtime tick, not a manager, starts explorers: for each goal-directed building whose rule is on, with a free desk
  * and nothing else forkable queued, no explorer of its own open, none started in the last EXPLORE_MIN_GAP_MS, no open
- * proposal of its own and free tokens ≥ the chunk (under the cap), it reserves one chunk (bank_reservations) and queues one
+ * proposal of its own, room under the grants-in-flight limit (step 3) and free tokens ≥ the chunk (under the cap), it reserves one chunk (bank_reservations) and queues one
  * exploration assignment on the building queue. The reservation is a claim on free tokens; its sessions' spend shrinks
  * it, and it closes (unspent returns) once its assignment is no longer pending or active.
  */
@@ -13,7 +13,7 @@ import type { Assignment, BankReservation, Building } from "@muster-town/schema"
 import { buildingQueue, createAssignment, forkableManagerOf } from "./domain.ts";
 import { jobOf, refreshJob } from "./jobs.ts";
 import { sessionView } from "./bank.ts";
-import { exploreCapsOnPath, exploreRuleAt, exploreSpentToday, freeTokensAll } from "./free-tokens.ts";
+import { exploreCapsOnPath, exploreRuleAt, exploreSpentToday, freeTokensAll, grantsInFlightAt, grantsInFlightHeld } from "./free-tokens.ts";
 import { freeDesks, goalDeskBound, goalDesksHeld } from "./forks.ts";
 import { ensureJournal, ensureJournals, JOURNAL_TITLE } from "./exploration-journal.ts";
 import { laneGated } from "./lanes.ts";
@@ -97,6 +97,9 @@ export function exploreBlock(world: World, b: Building, now = new Date(), free =
     const bound = goalDeskBound(world, b);
     return bound && bound.slack <= 0 ? goalDesksHeld(bound).replace(/^held: /, "") : "no free desk";
   }
+  // grants in flight (gr_bre43gflz9 step 3): at desks × the town's per-desk factor under any goal on the path, no new explorer
+  const inFlight = grantsInFlightHeld(grantsInFlightAt(world, goalId));
+  if (inFlight) return inFlight;
   if (world.bankReservations.first("buildingId = ? AND closedAt IS NULL", [b.id])) return "an explorer of this building is still open";
   if (buildingQueue(world, b.id).some((a) => !a.waitFor && !a.offered && world.budget.holdReason(a) === null)) return "other work is queued for its desks";
   const last = world.bankReservations.first("buildingId = ?", [b.id], "ORDER BY openedAt DESC");
