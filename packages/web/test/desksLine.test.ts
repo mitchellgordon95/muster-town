@@ -18,3 +18,19 @@ describe("what a goal's desks buy (gr_bre43gflz9 step 2)", () => {
     expect(desksBuyLine({ ...root, funding: funding(null, 136_362, false) }, root).long).toMatch(/^6 desks: exploration off for the town, grants in flight no limit, 6 forks at once$/);
   });
 });
+
+describe("grants in flight in the desks line (gr_bre43gflz9 step 3)", () => {
+  const withLimit = (node: GoalTreeNode, open: number, limit: { goalId: string; text: string; desks: number; limit: number; open: number } | null) =>
+    ({ ...node, funding: { ...node.funding, grantsInFlight: { perDesk: limit ? 1 : null, open, limit } } }) as GoalTreeNode;
+  it("says no limit with the open count when the town default is unset", () => {
+    expect(desksBuyLine(withLimit(a, 3, null), root).long).toContain("grants in flight no limit (3 open)");
+  });
+  it("shows open of the limit at the goal that sets it, and full when it is reached", () => {
+    expect(desksBuyLine(withLimit(a, 3, { goalId: "gl_a", text: "Steer the town", desks: 8, limit: 8, open: 3 }), root).long).toContain("grants in flight 3 of 8,");
+    expect(desksBuyLine(withLimit(a, 9, { goalId: "gl_a", text: "Steer the town", desks: 8, limit: 8, open: 9 }), root).long).toContain("grants in flight 9 of 8, full: no new explorer");
+  });
+  it("names the goal above when the limit binds there", () => {
+    expect(desksBuyLine(withLimit(leaf, 1, { goalId: "gl_a", text: "Steer the town", desks: 8, limit: 8, open: 8 }), root).long)
+      .toContain("grants in flight 1 of 8 under goal Steer the town (8 open there), full: no new explorer");
+  });
+});

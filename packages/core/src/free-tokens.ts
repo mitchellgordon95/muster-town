@@ -1,4 +1,4 @@
-import { grantName, ROOT_GOAL_ID, grantPricingOf, type ExploreRule, type FreeTokens, type GoalFunding } from "@muster-town/schema";
+import { grantName, ROOT_GOAL_ID, grantPricingOf, type ExploreRule, type FreeTokens, type GoalFunding, type GrantsInFlightLimit } from "@muster-town/schema";
 import type { Repos } from "./store.ts";
 import { reservationLeft } from "./explore.ts";
 import { stepCalibration } from "./grant-estimate.ts";
@@ -66,6 +66,60 @@ export function desksTotalAt(goals: Repos["goals"], goalId: string): { total: nu
     if (g.desksTotal != null && (!min || g.desksTotal < min.total)) min = { total: g.desksTotal, goalId: g.id };
   }
   return min;
+}
+
+/** The grant statuses that count as in flight (gr_bre43gflz9 step 3): waiting for a human, or drawing on its ceiling. */
+const IN_FLIGHT_STATUSES = ["proposed", "countered", "funded", "checkpoint"] as const;
+
+/**
+ * Pure (gr_bre43gflz9 step 3): of the goals on a path, each with its desks and the grants in flight under it, the
+ * binding limit: desks × `perDesk` (floored, at least 0), the goal with the least room (`limit - open`, the nearest on a
+ * tie). Null when the factor is null (no limit) or the path is empty.
+ */
+export function bindingGrantsInFlight(path: readonly { goalId: string; text: string; desks: number; open: number }[], perDesk: number | null): GrantsInFlightLimit | null {
+  if (perDesk == null) return null;
+  let min: GrantsInFlightLimit | null = null;
+  for (const g of path) {
+    const limit = Math.max(0, Math.floor(g.desks * perDesk));
+    if (!min || limit - g.open < min.limit - min.open) min = { goalId: g.goalId, text: g.text, desks: g.desks, limit, open: g.open };
+  }
+  return min;
+}
+
+/** The goal of each grant in flight (`grantGoalOf`: its goal, else its building's), one entry per grant. */
+function inFlightGoals(world: World): string[] {
+  const ph = IN_FLIGHT_STATUSES.map(() => "?").join(", ");
+  return world.grants.where(`status IN (${ph})`, [...IN_FLIGHT_STATUSES]).map((g) => grantGoalOf(world, g));
+}
+
+/** Grants in flight filed at or under a goal; `goals` = `inFlightGoals` when the caller already has it. */
+export function grantsInFlightUnder(world: World, goalId: string, goals = inFlightGoals(world)): number {
+  const under = world.goalTree.subtreeIds(goalId);
+  return goals.filter((id) => under.has(id)).length;
+}
+
+/**
+ * The grants-in-flight limit binding at a goal (gr_bre43gflz9 step 3): every goal on its path to the root, with its
+ * desks (`desksAt`) and its grants in flight, reduced by `bindingGrantsInFlight`; null = the town default is no limit.
+ */
+export function grantsInFlightAt(world: World, goalId: string): GrantsInFlightLimit | null {
+  const perDesk = grantPricingOf(world.town.get()).grantsInFlightPerDesk;
+  if (perDesk == null) return null;
+  const path: { goalId: string; text: string; desks: number; open: number }[] = [];
+  const goals = inFlightGoals(world);
+  const seen = new Set<string>();
+  for (let g = world.goals.get(goalId); g && !seen.has(g.id); g = g.parentId ? world.goals.get(g.parentId) : undefined) {
+    seen.add(g.id);
+    path.push({ goalId: g.id, text: g.text, desks: desksAt(world, g.id), open: grantsInFlightUnder(world, g.id, goals) });
+  }
+  return bindingGrantsInFlight(path, perDesk);
+}
+
+/** The reason a goal at its grants-in-flight limit gives (the explore block and a proposal's note show it); null = room left. */
+export function grantsInFlightHeld(l: GrantsInFlightLimit | null): string | null {
+  if (!l || l.open < l.limit) return null;
+  const text = l.text.length > 80 ? `${l.text.slice(0, 79)}…` : l.text;
+  return `grants in flight full under goal "${text}" (${l.goalId}): ${l.open} open, limit ${l.limit} (${l.desks} desk${l.desks === 1 ? "" : "s"} × the town's grants in flight per desk)`;
 }
 
 /** Desks under a goal: the sum of the headcounts of the buildings attached at or under it. */
@@ -242,6 +296,8 @@ export function goalFunding(world: World, goalId: string, free?: FreeTokens, now
   const desks = desksTotalAt(world.goals, goalId);
   return {
     exploreCap, explore: exploreRuleAt(world, goalId), exploreSpentTodayTokens: exploreCap ? exploreSpentToday(world, exploreCap.goalId, now) : 0,
-    desksTotal: desks ? { ...desks, desks: desksUnder(world, desks.goalId) } : null, free: free ?? freeTokens(world, goalId, now),
+    desksTotal: desks ? { ...desks, desks: desksUnder(world, desks.goalId) } : null,
+    grantsInFlight: { perDesk: grantPricingOf(world.town.get()).grantsInFlightPerDesk, open: grantsInFlightUnder(world, goalId), limit: grantsInFlightAt(world, goalId) },
+    free: free ?? freeTokens(world, goalId, now),
   };
 }

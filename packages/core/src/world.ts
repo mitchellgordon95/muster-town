@@ -394,15 +394,16 @@ export class World {
    * a proposal's ask is the sum of its steps' sizes; oversell scales funded grants' earmarks toward their expected spend.
    * The caller checks admin. Logs it.
    */
-  setGrantPricing(patch: { stepSizes?: StepSizeTable; oversell?: number; exploreTokensPerDeskPerDay?: number; exploreChunkTokens?: number; exploreOn?: boolean }, by: string | null = null): GrantPricingDefaults {
+  setGrantPricing(patch: { stepSizes?: StepSizeTable; oversell?: number; exploreTokensPerDeskPerDay?: number; exploreChunkTokens?: number; exploreOn?: boolean; grantsInFlightPerDesk?: number | null }, by: string | null = null): GrantPricingDefaults {
     const was = grantPricingOf(this.town.get());
     const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as typeof patch;
     const t = grantPricingOf(this.town.set(given));
     const sizes = (x: StepSizeTable) => `S ${x.S.toLocaleString("en-US")}, M ${x.M.toLocaleString("en-US")}, L ${x.L.toLocaleString("en-US")}`;
     const n = (x: number) => x.toLocaleString("en-US");
+    const inFlight = (x: number | null) => (x == null ? "no limit" : String(x));
     this.events.append({
       type: "system", agentId: by,
-      text: `Grant pricing saved: step sizes ${sizes(t.stepSizes)} (was ${sizes(was.stepSizes)}), oversell ${Math.round(t.oversell * 100)}% (was ${Math.round(was.oversell * 100)}%), exploration ${n(t.exploreTokensPerDeskPerDay)} tokens per desk per day (was ${n(was.exploreTokensPerDeskPerDay)}), explorer chunk ${n(t.exploreChunkTokens)} (was ${n(was.exploreChunkTokens)}), exploration ${t.exploreOn ? "on" : "off"} (was ${was.exploreOn ? "on" : "off"})`,
+      text: `Grant pricing saved: step sizes ${sizes(t.stepSizes)} (was ${sizes(was.stepSizes)}), oversell ${Math.round(t.oversell * 100)}% (was ${Math.round(was.oversell * 100)}%), exploration ${n(t.exploreTokensPerDeskPerDay)} tokens per desk per day (was ${n(was.exploreTokensPerDeskPerDay)}), explorer chunk ${n(t.exploreChunkTokens)} (was ${n(was.exploreChunkTokens)}), exploration ${t.exploreOn ? "on" : "off"} (was ${was.exploreOn ? "on" : "off"}), grants in flight per desk ${inFlight(t.grantsInFlightPerDesk)} (was ${inFlight(was.grantsInFlightPerDesk)})`,
       payload: { ...t, from: was },
     });
     return t;
