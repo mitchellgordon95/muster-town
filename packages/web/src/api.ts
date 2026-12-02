@@ -99,6 +99,8 @@ export interface ResearchSessionAdmin {
   id: string; friendName: string; createdAt: string; expiresAt: string; openedAt: string | null;
   status: "invited" | "consented" | "declined" | "ended"; consentedAt: string | null; declinedAt: string | null; endedAt: string | null;
 }
+/** One line of a research session's transcript (gr_00h0bqmpiv step 2): the friend's question, the guide's answer or a note. */
+export interface GuideLine { at: string; speaker: "friend" | "guide" | "note"; text: string; screen?: string | null }
 export interface UploadedMedia { media: { id: string; url: string; mime: string; bytes: number }; markdown: string }
 export interface DocQuery { state?: DocState; type?: DocType; buildingId?: string; q?: string; limit?: number }
 export interface CabinetQuery { type?: DocType; authorId?: string; limit?: number }
@@ -762,6 +764,12 @@ export interface Api {
   makeResearchLink(friendName: string): Promise<{ url: string; session: ResearchSessionAdmin }>;
   /** POST /api/research/end: the research guest stops their session (the research bar's Stop) */
   endResearch(): Promise<void>;
+  /** GET /api/research/guide: the research guest's own chat with the guide */
+  guideChat(): Promise<GuideLine[]>;
+  /** POST /api/research/guide: ask the guide; resolves with the question's line and the answer's */
+  askGuide(text: string, screen: string): Promise<GuideLine[]>;
+  /** GET /api/research/:id (an admin): the session's transcript, with what the friend had on screen */
+  researchTranscript(id: string): Promise<GuideLine[]>;
   /** a signed-in person registers their own agent (Claude Code over MCP); the token is returned once */
   registerVisitor(input: In<typeof RegisterVisitorInput>): Promise<{ agent: Agent; token: string }>;
   /** town.ban */
@@ -1116,6 +1124,9 @@ class HttpApi implements Api {
   async researchSessions() { return (await this.get<{ sessions?: ResearchSessionAdmin[] }>("/api/research")).sessions ?? []; }
   makeResearchLink(friendName: string) { return this.post<{ url: string; session: ResearchSessionAdmin }>("/api/research/links", { friendName }); }
   async endResearch() { await this.post("/api/research/end", {}); }
+  async guideChat() { return (await this.get<{ lines?: GuideLine[] }>("/api/research/guide")).lines ?? []; }
+  async askGuide(text: string, screen: string) { return (await this.post<{ lines?: GuideLine[] }>("/api/research/guide", { text, screen })).lines ?? []; }
+  async researchTranscript(id: string) { return (await this.get<{ transcript?: GuideLine[] }>(`/api/research/${encodeURIComponent(id)}`)).transcript ?? []; }
   registerVisitor(i: In<typeof RegisterVisitorInput>) { return this.post<{ agent: Agent; token: string }>("/api/agents/visitors", i); }
   async dismiss(id: string, purge = false) { await this.call("DELETE", `/api/agents/${id}${purge ? "?purge=1" : ""}`); }
   async ban(id: string, reason: string) { return unwrap<Agent>(await this.post(`/api/agents/${id}/ban`, { reason }), "agent"); }

@@ -6,15 +6,22 @@
  *   consent screen; the same browser may reload it until it answers; any other open is refused with a plain page.
  * - `POST /research/agree` → the Workshop, recording may start (`/api/me.researchSession.status` "consented").
  *   `POST /research/decline` → the plain homepage, signed out. `POST /api/research/end`: the friend's Stop.
- * The three friend POSTs are on the write gate's allowlist (context.ts): a guest has no `town.interact`.
+ * - `GET /api/research/guide`, `POST /api/research/guide {text, screen}` (the guest, step 2; core research-guide.ts): the guide
+ *   chat in the sidebar. The question is saved with the friend's screen, the runtime's cheap model answers (runtime guide.ts),
+ *   the answer is saved; both lines carry the server's time. One question at a time per session. The admin's
+ *   `GET /api/research/:id` carries the whole transcript.
+ * The friend POSTs are on the write gate's allowlist (context.ts): a guest has no `town.interact`.
  */
-import { answerResearch, AppError, isAppError, isAutomatedClient, mintResearchLink, openResearchLink, RESEARCH_REFUSED, researchSession, researchSessions, type World } from "@muster-town/core";
+import { answerResearch, AppError, beginGuideTurn, endGuideTurn, findManual, GUIDE_MAX_CHARS, guideChatOf, isAppError, isAutomatedClient, mintResearchLink, openResearchLink, RESEARCH_REFUSED, researchSession, researchSessions, researchTranscript, type TranscriptLine, type World } from "@muster-town/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { clearSessionCookie, sessionCookie, type AuthSettings } from "./auth/index.ts";
 import { parse, requireUser, WEB_BASE } from "./context.ts";
 
 const MintInput = z.object({ friendName: z.string().trim().min(1).max(60) });
+const GuideInput = z.object({ text: z.string().max(GUIDE_MAX_CHARS * 2), screen: z.string().max(20_000).default("") });
+/** A line as the friend sees it in their chat: no screen, no id. */
+const chatLine = (l: TranscriptLine) => ({ at: l.at, speaker: l.speaker, text: l.text });
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 const CSS = `body{margin:0;background:#e9e4d8;color:#22201c;font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -77,6 +84,8 @@ export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () =
     world.permissions.requireAdmin({ kind: "user", id: user.id }, "Only an admin sees research sessions.");
     return user;
   };
+  /** research sessions whose guide is answering now: one question at a time */
+  const asking = new Set<string>();
   return async (app: FastifyInstance) => {
     // the consent forms post with an empty urlencoded body
     app.addContentTypeParser("application/x-www-form-urlencoded", { parseAs: "string" }, (_req, body, done) => done(null, body));
@@ -98,7 +107,30 @@ export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () =
       const s = researchSession(world, req.params.id);
       if (!s) throw new AppError("not_found", `No research session ${req.params.id}.`);
       reply.header("cache-control", "private, no-store");
-      return { session: s };
+      return { session: s, transcript: researchTranscript(world, s.id) };
+    });
+
+    app.get("/api/research/guide", async (req, reply) => {
+      const user = requireUser(req);
+      reply.header("cache-control", "private, no-store");
+      return { lines: (guideChatOf(world, user.id)?.lines ?? []).map(chatLine) };
+    });
+    app.post("/api/research/guide", async (req, reply) => {
+      const user = requireUser(req);
+      const input = parse(GuideInput, req.body);
+      const chat = guideChatOf(world, user.id);
+      if (chat && asking.has(chat.researchId)) throw new AppError("conflict", "The guide is still answering your last question.");
+      const turn = beginGuideTurn(world, user.id, { ...input, manual: findManual(world)?.body ?? "" }, { now: now() });
+      asking.add(turn.session.id);
+      try {
+        const out = app.runtime?.askGuide ? await app.runtime.askGuide(turn.call) : { text: "", error: "no runtime" };
+        if (out.error) req.log.warn({ researchId: turn.session.id, error: out.error }, "research guide could not answer");
+        const answer = endGuideTurn(world, turn.session.id, out, { now: now() });
+        reply.header("cache-control", "private, no-store");
+        return { lines: [chatLine(turn.line), chatLine(answer)] };
+      } finally {
+        asking.delete(turn.session.id);
+      }
     });
 
     app.get<{ Params: { token: string } }>("/research/:token", async (req, reply) => {

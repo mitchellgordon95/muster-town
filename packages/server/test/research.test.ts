@@ -117,4 +117,54 @@ describe("research links", () => {
       expect((await t.app.inject({ method: "POST", url: "/research/agree", headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "" })).statusCode).toBe(401);
     } finally { await t.close(); }
   });
+
+  it("the guide (step 2): the guest asks, the runtime answers, both lines land in the admin's transcript with times", async () => {
+    const calls: { system: string; prompt: string }[] = [];
+    let fail = false;
+    const runtime = { askGuide: async (call: { system: string; prompt: string }) => { calls.push(call); return fail ? { text: "", error: "rate limited" } : { text: "Guide: The hydrant is the decision queue in the Town Hall.", error: null }; } };
+    const t = await seededApp({ runtime: runtime as never });
+    try {
+      const mint = await json(t.app, "POST", "/api/research/links", { headers: t.auth, body: { friendName: "Sam" } });
+      const first = await t.app.inject({ method: "GET", url: `/research/${tokenOf(mint.body.url)}`, headers: { "user-agent": UA } });
+      const guest = { "user-agent": UA, cookie: cookieOf(first.headers["set-cookie"]) };
+      // before Agree the guide is off
+      const early = await json(t.app, "POST", "/api/research/guide", { headers: guest, body: { text: "hi" } });
+      expect(early.status).toBe(409);
+      await t.app.inject({ method: "POST", url: "/research/agree", headers: { ...guest, "content-type": "application/x-www-form-urlencoded" }, payload: "" });
+
+      const asked = await json(t.app, "POST", "/api/research/guide", { headers: guest, body: { text: "  what is the hydrant?  ", screen: "Where they stand: inside Town Hall." } });
+      expect(asked.status).toBe(200);
+      expect(asked.body.lines.map((l: { speaker: string; text: string }) => [l.speaker, l.text])).toEqual([["friend", "what is the hydrant?"], ["guide", "The hydrant is the decision queue in the Town Hall."]]);
+      expect(asked.body.lines[0].screen).toBeUndefined();
+      // the call: the manual in the stable system prompt, the screen and the question in the prompt
+      expect(calls[0]!.system).toContain("operating manual");
+      expect(calls[0]!.system).toContain("hydrant");
+      expect(calls[0]!.prompt).toContain("inside Town Hall");
+      expect(calls[0]!.prompt).toContain("Sam asks: what is the hydrant?");
+      // empty is refused and saves nothing
+      expect((await json(t.app, "POST", "/api/research/guide", { headers: guest, body: { text: "   " } })).status).toBe(400);
+      // a failed call: a note, not an error
+      fail = true;
+      const failed = await json(t.app, "POST", "/api/research/guide", { headers: guest, body: { text: "and the goal tree?" } });
+      expect(failed.status).toBe(200);
+      expect(failed.body.lines[1]).toMatchObject({ speaker: "note" });
+      expect(failed.body.lines[1].text).not.toContain("rate limited");
+      // the second question saw the first exchange
+      expect(calls[1]!.prompt).toContain("Guide: The hydrant is the decision queue");
+
+      // the guest reads their own chat; the admin reads the transcript with screens and times; a member cannot
+      expect((await json(t.app, "GET", "/api/research/guide", { headers: guest })).body.lines).toHaveLength(4);
+      const one = await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: t.auth });
+      expect(one.body.transcript.map((l: { speaker: string }) => l.speaker)).toEqual(["friend", "guide", "friend", "note"]);
+      expect(one.body.transcript[0].screen).toBe("Where they stand: inside Town Hall.");
+      expect(Date.parse(one.body.transcript[1].at)).toBeGreaterThanOrEqual(Date.parse(one.body.transcript[0].at));
+      const member = t.world.ops.createUser("Member").token;
+      expect((await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: { authorization: `Bearer ${member}` } })).status).toBe(403);
+      // a member with no research session cannot ask
+      expect((await json(t.app, "POST", "/api/research/guide", { headers: { authorization: `Bearer ${member}` }, body: { text: "hi" } })).status).toBe(404);
+      // after Stop the guide is off
+      await json(t.app, "POST", "/api/research/end", { headers: guest, body: {} });
+      expect((await json(t.app, "POST", "/api/research/guide", { headers: guest, body: { text: "still there?" } })).status).toBe(409);
+    } finally { await t.close(); }
+  });
 });

@@ -27,6 +27,8 @@ export interface RuntimeHooks {
   onAgentRetired?(agentId: string, opts?: { purge?: boolean }): Promise<unknown> | unknown;
   /** A building was made with no name typed: name it with one cheap-model call (flag dc_42c9cjbzls); resolves with it as it ends up. */
   nameBuilding?(buildingId: string): Promise<Building>;
+  /** A research guest asked the guide (gr_00h0bqmpiv step 2): the cheap model's answer, or why not; never throws. */
+  askGuide?(call: { system: string; prompt: string }): Promise<{ text: string; error: string | null }>;
   /** A meeting moved to `discussing` via REST: run the facilitator. */
   onMeetingStart?(meetingId: string): Promise<unknown> | unknown;
   /** v1.3: pull main, reinstall, rebuild, restart (exit 75) in the background. A request while one runs joins it (`{ queued: true }`). */
@@ -177,6 +179,8 @@ export const INTERACT_ALLOWLIST = new Set(["POST /auth/logout", "POST /api/auth/
   "POST /api/client-errors",
   // a research guest (gr_00h0bqmpiv) answers the consent screen and stops the session: a visitor, never let in
   "POST /research/agree", "POST /research/decline", "POST /api/research/end",
+  // and asks the guide (step 2): a question, never a change to the town
+  "POST /api/research/guide",
   // the self-service role reset (dc_ia2hybtuax): putting yourself back to a visitor is never taking part
   "POST /api/me/reset"]);
 export const ASK_FIRST = "Ask for access first: you can watch and read, but taking part needs an admin to let you in (Ask to join on the guest card).";
