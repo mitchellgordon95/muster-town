@@ -2,7 +2,7 @@
 import type { Tile, AccessRequest, AccessRequestView, CaptainRequest, CaptainRequestView, Agent, Assignment, AssignmentCard, AuthMe, BlockedAssignment, BlockedBy, BuildingStats, ScheduleView, Building, Doc, Event, Meeting, MeetingFocusKind, Membership, MapLayout, RedeployLive, ReviewDeck, ReviewSlide } from "@muster-town/schema";
 import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, funderSlide, parseDeck } from "@muster-town/schema";
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
-import type { Api, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
+import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
 import type { ClientErrorKindView, ClientErrorsView } from "../api";
 import type { ClientErrorPost } from "../clientErrors";
@@ -194,7 +194,25 @@ export class MockApi implements Api {
     await wait(60);
     return clone(this.access.filter((r) => r.status === "pending"));
   }
+  /** the mock's recording: chunk sizes by seq (the browser console reads `__research`) */
+  private research = { startedAt: "", chunks: new Map<number, number>(), raw: [] as string[] };
+  async researchStart(_rsId: string, _body: { clientStartMs: number; rttMs: number }) {
+    this.research.startedAt ||= new Date().toISOString();
+    (globalThis as { __research?: unknown }).__research = this.research;
+    return { startedAt: this.research.startedAt, chunks: [...this.research.chunks.keys()], bytes: [...this.research.chunks.values()].reduce((a, b) => a + b, 0) };
+  }
+  async researchChunk(_rsId: string, chunk: ResearchChunk) {
+    const raw = JSON.stringify(chunk);
+    if (!this.research.chunks.has(chunk.seq)) this.research.raw.push(raw);
+    this.research.chunks.set(chunk.seq, raw.length);
+    return { bytes: [...this.research.chunks.values()].reduce((a, b) => a + b, 0) };
+  }
+  /** `?research=1`: the signed-in user is a consented research friend, so the recorder runs (gr_oi1nj61b6t; the field is Onboarding's) */
   async me(): Promise<AuthMe> {
+    const r = await this.meBase();
+    return new URLSearchParams(location.search).get("research") ? Object.assign(r, { researchSession: { id: "rx_mockfriend", status: "consented", consentedAt: this.research.startedAt || null } }) : r;
+  }
+  private async meBase(): Promise<AuthMe> {
     await wait(60);
     // `?as=visitor` signs in as a plain visitor so read-only views can be checked; `?as=member` as a let-in member (Ask to captain)
     const as = new URLSearchParams(location.search).get("as");
