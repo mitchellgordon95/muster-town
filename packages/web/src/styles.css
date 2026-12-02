@@ -588,6 +588,14 @@ textarea[data-drop="over"] { outline: 2px dashed var(--accent); outline-offset: 
 .research-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: var(--r); border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--bg)); background: color-mix(in srgb, var(--bad) 12%, var(--bg)); }
 .research-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
 .research-form input { flex: 1 1 14rem; min-width: 0; }
+/* the research guide (gr_00h0bqmpiv step 2): the friend's chat under the research bar, and the admin's transcript */
+.guide-chat { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; border-radius: var(--r); border: 1px solid var(--line); }
+.guide-lines { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-md); }
+.guide-lines.transcript { max-height: 360px; }
+.guide-line.friend b { color: var(--accent); }
+.guide-line.note { color: var(--muted); }
+.guide-form { display: flex; gap: 6px; }
+.guide-form input { flex: 1 1 auto; min-width: 0; }
 .research-bar.ended { border-color: color-mix(in srgb, var(--ok) 40%, var(--bg)); background: color-mix(in srgb, var(--ok) 10%, var(--bg)); }
 .here-line { font-size: var(--fs-md); color: var(--muted); margin-bottom: 6px; }
 .here-line b { color: var(--text); }

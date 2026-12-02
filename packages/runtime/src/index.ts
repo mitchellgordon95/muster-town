@@ -17,6 +17,7 @@ import { closeQuietOneOnOnes, humanUnanswered, newManageState, openOneOnOnes, wa
 import { advanceCollecting, facilitate, newMeetingState, onMeetingMention, onMeetingStart } from "./meetings.ts";
 import { estimateGrantWithModel, estimateOpenProposals } from "./estimate.ts";
 import { nameBuilding } from "./naming.ts";
+import { askGuide } from "./guide.ts";
 import { hostedEnv, InputChannel, realSdk, type Sdk } from "./sdk.ts";
 import { fundingForSession, type Ctx } from "./session.ts";
 import { createPrPoller, type PrPollerDeps } from "./pr-checks.ts";
@@ -125,6 +126,8 @@ export interface Runtime {
   onMeetingStart(meetingId: string): Promise<void>;
   /** A building was just made under a goal with no name typed: one cheap-model call renames it like a place (naming.ts); never throws. */
   nameBuilding(buildingId: string): Promise<Building>;
+  /** A research guest asked the guide (gr_00h0bqmpiv step 2): one cheap-model call on the Town Hall (guide.ts); never throws. */
+  askGuide(call: { system: string; prompt: string }): Promise<{ text: string; error: string | null }>;
   /** Run one work session now; resolves with the ended session. */
   runWorkSession(agentId: string, assignmentId: string): Promise<Session>;
   /** One scheduler pass. Starts sessions in the background (see whenIdle). */
@@ -976,6 +979,7 @@ export function startRuntime(opts: RuntimeOptions): Runtime {
     interrupt: async (agentId, text, from, now) => interrupt(ctx, agentId, text, from, now),
     onMeetingStart: (meetingId) => track(onMeetingStart(ctx, mst, meetingId)),
     nameBuilding: (buildingId) => track(nameBuilding(ctx, buildingId)),
+    askGuide: (call) => track(askGuide(ctx, call)),
     runWorkSession: (agentId, assignmentId) => startWork(agentId, assignmentId),
     tickOnce,
     tickStats: () => ({ last: lastTick, slow: lastSlowTick }),
