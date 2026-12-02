@@ -584,6 +584,11 @@ textarea[data-drop="over"] { outline: 2px dashed var(--accent); outline-offset: 
 .signin-note > span:first-child { color: var(--text); }
 .login form .btn { justify-content: center; }
 .guest-card { margin-bottom: 8px; }
+/* UX research mode (gr_00h0bqmpiv): the research guest's bar while recording, with Stop (research.tsx) */
+.research-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: var(--r); border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--bg)); background: color-mix(in srgb, var(--bad) 12%, var(--bg)); }
+.research-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.research-form input { flex: 1 1 14rem; min-width: 0; }
+.research-bar.ended { border-color: color-mix(in srgb, var(--ok) 40%, var(--bg)); background: color-mix(in srgb, var(--ok) 10%, var(--bg)); }
 .here-line { font-size: var(--fs-md); color: var(--muted); margin-bottom: 6px; }
 .here-line b { color: var(--text); }
 .here-list { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }

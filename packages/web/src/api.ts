@@ -94,6 +94,11 @@ export interface StartNextResult { assignment: Assignment; agent: Agent; when: "
 /** One `tell` between an agent and your avatar (GET /api/agents/:id/thread). */
 export interface ThreadMessage { id: string; fromId: string; toId: string; from: string; mine: boolean; body: string; at: string }
 /** `POST /api/media`: the stored file and the markdown to cite it with. */
+/** A research session as an admin sees it (GET /api/research, gr_00h0bqmpiv; core research.ts): never its token. */
+export interface ResearchSessionAdmin {
+  id: string; friendName: string; createdAt: string; expiresAt: string; openedAt: string | null;
+  status: "invited" | "consented" | "declined" | "ended"; consentedAt: string | null; declinedAt: string | null; endedAt: string | null;
+}
 export interface UploadedMedia { media: { id: string; url: string; mime: string; bytes: number }; markdown: string }
 export interface DocQuery { state?: DocState; type?: DocType; buildingId?: string; q?: string; limit?: number }
 export interface CabinetQuery { type?: DocType; authorId?: string; limit?: number }
@@ -735,6 +740,12 @@ export interface Api {
   grantDirect(userId: string, goalId: string): Promise<void>;
   /** DELETE /api/members/:userId/direct: take that back */
   revokeDirect(userId: string, goalId: string): Promise<void>;
+  /** GET /api/research (an admin): the research sessions, newest first (gr_00h0bqmpiv) */
+  researchSessions(): Promise<ResearchSessionAdmin[]>;
+  /** POST /api/research/links (an admin): a one-use friend link, 48 h; its URL is shown this once */
+  makeResearchLink(friendName: string): Promise<{ url: string; session: ResearchSessionAdmin }>;
+  /** POST /api/research/end: the research guest stops their session (the research bar's Stop) */
+  endResearch(): Promise<void>;
   /** a signed-in person registers their own agent (Claude Code over MCP); the token is returned once */
   registerVisitor(input: In<typeof RegisterVisitorInput>): Promise<{ agent: Agent; token: string }>;
   /** town.ban */
@@ -1086,6 +1097,9 @@ class HttpApi implements Api {
   async members() { return (await this.get<{ members?: MemberView[] }>("/api/members")).members ?? []; }
   async grantDirect(userId: string, goalId: string) { await this.post(`/api/members/${userId}/direct`, { goalId }); }
   async revokeDirect(userId: string, goalId: string) { await this.call("DELETE", `/api/members/${userId}/direct`, { goalId }); }
+  async researchSessions() { return (await this.get<{ sessions?: ResearchSessionAdmin[] }>("/api/research")).sessions ?? []; }
+  makeResearchLink(friendName: string) { return this.post<{ url: string; session: ResearchSessionAdmin }>("/api/research/links", { friendName }); }
+  async endResearch() { await this.post("/api/research/end", {}); }
   registerVisitor(i: In<typeof RegisterVisitorInput>) { return this.post<{ agent: Agent; token: string }>("/api/agents/visitors", i); }
   async dismiss(id: string, purge = false) { await this.call("DELETE", `/api/agents/${id}${purge ? "?purge=1" : ""}`); }
   async ban(id: string, reason: string) { return unwrap<Agent>(await this.post(`/api/agents/${id}/ban`, { reason }), "agent"); }

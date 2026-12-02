@@ -14,6 +14,7 @@ import { api, API_BASE, type EngagementCounts, type EngagementView as Engagement
 import { goalShortName } from "../purpose";
 import { useTown } from "../state";
 import { letInGoal } from "./letIn";
+import { ResearchLinks } from "../research";
 import { Glyph, PanelShell } from "./PanelShell";
 import { Act, Empty, ErrorLine, Loading, Section, Tabs, timeAgo, useLoad } from "./ui";
 
@@ -420,6 +421,7 @@ export function StatsPanel() {
   const [funnel, setFunnel] = useState(false);
   const [tab, setTab] = useState<"engagement" | "health">("engagement");
   // the server's gate for GET /api/members: an admin or any goal's captain
+  const isAdmin = useTown((s) => !!s.me?.isAdmin);
   const seesMembers = useTown((s) => !!s.me?.isAdmin || !!s.me?.direct?.some((d) => d.how === "captain"));
   return (
     <PanelShell icon={<Glyph kind="stats" />} title="User stats" subtitle="Community engagement in this collective: who came, spoke, steered and joined">
@@ -435,6 +437,8 @@ export function StatsPanel() {
         </details>
       )}
       {seesMembers ? <MembersSection /> : null}
+      {/* UX research mode (gr_00h0bqmpiv): the root collective's admins make friend links here */}
+      {isAdmin && !API_BASE ? <ResearchLinks /> : null}
       </>}
     </PanelShell>
   );

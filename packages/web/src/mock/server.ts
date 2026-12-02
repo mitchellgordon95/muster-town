@@ -4,7 +4,7 @@ import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, 
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
 import type { Api, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
-import type { ClientErrorKindView, ClientErrorsView } from "../api";
+import type { ClientErrorKindView, ClientErrorsView, ResearchSessionAdmin } from "../api";
 import type { ClientErrorPost } from "../clientErrors";
 import type { BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
 import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
@@ -190,6 +190,16 @@ export class MockApi implements Api {
     await wait(120);
     this.direct = this.direct.filter((d) => !(d.userId === userId && d.goalId === goalId));
   }
+  private research: ResearchSessionAdmin[] = [];
+  async researchSessions(): Promise<ResearchSessionAdmin[]> { await wait(60); return clone(this.research); }
+  async makeResearchLink(friendName: string) {
+    await wait(120);
+    const now = Date.now();
+    const session: ResearchSessionAdmin = { id: `rx_mock${this.research.length}`, friendName, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 48 * 3_600_000).toISOString(), openedAt: null, status: "invited", consentedAt: null, declinedAt: null, endedAt: null };
+    this.research.unshift(session);
+    return { url: `${location.origin}/research/mock-token-${session.id}`, session: clone(session) };
+  }
+  async endResearch() { await wait(60); }
   async accessRequests(): Promise<AccessRequestView[]> {
     await wait(60);
     return clone(this.access.filter((r) => r.status === "pending"));
