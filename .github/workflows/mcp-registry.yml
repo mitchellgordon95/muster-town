@@ -1,0 +1,29 @@
+# Publishes server.json to the official MCP Registry (grant gr_52nywic636), so MCP clients that search it find Muster Town
+# as io.github.mitchellgordon95/muster-town with the remote https://muster.town/mcp.
+# Runs on a push to main that changes server.json, and by hand. GitHub OIDC proves the io.github.mitchellgordon95/*
+# namespace, so no secret is stored. The registry refuses a version it already has: bump "version" (a date stamp,
+# YYYY.M.D) whenever server.json changes.
+name: mcp-registry
+
+on:
+  push:
+    branches: [main]
+    paths: [server.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: install mcp-publisher
+        run: |
+          curl -sSfL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+      - run: ./mcp-publisher validate server.json
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish server.json
