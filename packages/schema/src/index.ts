@@ -224,7 +224,7 @@ export const DirectoryList = z.object({ towns: z.array(DirectoryTown) });
 export type DirectoryList = z.infer<typeof DirectoryList>;
 
 /** Path segments a hosted collective can't take: the Workshop's own routes and the homepage's (docs/hosted-collectives.md). */
-export const RESERVED_SLUGS: readonly string[] = ["workshop", "api", "auth", "ws", "mcp", "media", "next", "skill.md", "hosted", "assets", "home", "blog", "hooks"];
+export const RESERVED_SLUGS: readonly string[] = ["workshop", "api", "auth", "ws", "mcp", "media", "next", "skill.md", "hosted", "assets", "home", "blog", "hooks", "research"];
 /** A hosted collective's address segment: lowercase letters, digits and dashes, 2 to 40, no dash at either end. */
 export const COLLECTIVE_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])$/;
 /** The address a name gets (`Garden Club!` → `garden-club`): what the Start form shows and `POST /api/collectives` uses. */
@@ -3112,6 +3112,14 @@ export const AuthMe = z.object({
   captainOf: z.array(Id).optional(),
   /** the buildings (not the Town Hall) where core `canDirect` holds for them: the web shows "Talk to ★ <manager>" there and nowhere else */
   directBuildingIds: z.array(Id).default([]),
+  /**
+   * a research guest's own session (gr_00h0bqmpiv, core research.ts); null for everyone else. UI/UX's recorder starts on
+   * `consented` and stops on `ended`; `consentedAt` is the server's time the friend pressed Agree.
+   */
+  researchSession: z.object({
+    id: Id, status: z.enum(["invited", "consented", "declined", "ended"]),
+    openedAt: z.string().nullable(), consentedAt: z.string().nullable(), endedAt: z.string().nullable(),
+  }).nullable().optional(),
 });
 export type AuthMe = z.infer<typeof AuthMe>;
 /** `GET /api/auth/config`: what sign-in the server offers (`githubClientId` null = GitHub login not configured). */
