@@ -23,7 +23,7 @@ import { canTalkToManager } from "./panels/oneOnOne";
 import { founderStep } from "./founder";
 import { notStarted, notStartedWhy, useWorkingCollective } from "./notStarted";
 import { WATCH_FIRST_EVENT } from "./panels/HowItWorks";
-import { ResearchBar } from "./research";
+import { GuideChat, ResearchBar } from "./research";
 import "./panels/hiw.css";
 
 /** The Workshop lives under /workshop/ beside the collectives homepage at /; served at / there is nothing above it. */
@@ -251,6 +251,7 @@ export function Hud({ onPasteToken, onHelp }: { onPasteToken?: () => void; onHel
           : <button className="icon-btn" onClick={() => setCollapsed(!collapsed)} title={collapsed ? "Expand" : "Collapse"}>{collapsed ? "▾" : "▴"}</button>}
       </div>
       {!auth.guest && me ? <ResearchBar me={me} /> : null}
+      {!auth.guest && me ? <GuideChat me={me} /> : null}
       {!auth.guest && me ? <YoureIn me={me} collective={town.name} /> : null}
       {collapsed || view === "strip" ? null : (
         <>
