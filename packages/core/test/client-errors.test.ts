@@ -15,6 +15,14 @@ describe("client errors: the pure core", () => {
     expect(topFrame("Error\n    at https://muster.town/assets/vendor-Ab12Cd34.js:1:2")).toBe("vendor.js");
   });
 
+  it("drops a minified function name, so one bug on two builds is one kind", () => {
+    expect(topFrame("Error: x\n    at Xw (https://muster.town/workshop/assets/main.js:40:1)")).toBe("main.js");
+    expect(topFrame("Zw@https://muster.town/workshop/assets/main.js:41:7")).toBe("main.js");
+    expect(topFrame("Error\n    at Object.$a (https://muster.town/workshop/assets/main.js:1:2)")).toBe("main.js");
+    expect(topFrame("Error\n    at new Qe (https://muster.town/workshop/assets/main.js:1:2)")).toBe("main.js");
+    expect(topFrame("Error\n    at e.render (https://muster.town/workshop/assets/main.js:1:2)")).toBe("e.render (main.js)");
+  });
+
   it("blanks ids, numbers, hashes, URLs and long quoted text in a message", () => {
     expect(normalizeMessage("Cannot read properties of undefined (reading 'title')")).toBe("Cannot read properties of undefined (reading 'title')");
     expect(normalizeMessage("grant gr_cyqzweu6ed not found at step 3")).toBe("grant <id> not found at step <n>");
