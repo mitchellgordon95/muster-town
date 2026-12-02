@@ -1,5 +1,6 @@
 /** UX research mode, the friend link (gr_00h0bqmpiv step 1): mint, open once, consent, guest rights, refusals. */
-import { describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { json as rawJson, seededApp } from "./helpers.ts";
 import type { FastifyInstance } from "fastify";
 
@@ -9,6 +10,8 @@ const json = (app: FastifyInstance, method: string, url: string, opts: { headers
 
 const cookieOf = (setCookie: string | string[] | undefined) => String(Array.isArray(setCookie) ? setCookie[0] : setCookie).split(";")[0]!;
 const tokenOf = (url: string) => url.slice(url.lastIndexOf("/") + 1);
+
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("research links", () => {
   it("an admin mints a link; the first open shows the consent screen as a guest with visitor only; a second open is refused", async () => {
@@ -165,6 +168,72 @@ describe("research links", () => {
       // after Stop the guide is off
       await json(t.app, "POST", "/api/research/end", { headers: guest, body: {} });
       expect((await json(t.app, "POST", "/api/research/guide", { headers: guest, body: { text: "still there?" } })).status).toBe(409);
+    } finally { await t.close(); }
+  });
+
+  it("voice (step 3): browser speech through the guide; with the key, a minted client key and both sides in the transcript", async () => {
+    vi.stubEnv("MUSTER_TOWN_DATA_KEY", randomBytes(32).toString("hex"));
+    const runtime = { askGuide: async () => ({ text: "The hydrant is the decision queue.", error: null }) };
+    const t = await seededApp({ runtime: runtime as never });
+    try {
+      const mint = await json(t.app, "POST", "/api/research/links", { headers: t.auth, body: { friendName: "Sam" } });
+      const first = await t.app.inject({ method: "GET", url: `/research/${tokenOf(mint.body.url)}`, headers: { "user-agent": UA } });
+      const guest = { "user-agent": UA, cookie: cookieOf(first.headers["set-cookie"]) };
+      // before Agree voice is off, even with the key
+      await json(t.app, "PUT", `/api/secrets/RESEARCH_VOICE_KEY`, { headers: t.auth, body: { value: "sk-test-secret" } });
+      const calls: { url: string; auth: string; body: { expires_after: { seconds: number }; session: { model: string; instructions: string } } }[] = [];
+      let fail = false;
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        calls.push({ url, auth: String((init.headers as Record<string, string>).authorization), body: JSON.parse(String(init.body)) });
+        return fail ? new Response(JSON.stringify({ error: { message: "quota" } }), { status: 429 }) : new Response(JSON.stringify({ value: "ek_client", expires_at: 123 }), { status: 200 });
+      });
+      expect((await json(t.app, "POST", "/api/research/voice", { headers: guest, body: {} })).status).toBe(409);
+      await t.app.inject({ method: "POST", url: "/research/agree", headers: { ...guest, "content-type": "application/x-www-form-urlencoded" }, payload: "" });
+      expect((await json(t.app, "GET", "/api/research/guide", { headers: guest })).body.voice).toBe("live");
+
+      // live: the server mints a client key with the guide's instructions; the secret key never reaches the browser
+      const on = await json(t.app, "POST", "/api/research/voice", { headers: guest, body: { screen: "Where they stand: inside Town Hall." } });
+      expect(on.status).toBe(200);
+      expect(on.body).toMatchObject({ clientKey: "ek_client", model: "gpt-realtime-2.1-mini" });
+      expect(JSON.stringify(on.body)).not.toContain("sk-test-secret");
+      expect(calls[0]!.url).toBe("https://api.openai.com/v1/realtime/client_secrets");
+      expect(calls[0]!.auth).toBe("Bearer sk-test-secret");
+      expect(calls[0]!.body.expires_after.seconds).toBeLessThanOrEqual(60);
+      expect(calls[0]!.body.session.instructions).toContain("operating manual");
+      expect(calls[0]!.body.session.instructions).toContain("inside Town Hall");
+      expect(calls[0]!.body.session.instructions).toContain("The friend's name: Sam.");
+      // both sides of the call, as written down
+      expect((await json(t.app, "POST", "/api/research/voice/lines", { headers: guest, body: { speaker: "friend", text: " what is the hydrant ", screen: "inside Town Hall" } })).body.line).toMatchObject({ speaker: "friend", text: "what is the hydrant", voice: true });
+      expect((await json(t.app, "POST", "/api/research/voice/lines", { headers: guest, body: { speaker: "guide", text: "It is the decision queue." } })).status).toBe(200);
+      expect((await json(t.app, "POST", "/api/research/voice/lines", { headers: guest, body: { speaker: "note", text: "forged" } })).status).toBe(400);
+      // the provider refuses: a note, and a 502 the friend can read
+      fail = true;
+      const down = await json(t.app, "POST", "/api/research/voice", { headers: guest, body: {} });
+      expect(down.status).toBe(502);
+      expect(down.body.error).not.toContain("quota");
+
+      // the browser's speech: a spoken question through the text guide
+      const spoken = await json(t.app, "POST", "/api/research/guide", { headers: guest, body: { text: "and the goal tree?", voice: true } });
+      expect(spoken.body.lines.map((l: { voice: boolean }) => l.voice)).toEqual([true, true]);
+
+      const tr = (await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: t.auth })).body.transcript;
+      expect(tr.map((l: { speaker: string; voice: boolean; text: string }) => [l.speaker, l.voice, l.text])).toEqual([
+        ["note", true, "Voice on."], ["friend", true, "what is the hydrant"], ["guide", true, "It is the decision queue."],
+        ["note", true, "Voice on."], ["note", true, "Voice could not start this time."],
+        ["friend", true, "and the goal tree?"], ["guide", true, "The hydrant is the decision queue."],
+      ]);
+      expect(tr[1].screen).toBe("inside Town Hall");
+      expect(tr[2].screen).toBeNull();
+
+      // without the key: browser speech only; after Stop nothing more is saved
+      await json(t.app, "DELETE", "/api/secrets/RESEARCH_VOICE_KEY", { headers: t.auth });
+      expect((await json(t.app, "GET", "/api/research/guide", { headers: guest })).body.voice).toBe("browser");
+      expect((await json(t.app, "POST", "/api/research/voice", { headers: guest, body: {} })).status).toBe(409);
+      await json(t.app, "POST", "/api/research/end", { headers: guest, body: {} });
+      expect((await json(t.app, "POST", "/api/research/voice/lines", { headers: guest, body: { speaker: "friend", text: "hi" } })).status).toBe(409);
+      // a member with no research session cannot post lines
+      const member = t.world.ops.createUser("Member").token;
+      expect((await json(t.app, "POST", "/api/research/voice/lines", { headers: { authorization: `Bearer ${member}` }, body: { speaker: "friend", text: "hi" } })).status).toBe(404);
     } finally { await t.close(); }
   });
 });

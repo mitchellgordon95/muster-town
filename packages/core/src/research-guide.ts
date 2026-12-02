@@ -6,6 +6,12 @@
  * friend's and the guide's, is saved to the session's transcript with the server's time, so it lines up with the recording.
  * The transcript is admin-only to read; the friend sees their own chat.
  *
+ * Step 3, voice: the friend may talk instead of type. With the collective secret RESEARCH_VOICE_KEY (an OpenAI key, server
+ * only, never granted to a desk) the server mints a one-minute client key for a live speech call (`voiceSession` is its
+ * config: the same rules and manual, told to speak); the browser opens the call and posts each side's words as they are
+ * written down (`addVoiceLine`). Without the key the browser's own speech does it through the text guide (`voice: true`).
+ * Either way the lines carry `voice` in the transcript.
+ *
  * Pure core (AGENTS.md rule 8): `guideTurn` (may this question be asked) and `guidePrompt` (the call's words) take data
  * and return data; `beginGuideTurn`, `endGuideTurn` and `researchTranscript` are the shell on `world.db`, clock passed in.
  */
@@ -27,8 +33,22 @@ const ANSWER_MAX_CHARS = 2000;
 const MANUAL_MAX_CHARS = 16_000;
 
 type TranscriptSpeaker = "friend" | "guide" | "note";
-/** One line of a research session's transcript. `at` is the server's clock; `screen` is what the friend had open (their lines). */
-export interface TranscriptLine { id: number; researchId: string; at: string; speaker: TranscriptSpeaker; text: string; screen: string | null }
+/**
+ * One line of a research session's transcript. `at` is the server's clock; `screen` is what the friend had open (their
+ * lines); `voice` is true when it was said aloud (step 3).
+ */
+export interface TranscriptLine { id: number; researchId: string; at: string; speaker: TranscriptSpeaker; text: string; screen: string | null; voice: boolean }
+
+/** The collective secret holding the speech key (docs/secrets.md): read by the server only, never granted to a desk. */
+export const VOICE_KEY_SECRET = "RESEARCH_VOICE_KEY";
+/** The live speech model (OpenAI realtime): audio about $10 in, $20 out per million tokens. */
+export const VOICE_MODEL = "gpt-realtime-2.1-mini";
+/** Times one session may turn live voice on (each mints a client key): stops a runaway tab, not a friend. */
+export const VOICE_MAX_STARTS = 20;
+/** Spoken lines one session may save, both sides. */
+export const VOICE_MAX_LINES = 600;
+/** The note that marks live voice turned on; counting them counts the starts. */
+const VOICE_ON_NOTE = "Voice on.";
 
 /** Whether the friend may ask now (pure): only in a running (`consented`) session, a non-empty question, under the caps. */
 export function guideTurn(row: Pick<ResearchSessionRow, "status"> | null, asked: number, raw: string):
@@ -56,6 +76,44 @@ const GUIDE_RULES = [
   "",
   "The town's operating manual (what each thing is and how work runs):",
 ].join("\n");
+
+const VOICE_RULES = [
+  "",
+  "You are speaking aloud, in a live voice call. Speak short, natural sentences: at most three per turn. No lists, no markdown, no links read out.",
+  "Messages that start with \"What is on the friend's screen now\" come from the town, not from the friend: use them to know what they see. Do not read them out.",
+].join("\n");
+
+/**
+ * The live voice call's session (pure): OpenAI realtime's `session` for `POST /v1/realtime/client_secrets`. The
+ * instructions are the text guide's (the rules and the manual) told to speak, with the friend's name and their screen when
+ * the mic was turned on; the browser sends each later screen as a message. Both sides are written down (`transcription`
+ * for the friend; the guide's own audio transcript), so they reach the transcript as text.
+ */
+export function voiceSession(i: { manual: string; friendName: string; screen: string }) {
+  const { system } = guidePrompt({ ...i, history: [], question: "" });
+  const instructions = [system, VOICE_RULES, "", `The friend's name: ${i.friendName}.`, "", "What is on their screen as the call starts:", i.screen.trim().slice(0, SCREEN_MAX_CHARS) || "(unknown)"].join("\n");
+  return {
+    type: "realtime" as const,
+    model: VOICE_MODEL,
+    instructions,
+    audio: {
+      input: { transcription: { model: "gpt-4o-mini-transcribe" }, turn_detection: { type: "server_vad" } },
+      output: { voice: "marin" },
+    },
+  };
+}
+
+/** Whether a spoken line may be saved (pure): a running session, a known speaker, non-empty, under the caps. */
+export function voiceLineTurn(row: Pick<ResearchSessionRow, "status"> | null, spoken: number, speaker: string, raw: string):
+  { ok: true; speaker: "friend" | "guide"; text: string } | { ok: false; code: "not_found" | "conflict" | "bad_request"; why: string } {
+  if (!row) return { ok: false, code: "not_found", why: "You have no research session." };
+  if (row.status !== "consented") return { ok: false, code: "conflict", why: "Voice is off: the research session is not running." };
+  if (speaker !== "friend" && speaker !== "guide") return { ok: false, code: "bad_request", why: "A spoken line is the friend's or the guide's." };
+  const text = raw.replace(/\s+/g, " ").trim();
+  if (!text) return { ok: false, code: "bad_request", why: "Nothing was said." };
+  if (spoken >= VOICE_MAX_LINES) return { ok: false, code: "conflict", why: `This session has used its ${VOICE_MAX_LINES} spoken lines.` };
+  return { ok: true, speaker, text: text.length > ANSWER_MAX_CHARS ? `${text.slice(0, ANSWER_MAX_CHARS - 1)}…` : text };
+}
 
 /**
  * The call's words (pure). `system` holds only what is the same from one question to the next (the rules and the manual:
@@ -91,14 +149,15 @@ function sessionOfUser(world: World, userId: string): ResearchSessionRow | null 
   return (world.db.prepare("SELECT * FROM research_sessions WHERE userId = ? ORDER BY openedAt DESC, rowid DESC LIMIT 1").get(userId) as ResearchSessionRow | undefined) ?? null;
 }
 
-function addLine(world: World, researchId: string, at: string, speaker: TranscriptSpeaker, text: string, screen: string | null): TranscriptLine {
-  const r = world.db.prepare("INSERT INTO research_transcript (researchId, at, speaker, text, screen) VALUES (?, ?, ?, ?, ?)").run(researchId, at, speaker, text, screen);
-  return { id: Number(r.lastInsertRowid), researchId, at, speaker, text, screen };
+function addLine(world: World, researchId: string, at: string, speaker: TranscriptSpeaker, text: string, screen: string | null, voice = false): TranscriptLine {
+  const r = world.db.prepare("INSERT INTO research_transcript (researchId, at, speaker, text, screen, voice) VALUES (?, ?, ?, ?, ?, ?)").run(researchId, at, speaker, text, screen, voice ? 1 : 0);
+  return { id: Number(r.lastInsertRowid), researchId, at, speaker, text, screen, voice };
 }
 
 /** A session's transcript, oldest first (the admin's read; the guest reads their own through `/api/research/guide`). */
 export function researchTranscript(world: World, researchId: string): TranscriptLine[] {
-  return world.db.prepare("SELECT * FROM research_transcript WHERE researchId = ? ORDER BY id").all(researchId) as TranscriptLine[];
+  return (world.db.prepare("SELECT * FROM research_transcript WHERE researchId = ? ORDER BY id").all(researchId) as (Omit<TranscriptLine, "voice"> & { voice: number })[])
+    .map((r) => ({ ...r, voice: r.voice === 1 }));
 }
 
 /** The guest's own session and its transcript (null when this user has no research session). */
@@ -111,23 +170,61 @@ export function guideChatOf(world: World, userId: string): { researchId: string;
  * The friend asks: checks the turn, saves their line (with their screen) and returns what the call needs. Throws AppError
  * with `guideTurn`'s words when the question may not be asked. The manual is read here (core `findManual`'s doc body).
  */
-export function beginGuideTurn(world: World, userId: string, input: { text: string; screen: string; manual: string }, o: { now: number }):
+export function beginGuideTurn(world: World, userId: string, input: { text: string; screen: string; manual: string; voice?: boolean }, o: { now: number }):
   { session: ResearchSessionRow; line: TranscriptLine; call: { system: string; prompt: string } } {
   return world.transaction(() => {
     const s = sessionOfUser(world, userId);
     const history = s ? researchTranscript(world, s.id) : [];
-    const turn = guideTurn(s, history.filter((l) => l.speaker === "friend").length, input.text);
+    // typed questions count against the question cap; spoken ones (the browser's speech) against the spoken-line cap
+    const turn = guideTurn(s, history.filter((l) => l.speaker === "friend" && !l.voice).length, input.text);
     if (!turn.ok) throw new AppError(turn.code, turn.why);
+    if (input.voice && history.filter((l) => l.voice && l.speaker !== "note").length >= VOICE_MAX_LINES) throw new AppError("conflict", `This session has used its ${VOICE_MAX_LINES} spoken lines.`);
     const screen = input.screen.trim().slice(0, SCREEN_MAX_CHARS);
-    const line = addLine(world, s!.id, new Date(o.now).toISOString(), "friend", turn.text, screen || null);
+    const line = addLine(world, s!.id, new Date(o.now).toISOString(), "friend", turn.text, screen || null, !!input.voice);
     return { session: s!, line, call: guidePrompt({ manual: input.manual, friendName: s!.friendName, screen, history, question: turn.text }) };
   });
 }
 
 /** The answer came back (or didn't): the guide's line, or a note saying it could not answer (the error stays on the runtime's session row). */
-export function endGuideTurn(world: World, researchId: string, out: { text: string; error: string | null }, o: { now: number }): TranscriptLine {
+export function endGuideTurn(world: World, researchId: string, out: { text: string; error: string | null; voice?: boolean }, o: { now: number }): TranscriptLine {
   const answer = out.error ? "" : cleanGuideAnswer(out.text);
   const at = new Date(o.now).toISOString();
-  return answer ? addLine(world, researchId, at, "guide", answer, null)
+  return answer ? addLine(world, researchId, at, "guide", answer, null, !!out.voice)
     : addLine(world, researchId, at, "note", "The guide could not answer this time. Try again in a moment.", null);
+}
+
+/**
+ * The friend turns live voice on: checks the session runs and has starts left, notes "Voice on." in the transcript (with
+ * their screen) and returns the call's session config. The caller mints the client key with it; when that fails it adds
+ * a note with `voiceNote`. Throws AppError when voice may not start.
+ */
+export function beginVoice(world: World, userId: string, input: { screen: string; manual: string }, o: { now: number }):
+  { session: ResearchSessionRow; config: ReturnType<typeof voiceSession> } {
+  return world.transaction(() => {
+    const s = sessionOfUser(world, userId);
+    if (!s) throw new AppError("not_found", "You have no research session.");
+    if (s.status !== "consented") throw new AppError("conflict", "Voice starts after you agree on the consent screen, and stops with the session.");
+    const starts = researchTranscript(world, s.id).filter((l) => l.speaker === "note" && l.voice && l.text === VOICE_ON_NOTE).length;
+    if (starts >= VOICE_MAX_STARTS) throw new AppError("conflict", `This session has turned voice on ${VOICE_MAX_STARTS} times, the most it may.`);
+    const screen = input.screen.trim().slice(0, SCREEN_MAX_CHARS);
+    addLine(world, s.id, new Date(o.now).toISOString(), "note", VOICE_ON_NOTE, screen || null, true);
+    return { session: s, config: voiceSession({ manual: input.manual, friendName: s.friendName, screen }) };
+  });
+}
+
+/** A note in a session's transcript about voice (it could not start, or it stopped). */
+export function voiceNote(world: World, researchId: string, text: string, o: { now: number }): TranscriptLine {
+  return addLine(world, researchId, new Date(o.now).toISOString(), "note", text, null, true);
+}
+
+/** One side of the live voice call, as written down: saved with the server's time (the friend's with their screen). */
+export function addVoiceLine(world: World, userId: string, input: { speaker: string; text: string; screen: string }, o: { now: number }): TranscriptLine {
+  return world.transaction(() => {
+    const s = sessionOfUser(world, userId);
+    const spoken = s ? researchTranscript(world, s.id).filter((l) => l.voice && l.speaker !== "note").length : 0;
+    const turn = voiceLineTurn(s, spoken, input.speaker, input.text);
+    if (!turn.ok) throw new AppError(turn.code, turn.why);
+    const screen = turn.speaker === "friend" ? input.screen.trim().slice(0, SCREEN_MAX_CHARS) || null : null;
+    return addLine(world, s!.id, new Date(o.now).toISOString(), turn.speaker, turn.text, screen, true);
+  });
 }

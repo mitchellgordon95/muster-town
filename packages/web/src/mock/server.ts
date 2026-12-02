@@ -4,7 +4,7 @@ import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, 
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
 import type { Api, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
-import type { ClientErrorKindView, ClientErrorsView, GuideLine, ResearchSessionAdmin } from "../api";
+import type { ClientErrorKindView, ClientErrorsView, GuideLine, GuideVoice, ResearchSessionAdmin } from "../api";
 import type { ClientErrorPost } from "../clientErrors";
 import type { BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
 import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
@@ -215,17 +215,20 @@ export class MockApi implements Api {
   }
   async endResearch() { await wait(60); }
   private guide: GuideLine[] = [];
-  async guideChat(): Promise<GuideLine[]> { await wait(60); return clone(this.guide); }
-  async askGuide(text: string, screen: string): Promise<GuideLine[]> {
+  async guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice }> { await wait(60); return { lines: clone(this.guide), voice: "browser" }; }
+  async askGuide(text: string, screen: string, voice = false): Promise<GuideLine[]> {
     await wait(600);
     const lines: GuideLine[] = [
-      { at: new Date().toISOString(), speaker: "friend", text, screen },
-      { at: new Date().toISOString(), speaker: "guide", text: "The hydrant in the Town Hall is the decision queue: what waits on a human, one item at a time. Walk into the Town Hall and click it to look." },
+      { at: new Date().toISOString(), speaker: "friend", text, screen, voice },
+      { at: new Date().toISOString(), speaker: "guide", text: "The hydrant in the Town Hall is the decision queue: what waits on a human, one item at a time. Walk into the Town Hall and click it to look.", voice },
     ];
     this.guide.push(...lines);
     return clone(lines);
   }
   async researchTranscript(): Promise<GuideLine[]> { await wait(60); return clone(this.guide); }
+  /** the mock town has no speech key: the mic uses the browser's speech */
+  async startVoice(): Promise<{ clientKey: string; model: string }> { await wait(60); throw new Error("Live voice is not set up in this town."); }
+  async voiceLine(speaker: "friend" | "guide", text: string, screen: string) { await wait(30); this.guide.push({ at: new Date().toISOString(), speaker, text, screen, voice: true }); }
   async accessRequests(): Promise<AccessRequestView[]> {
     await wait(60);
     return clone(this.access.filter((r) => r.status === "pending"));
