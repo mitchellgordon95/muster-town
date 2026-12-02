@@ -115,6 +115,7 @@ export function ResearchLinks() {
   return (
     <Section title="Research links" right={list.data ? <span className="muted">{list.data.length}</span> : null}>
       <div className="muted">A link for one friend to try the town as a guest while it is recorded. It opens once, in one browser, within 48 hours. The friend sees a consent screen first.</div>
+      <div><button type="button" className="btn sm" onClick={() => store.open({ kind: "research" })}>Open the research page</button> <span className="muted">to replay a session beside its transcript.</span></div>
       <div className="research-form">
         <input value={name} maxLength={60} placeholder="Friend's first name (shown in the town)" aria-label="Friend's first name" onChange={(e) => setName(e.target.value)} />
         <Act tone="primary" disabled={!name.trim()} run={async () => {
