@@ -110,7 +110,6 @@ function UtilizationSummary({ f }: { f: Finance }) {
     <div className="utilization-summary" id="bank-glance-used" style={{ marginTop: 6 }}>
       <p style={{ margin: "2px 0" }}>{utilizationSentence(u.d7)}</p>
       <p style={{ margin: "2px 0" }}>{utilizationSentence(u.d30)}</p>
-      <div className="muted" style={{ fontSize: "var(--fs-sm)" }}>Subscription tokens do not roll over: what is not drawn before the next renewal expires. Used counts what was drawn from these credits, up to each credit&apos;s size.</div>
     </div>
   );
 }
@@ -173,7 +172,6 @@ function LimitsSummary({ f }: { f: Finance }) {
     <div className="limits-summary" style={{ marginTop: 6 }}>
       <p style={{ margin: "2px 0" }}>What held spending back, last 7 days: {limitsSentence(u.d7.limits, cap)}</p>
       <p style={{ margin: "2px 0" }}>Last 30 days: {limitsSentence(u.d30.limits, cap)}</p>
-      <div className="muted" style={{ fontSize: "var(--fs-sm)" }}>{f.limitsNote ?? LIMITS_NOTE_FALLBACK}</div>
     </div>
   );
 }
@@ -294,7 +292,14 @@ export function DailyChart({ f }: { f: Finance }) {
   );
 }
 
-/** The sidebar's line on how to read the chart. */
-export const DailyAbout = () => (
+/**
+ * The sidebar's lines on how to read the chart, then the notes under its used and limits sentences (moved out of the centre
+ * column so the Balance tab reads at a glance, as_mqk9n79me0).
+ */
+export const DailyAbout = ({ f }: { f?: Finance }) => (
+  <>
   <p className="muted">Day by day: each bar is what the Bank paid out that UTC day ({"adj. tokens"}). By default it is split into work (grant, request, exploration and retainer sessions), coordination (manager and Secretary wakes) and other, by that day&apos;s session spend in each lane; switch to Building to split it by the building whose sessions used it (the 4 largest over the window, the rest as Other). The line is what the Bank&apos;s inputs credited that day; subscription credit not drawn before renewal expires, and each day shows what expired on it. Each day also shows its limit: how busy the desks were, whether exploration reached its daily cap, and whether grant work ran. Hover or tab to a day for its numbers.</p>
+    {f?.utilization ? <p className="muted">Subscription tokens do not roll over: what is not drawn before the next renewal expires. Used counts what was drawn from these credits, up to each credit&apos;s size.</p> : null}
+    {f?.utilization?.d7.limits ? <p className="muted">What held spending back: {f.limitsNote ?? LIMITS_NOTE_FALLBACK}</p> : null}
+  </>
 );

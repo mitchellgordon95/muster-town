@@ -46,8 +46,12 @@ export function BankView(props: ViewProps & { head?: ReactNode; divider?: ReactN
       {divider}
       <aside className="sheet-side bank-about" aria-label="About this tab">
         {selected ? <section className="bank-selected"><h4>Selected row</h4>{selected}</section> : null}
-        <h4>About this tab</h4>
-        <BankAbout {...view} />
+        {view.tab === "Donate" ? <><h4>About this tab</h4><BankAbout {...view} /></> : (
+          <details className="bank-about-fold">
+            <summary><h4>About this tab</h4><span className="muted bank-about-lead">{aboutLead(view.tab)}</span></summary>
+            <BankAbout {...view} />
+          </details>
+        )}
         {view.tab === "Spending" ? <SpendingHealth bank={view.bank} wakes={view.fin?.spend?.managerWakes} /> : null}
         <FinanceTerms />
         {props.fin ? <FinanceFooter {...props.fin} /> : null}
@@ -55,6 +59,14 @@ export function BankView(props: ViewProps & { head?: ReactNode; divider?: ReactN
     </>
   );
 }
+
+/**
+ * The one line left showing when "About this tab" is closed (as_mqk9n79me0): the unit the tab's amounts are in. The rest of the
+ * prose opens on click, so the Balance tab reads at a glance (under 605 words, findings dc_6lo0jqtkze). Donate keeps its prose open.
+ */
+const aboutLead = (tab: string) => tab === "Hosting"
+  ? "Amounts here are in US dollars."
+  : "Amounts are in adj. tokens; ≈ $ is at API list price.";
 
 /** The tab's prose (the sidebar's "About this tab"), in the order its sections sit in the centre. */
 function BankAbout({ tab, bank, fin }: ViewProps) {
@@ -68,7 +80,7 @@ function BankAbout({ tab, bank, fin }: ViewProps) {
     </>
   );
   if (tab === "Hosting") return fin?.fly ? <FlyAbout fly={fin.fly} /> : <p className="muted">No hosting figures yet.</p>;
-  return <><FinanceIntro hosting={!!fin?.fly} />{fin?.f.daily ? <DailyAbout /> : null}{bank?.free ? <FreeTokensSum free={bank.free} /> : null}{fin ? <ProjectionAbout f={fin.f} /> : null}{fin ? <LedgerCutoffNote c={fin.f.cutoff} /> : null}</>;
+  return <><FinanceIntro hosting={!!fin?.fly} />{fin?.f.daily ? <DailyAbout f={fin.f} /> : null}{bank?.free ? <FreeTokensSum free={bank.free} /> : null}{fin ? <ProjectionAbout f={fin.f} /> : null}{fin ? <LedgerCutoffNote c={fin.f.cutoff} /> : null}</>;
 }
 
 /** How to read the Inputs tab's lists (gr_567tikzitl step 3, kr_y7derda40x). */
