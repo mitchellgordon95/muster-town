@@ -1,4 +1,4 @@
-import { AppError, badRequest, openManagerEntries, LANE_KIND_WINDOWS, type LaneKindWindow, BANK_ACCOUNTING, BANK_MODEL, deskPreset, deskSizeFor, type World, buildingStats, accessContext, canDirect, accessRequestOf, defaultDirectGoal, directGrantsOf, grantDirect, membersView, revokeDirect, boardWithTownDocs, canInteract, decideAccess, resetOwnAccount, pendingAccessRequests, deskSlotRows, requestAccess, townManagerShares, spendTopRows, spendBuildingRow, sessionView, sessionListUsd, cents, setDeskSlot, cabinetCounts, cabinetDocs, reportChains, reviewDeck, presentedReviewDeck, intrayRoutes, funderWeek, rankRunView, listNotices, stepCalibration, legibleMeasures, operatingManualDoc, researchSessionOf } from "@muster-town/core";
+import { AppError, badRequest, openManagerEntries, LANE_KIND_WINDOWS, type LaneKindWindow, BANK_ACCOUNTING, BANK_MODEL, deskPreset, deskSizeFor, type World, buildingStats, accessContext, canDirect, accessRequestOf, defaultDirectGoal, directGrantsOf, grantDirect, membersView, revokeDirect, boardWithTownDocs, canInteract, decideAccess, resetOwnAccount, pendingAccessRequests, deskSlotRows, requestAccess, townManagerShares, spendTopRows, spendBuildingRow, sessionView, sessionListUsd, cents, setDeskSlot, cabinetCounts, cabinetDocs, reportChains, reviewDeck, presentedReviewDeck, intrayRoutes, funderWeek, rankRunView, listNotices, stepCalibration, legibleMeasures, operatingManualDoc, researchSessionOf, townClaims } from "@muster-town/core";
 import { funderSlide, AccessDecisionInput, DirectGrantInput, AccessRequestInput, AddBankFee, AddBankInput, EndBankFee, CreateBuildingInput, DesksPatch, MapLayout, PutPublishInput, SiteVerificationInput, TownDefaultsPatch, DocType, DonateInput, LayoutInput, Membership, PlantFlagInput, RedeployInput, UpdateBuildingInput, apiKeyProblem, grantPricingOf, townEnv, REVIEW_DECK_ID, type AccessRequest, type AuthMe, type RedeployLive } from "@muster-town/schema";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { brotliDecompressSync } from "node:zlib";
@@ -625,6 +625,9 @@ export async function townRoutes(app: FastifyInstance) {
     if (days !== undefined && !(Number.isInteger(days) && days >= 1 && days <= 365)) throw badRequest("days must be a whole number from 1 to 365");
     return world.bank.bought(days);
   });
+  // public, read-only: what the town has promised and to whom (gr_m0gfmbtvte; docs/bank.md "Spoken for"): every claim the free-tokens walk counts
+  // (funded grants, retainers, exploration reservations, proposals' asks) with its building, ceiling, spent and left; claimsCheck re-adds each kind to `free`
+  app.get("/api/finance/claims", async () => townClaims(world));
   app.get("/api/finance/sources", async () => world.bank.sources());
   // public, read-only: the Bank's ledger as two CSV files a stranger re-adds in a spreadsheet (gr_igal9x7xnx; docs/bank.md
   // "The ledger as CSV"): every session with the adj. tokens booked for it, every Bank credit; /api/finance ledgerCheck says what they sum to

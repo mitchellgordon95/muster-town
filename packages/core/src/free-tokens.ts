@@ -148,7 +148,7 @@ export function exploreRuleAt(world: World, goalId: string): ExploreRule {
 }
 
 /** One claim on the Bank: the goal its work sits on, its tokens, and what it is (for the overdraft walk's order and its list). */
-interface Claim { goalId: string; tokens: number; kind: "funded" | "ask" | "reserved" | "retainer"; id: string; title: string; at: string }
+export interface Claim { goalId: string; tokens: number; kind: "funded" | "ask" | "reserved" | "retainer"; id: string; title: string; at: string }
 
 /**
  * The overdraft walk's order (Mitchell, 2026-11-01): claims are covered by the usable balance first come, first served by
@@ -164,7 +164,7 @@ export function grantGoalOf(world: World, g: { buildingId: string; id: string })
 }
 
 /** Every claim in the town: live grants' remaining, open proposals' asks, open reservations (`except`: leave that grant's claim out). */
-function claims(world: World, except?: string, now = new Date()): Claim[] {
+export function claims(world: World, except?: string, now = new Date()): Claim[] {
   const out: Claim[] = [];
   const nodeOf = (g: { buildingId: string; id: string }) => grantGoalOf(world, g);
   // overbooking (docs/legible-delegation.md §7.3): a funded grant claims ceilingRemaining × (1 − oversell) +
