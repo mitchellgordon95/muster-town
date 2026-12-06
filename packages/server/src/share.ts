@@ -8,6 +8,7 @@ import { canSeeDoc } from "@muster-town/core";
 import type { World } from "@muster-town/core";
 import { grantName } from "@muster-town/schema";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { docHtml, grantHtml, isRecordDoc, isRecordGrant, withRoot } from "./record-pages.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,9 +77,15 @@ export interface SitePage { path: string; lastmod?: string }
 
 /**
  * Every public page (gr_92sfjss7w3): the homepage, each started collective's client, the blog and each public post,
- * /hooks (when its doc exists) and each cause page. Paths are deduplicated, first one kept.
+ * /hooks (when its doc exists) and each cause page, then the record's grant and doc pages (gr_wa5vj1fn5e). Paths are
+ * deduplicated, first one kept.
  */
-export function sitePages(o: { clientPaths: string[]; posts: { slug: string; date: string; updated?: string }[]; hooks?: { updated?: string } | null; hookPages?: { slug: string; updated?: string }[] }): SitePage[] {
+export function sitePages(o: {
+  clientPaths: string[]; posts: { slug: string; date: string; updated?: string }[]; hooks?: { updated?: string } | null; hookPages?: { slug: string; updated?: string }[];
+  /** the record's plain-HTML pages (gr_wa5vj1fn5e, record-pages.ts): `<webBase>grant/<id>` and `<webBase>doc/<id>` */
+  webBase?: string; grants?: { id: string; updatedAt: string }[]; docs?: { id: string; updatedAt: string }[];
+}): SitePage[] {
+  const web = o.webBase ?? "/workshop/";
   const all: SitePage[] = [
     { path: "/" },
     ...o.clientPaths.map((path) => ({ path })),
@@ -86,6 +93,8 @@ export function sitePages(o: { clientPaths: string[]; posts: { slug: string; dat
     ...o.posts.map((p) => ({ path: `/blog/${p.slug}`, lastmod: p.updated ?? p.date })),
     ...(o.hooks ? [{ path: "/hooks", lastmod: o.hooks.updated }] : []),
     ...(o.hookPages ?? []).map((h) => ({ path: `/hooks/${h.slug}`, lastmod: h.updated })),
+    ...(o.grants ?? []).map((g) => ({ path: `${web}grant/${g.id}`, lastmod: g.updatedAt })),
+    ...(o.docs ?? []).map((d) => ({ path: `${web}doc/${d.id}`, lastmod: d.updatedAt })),
   ];
   const seen = new Set<string>();
   return all.filter((p) => !seen.has(p.path) && (seen.add(p.path), true));
@@ -102,7 +111,7 @@ ${pages.map(url).join("\n")}
 }
 
 /** The repo search engines are told is Muster Town's own (JSON-LD sameAs). */
-const REPO = "https://github.com/mitchellgordon95/muster-town";
+export const REPO = "https://github.com/mitchellgordon95/muster-town";
 
 /** The homepage's JSON-LD (gr_92sfjss7w3): a WebSite and an Organization named Muster Town, its logo and its repo. */
 export function siteJsonLd(origin: string): string {
@@ -124,22 +133,30 @@ export function verificationTags(v: { google?: string; bing?: string } | undefin
   ].filter(Boolean).join("\n");
 }
 
-/** The preview of one shared doc or grant, or null when there is none to show (unknown id, a draft, a draft grant). */
-function sharedPreview(world: World, kind: "doc" | "grant", id: string): { title: string; description: string } | null {
+/**
+ * The preview of one shared doc or grant, or null when there is none to show (unknown id, a draft, a draft grant), and
+ * its plain HTML for #root when it is on the public record (record-pages.ts; gr_wa5vj1fn5e).
+ */
+function sharedPreview(world: World, kind: "doc" | "grant", id: string, webBase: string): { title: string; description: string; html: string } | null {
   if (kind === "doc") {
     const doc = world.docs.get(id);
     // signed-out reader: a draft is never previewed, whoever wrote it
     if (!doc || !canSeeDoc({ kind: "user", id: "" }, doc)) return null;
-    return { title: doc.title, description: excerpt(doc.body) || SITE_DESCRIPTION };
+    const html = isRecordDoc(doc) ? docHtml(doc, { webBase, author: world.nameOf(doc.authorId) }) : "";
+    return { title: doc.title, description: excerpt(doc.body) || SITE_DESCRIPTION, html };
   }
   const grant = world.grants.get(id);
   if (!grant || grant.status === "draft") return null;
-  return { title: grantName(grant), description: excerpt(grant.objective) || SITE_DESCRIPTION };
+  const html = isRecordGrant(grant) ? grantHtml(world.grantDesk.view(grant), {
+    webBase, building: world.buildings.get(grant.buildingId)?.name, goal: grant.goalId ? world.goals.get(grant.goalId)?.text : undefined,
+  }) : "";
+  return { title: grantName(grant), description: excerpt(grant.objective) || SITE_DESCRIPTION, html };
 }
 
 /**
  * The client's own page (`webBase`, e.g. /workshop/) and its share paths `<webBase>doc/<id>` and `<webBase>grant/<id>`,
- * each the built index.html with its preview tags. A share path rewrites the address to `<webBase>#/doc/<id>` before
+ * each the built index.html with its preview tags; a grant or doc on the public record also carries its plain HTML in
+ * #root for readers that run no JavaScript (the client replaces it). A share path rewrites the address to `<webBase>#/doc/<id>` before
  * the client boots, so the client routes it as before and a reload stays on the page.
  */
 export function shareRoutes(o: { world: World; origin: string; webBase: string; dist: string; townName: () => string }) {
@@ -154,17 +171,20 @@ export function shareRoutes(o: { world: World; origin: string; webBase: string; 
       app.get<{ Params: { id: string } }>(`${o.webBase}${kind}/:id`, async (req, reply) => {
         const id = req.params.id;
         if (!/^[A-Za-z0-9_]+$/.test(id)) return reply.redirect(o.webBase);
-        const shown = sharedPreview(o.world, kind, id);
+        const shown = sharedPreview(o.world, kind, id, o.webBase);
         const title = shown ? `${shown.title} · ${o.townName()}` : townTitle();
-        return html(reply, withPreview(index(), { title, description: shown?.description ?? SITE_DESCRIPTION, url: `${o.origin}${o.webBase}${kind}/${id}`, image },
+        return html(reply, withPreview(withRoot(index(), shown?.html ?? ""), { title, description: shown?.description ?? SITE_DESCRIPTION, url: `${o.origin}${o.webBase}${kind}/${id}`, image },
           `history.replaceState(null, "", ${JSON.stringify(`${o.webBase}#/${kind}/${id}`)});`));
       });
     }
   };
 }
 
-/** The root's site files: /og.png, /robots.txt, /sitemap.xml and, with a key, IndexNow's /<key>.txt. `pages` lists every public page per request (`sitePages`). */
-export function siteRoutes(o: { origin: string; pages: () => SitePage[]; image?: string; /** IndexNow's key (indexnow.ts): served at /<key>.txt */ indexNowKey?: string }) {
+/**
+ * The root's site files: /og.png, /robots.txt, /sitemap.xml, /llms.txt (when `llms` is given; record-pages.ts `llmsTxt`)
+ * and, with a key, IndexNow's /<key>.txt. `pages` lists every public page per request (`sitePages`).
+ */
+export function siteRoutes(o: { origin: string; pages: () => SitePage[]; llms?: () => string; image?: string; /** IndexNow's key (indexnow.ts): served at /<key>.txt */ indexNowKey?: string }) {
   const file = o.image ?? OG_IMAGE;
   return async (app: FastifyInstance) => {
     app.get("/og.png", async (_req, reply) => {
@@ -174,6 +194,8 @@ export function siteRoutes(o: { origin: string; pages: () => SitePage[]; image?:
     app.get("/robots.txt", async (_req, reply) => reply.type("text/plain; charset=utf-8").send(robotsTxt(o.origin)));
     app.get("/sitemap.xml", async (_req, reply) =>
       reply.type("application/xml; charset=utf-8").header("cache-control", "no-cache").send(sitemapXml(o.origin, o.pages())));
+    const llms = o.llms;
+    if (llms) app.get("/llms.txt", async (_req, reply) => reply.type("text/plain; charset=utf-8").header("cache-control", "no-cache").send(llms()));
     const key = o.indexNowKey;
     if (key) app.get(`/${key}.txt`, async (_req, reply) => reply.type("text/plain; charset=utf-8").send(key));
   };

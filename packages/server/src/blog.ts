@@ -4,7 +4,7 @@
 // them (docs/plugins/blog.plugin.html); so does `write`. Read per request, so a publish shows at once. Root app only
 // (app.ts). How to write one: docs/blog.md.
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { Marked } from "marked";
+import { esc, safeMarkdown } from "./markdown.ts";
 import type { Doc } from "@muster-town/schema";
 import { funnelSource, isAutomatedClient, type World } from "@muster-town/core";
 import { WEB_BASE } from "./context.ts";
@@ -22,7 +22,6 @@ interface Post { slug: string; title: string; date: string; author: string; summ
 /** Where the posts come from: the public posts, newest first. */
 type PostSource = () => Post[];
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 const unquote = (v: string) => v.trim().replace(/^(["'])(.*)\1$/, "$2");
 
@@ -107,24 +106,6 @@ export function docHookPages(world: World, buildingId: string = BLOG_BUILDING): 
     return pages;
   };
 }
-
-/**
- * Markdown to HTML for a post. Posts are town docs now, written by anyone who can publish in the blog's building, so raw
- * HTML in the markdown is shown as text and a link or image may only point at http(s), mailto or a path on this site.
- */
-const SAFE_URL = /^(https?:|mailto:|\/(?!\/)|#)/i;
-const md = new Marked({
-  renderer: {
-    html({ text }) { return esc(text); },
-    link({ href, title, tokens }) {
-      const inner = this.parser.parseInline(tokens);
-      return SAFE_URL.test(href) ? `<a href="${esc(href)}"${title ? ` title="${esc(title)}"` : ""}>${inner}</a>` : inner;
-    },
-    image({ href, title, text }) {
-      return SAFE_URL.test(href) ? `<img src="${esc(href)}" alt="${esc(text)}"${title ? ` title="${esc(title)}"` : ""}>` : esc(text);
-    },
-  },
-});
 
 const CSS = `body{margin:0;background:#faf8f3;color:#1d1d22;font:17px/1.6 Georgia,"Iowan Old Style",serif}
 main{max-width:42rem;margin:0 auto;padding:2rem 1.25rem 4rem}
@@ -220,7 +201,7 @@ fetch("/api/blog/subscribe",{method:"POST",headers:{"content-type":"application/
 const byline = (p: Post) => `<p class="meta"><time datetime="${esc(p.date)}">${esc(p.date)}</time>${p.author ? ` · ${esc(p.author)}` : ""}</p>`;
 
 function renderPost(origin: string, p: Post): string {
-  const html = md.parse(p.body, { async: false });
+  const html = safeMarkdown(p.body);
   const cover = p.image ? `<img class="cover" src="${esc(p.image)}" alt="">\n` : "";
   return page({ origin, path: `/blog/${p.slug}`, title: p.title, description: p.summary || p.title, article: true, image: p.image || undefined, body: `<article>
 <h1>${esc(p.title)}</h1>
@@ -241,7 +222,7 @@ function renderHooks(origin: string, p: Post, pages: Post[]): string {
   return page({ origin, path: "/hooks", title: p.title, description: p.summary || p.title, image: p.image || undefined, body: `<article>
 <h1>${esc(p.title)}</h1>
 ${byline(p)}
-${linked}${md.parse(p.body, { async: false })}
+${linked}${safeMarkdown(p.body)}
 </article>
 <footer>
 ${aboutBox()}
@@ -254,7 +235,7 @@ ${signup("hooks")}
 function renderHookPage(origin: string, p: Post): string {
   return page({ origin, path: `/hooks/${p.slug}`, title: p.title, description: p.summary || p.title, image: p.image || undefined, body: `<article>
 <h1>${esc(p.title)}</h1>
-${md.parse(p.body, { async: false })}
+${safeMarkdown(p.body)}
 </article>
 <footer>
 ${signup(`hook:${p.slug}`, [], "Want this collective to exist? Leave your email to join, captain or fund it. We write when it starts, and about nothing else.")}
