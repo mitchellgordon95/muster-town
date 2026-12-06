@@ -1,6 +1,6 @@
 import { ToolResults } from "./forkstatus.ts";
 import { NOT_GONE, ROOT_GOAL_ID, canTransition, grantPricingOf, mapFlagOf, townEnv, type Agent, type AgentStatus, type Building, type BuildingDefaults, type DesksConfig, type FounderProgress, type MapLayout, type RedeployLive, type RedeployResult, type RepoMode, type ServerMessage, type StepSizeTable, type GrantPricingDefaults, type Tile, type TownPublish, type Town, type PublishTokenSource } from "@muster-town/schema";
-import { Bank } from "./bank.ts";
+import { Bank, FinanceReads } from "./bank.ts";
 import { Budget } from "./budget.ts";
 import { Goals } from "./goals.ts";
 import { freeTokens } from "./free-tokens.ts";
@@ -248,6 +248,7 @@ export class World {
     this.budget.gate = (a) => ruleHold(this, a);
     this.budget.afterCharge = (bid) => this.grantDesk.checkpoints(bid);
     this.bank.freeTokens = () => freeTokens(this, ROOT_GOAL_ID);
+    this.bank.reads = new FinanceReads(this.bank, repos, this.events, db);
     this.skills = new Skills(this);
     this.secrets = new Secrets(this);
     this.media = new Media(this);
