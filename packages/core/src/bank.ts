@@ -21,6 +21,8 @@ import type { EventLog } from "./events.ts";
 import type { Holder, Permissions } from "./permissions.ts";
 import type { Repos } from "./store.ts";
 import { newId, nowIso } from "./util.ts";
+import { FinanceCache } from "./finance-cache.ts";
+import type { DB } from "./db.ts";
 import { computeTokenMix, mixWindow } from "./token-mix.ts";
 
 const DAY_MS = 86_400_000;
@@ -349,6 +351,8 @@ export class Bank {
   hosted(): boolean { return this.permissions.isHosted(); }
   /** the town-wide free tokens (set by the World: they need grants and the goal tree; core free-tokens.ts) */
   freeTokens?: () => FreeTokens;
+  /** the finance reads through the shared cache (finance-cache.ts, gr_e5131n0dob): what the public /api/finance routes call; set by the World */
+  reads!: FinanceReads;
 
   /**
    * Add an input. Anyone signed in may add an API key; only an admin (the town owner) may add a
@@ -1011,15 +1015,15 @@ export class Bank {
   }
 
   /** GET /api/finance/spend: `used` by building → grant → assignment, from the sessions table (finance-spend.ts), plus the window's lane × token-kind table (finance-lane-kind.ts) and the 7 d manager wakes per building (finance-manager-wakes.ts). */
-  spend(now = new Date(), window: LaneKindWindow = "today"): FinanceSpend & { byLaneKind: SpendByLaneKind; managerWakes: ManagerWakes; cutoff: LedgerCutoff | null } {
+  spend(now = new Date(), window: LaneKindWindow = "today", tree?: FinanceSpend): FinanceSpend & { byLaneKind: SpendByLaneKind; managerWakes: ManagerWakes; cutoff: LedgerCutoff | null } {
     const assignments = this.repos.assignments.all(); // read once for both
-    return { ...townSpend(this.repos, this.events, now, assignments), byLaneKind: townSpendByLaneKind(this.repos, window, now, assignments), managerWakes: townManagerWakes(this.repos, this.events, now), cutoff: this.repos.town.ledgerCutoff() };
+    return { ...(tree ?? townSpend(this.repos, this.events, now, assignments)), byLaneKind: townSpendByLaneKind(this.repos, window, now, assignments), managerWakes: townManagerWakes(this.repos, this.events, now), cutoff: this.repos.town.ledgerCutoff() };
   }
 
   /** GET /api/finance/bought (finance-bought.ts, gr_9rd03fus6j): every grant closed in the last `days` days, its tokens from the spend tree and what it shipped. */
-  bought(days?: number, now = new Date()): FinanceBought {
+  bought(days?: number, now = new Date(), spendRows = townSpend(this.repos, this.events, now).rows): FinanceBought {
     return financeBought({
-      spendRows: townSpend(this.repos, this.events, now).rows,
+      spendRows,
       grants: this.repos.grants.where("status = 'closed'"),
       notices: this.repos.notices.where("kind = 'shipped'"),
       keyResults: this.repos.keyResults.where("grantId IS NOT NULL"),
@@ -1224,5 +1228,44 @@ export class Bank {
       text: `${agent?.name ?? session.agentId} hit the subscription cap at ${adjustedSpendToday.toLocaleString("en-US")} adjusted output tokens today ($${listUsdToday.toFixed(2)} at list price)${resetsAt ? `; resets ${resetsAt}` : ""}`,
       payload: { sessionId: session.id, building: buildingId, input, day, adjustedSpendToday, subscriptionAdjustedToday, listUsdToday: Math.round(listUsdToday * 100) / 100, sessionsToday: today.length, funding: session.funding ?? null, message: message.slice(0, 2000), resetsAt },
     });
+  }
+}
+
+/**
+ * The Bank's finance reads through one FinanceCache (finance-cache.ts, gr_e5131n0dob step 1): the same values as the
+ * Bank's own methods, computed once per ledger stamp and 30 s. The spend tree (townSpend, all-time) is cached on its
+ * own and shared by both windows of /api/finance/spend, the building drill-down, /bought and a meeting's cost; only
+ * the windowed lane x token-kind table and the manager wakes are computed per window. Tests and the tick call the
+ * Bank's methods, which never cache.
+ */
+export class FinanceReads {
+  readonly cache: FinanceCache;
+  constructor(private readonly bank: Bank, private readonly repos: Repos, private readonly events: EventLog, db: DB) {
+    this.cache = new FinanceCache(db);
+  }
+  finance(now = new Date()): ReturnType<Bank["finance"]> {
+    return this.cache.get("finance", now, () => this.bank.finance(now));
+  }
+  cash(desks: FlyInputs["desks"], townOnFly: boolean, o: Omit<FlyOptions, "createdAt" | "windowDays"> = {}, now = new Date()): ReturnType<Bank["cash"]> {
+    return this.cache.get(`cash:${JSON.stringify([desks, townOnFly, o])}`, now, () => this.bank.cash(desks, townOnFly, o, now));
+  }
+  /** the all-time spend tree (townSpend): building → grant → step → assignment, plus its sums and the directed rows */
+  spendTree(now = new Date()): FinanceSpend {
+    return this.cache.get("spendTree", now, () => townSpend(this.repos, this.events, now));
+  }
+  spend(now = new Date(), window: LaneKindWindow = "today"): ReturnType<Bank["spend"]> {
+    return this.cache.get(`spend:${window}`, now, () => this.bank.spend(now, window, this.spendTree(now)));
+  }
+  bought(days?: number, now = new Date()): FinanceBought {
+    return this.cache.get(`bought:${days ?? ""}`, now, () => this.bank.bought(days, now, this.spendTree(now).rows));
+  }
+  sourceCost(ids: string[], now = new Date()): SourceCost {
+    return sourceCost(this.spendTree(now).directedBySource, ids);
+  }
+  sources(now = new Date()): FinanceSources {
+    return this.cache.get("sources", now, () => this.bank.sources(now));
+  }
+  fly(desks: FlyInputs["desks"], townOnFly: boolean, o: Omit<FlyOptions, "createdAt"> = {}, now = new Date()): FinanceFly {
+    return this.cache.get(`fly:${JSON.stringify([desks, townOnFly, o])}`, now, () => this.bank.fly(desks, townOnFly, o, now));
   }
 }

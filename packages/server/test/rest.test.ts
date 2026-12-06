@@ -750,3 +750,18 @@ describe("GET /api/finance/spend: top level by default, a building's tree on dem
     expect((await json(app, "GET", "/api/finance/spend/building/bl_nope")).status).toBe(404);
   });
 });
+
+describe("GET /api/finance: concurrent loads compute once (gr_e5131n0dob)", () => {
+  it("three loads of the Bank page at once run finance, cash and the spend tree once; the drill-down reuses the tree", async () => {
+    const { app, world } = await setup();
+    const c0 = world.bank.reads.cache.computed;
+    const urls = ["/api/finance", "/api/finance", "/api/finance", "/api/finance/spend?window=7d", "/api/finance/spend?window=7d"];
+    const res = await Promise.all(urls.map((u) => json(app, "GET", u)));
+    expect(res.every((r) => r.status === 200)).toBe(true);
+    expect(res[0].body).toEqual(res[2].body);
+    expect(world.bank.reads.cache.computed - c0).toBe(4); // finance, cash, spendTree, spend:7d
+    const top = res[3].body.rows.find((r: any) => r.kind === "building");
+    if (top) await json(app, "GET", `/api/finance/spend/building/${top.id}`);
+    expect(world.bank.reads.cache.computed - c0).toBe(4);
+  });
+});

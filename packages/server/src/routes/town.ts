@@ -588,10 +588,11 @@ export async function townRoutes(app: FastifyInstance) {
   // public, read-only: total received, used, expired, left, overdrawn and a 30-day projection (docs/bank.md "Finance")
   // `free`: the town-wide free tokens (docs/how-work-gets-done.md §7; core free-tokens.ts), the one number exploration reads
   // `cash` + `cashCheck` (gr_qggxximtru step 2): the last 30 days in cash (plans prorated, API-key sessions at list price, the Fly estimate as /api/finance/fly prices it)
+  // every /api/finance read goes through world.bank.reads (core finance-cache.ts, gr_e5131n0dob): computed once per ledger stamp and 30 s
   app.get("/api/finance", async () => {
     const now = new Date();
     const { desks, townOnFly, hosted } = flyArgs();
-    return { ...world.bank.finance(now), free: world.bank.freeTokens?.() ?? null, ...world.bank.cash(desks, townOnFly, { capUsdPerDay: desks.billCapUsd, hosted }, now) };
+    return { ...world.bank.reads.finance(now), free: world.bank.freeTokens?.() ?? null, ...world.bank.reads.cash(desks, townOnFly, { capUsdPerDay: desks.billCapUsd, hosted }, now) };
   });
   // public, read-only: `used` by building → grant → assignment from the sessions table; rows sum to used (gr_8gtgmd828o)
   // ?window=today|7d (default today) picks the window of `byLaneKind`, the lane × token-kind table (gr_lwgus14rd2 step 1); every other field is all-time
@@ -601,14 +602,14 @@ export async function townRoutes(app: FastifyInstance) {
     const window = req.query.window ?? "today";
     if (!(LANE_KIND_WINDOWS as readonly string[]).includes(window)) throw badRequest(`window must be one of ${LANE_KIND_WINDOWS.join(", ")}`);
     const now = new Date();
-    const spend = world.bank.spend(now, window as LaneKindWindow);
+    const spend = world.bank.reads.spend(now, window as LaneKindWindow);
     // `managerShares` (gr_064fmkq31s step 1): the same window's manage sessions split onto the jobs they worked + upkeep + 1:1s
     return { ...spend, rows: spendTopRows(spend.rows), managerShares: townManagerShares(world, spend.managerWakes.from, now) };
   });
   // public, read-only (gr_8c049oph8k, kr_atq5i6ew8o): one building's row of /api/finance/spend with its whole subtree (grants → steps → assignments,
   // its "Not under a grant" lanes); the Bank's Spending drill-down and a building's Grants tab fetch it when they open the building
   app.get<{ Params: Params }>("/api/finance/spend/building/:id", async (req) => {
-    const row = spendBuildingRow(world.bank.spend(new Date()).rows, req.params.id);
+    const row = spendBuildingRow(world.bank.reads.spendTree(new Date()).rows, req.params.id);
     if (!row) throw new AppError("not_found", "No building with that id has spent tokens.");
     return { row };
   });
@@ -616,19 +617,19 @@ export async function townRoutes(app: FastifyInstance) {
   // the meeting's id and its notes doc's summed; the meeting panel's "Work asked for here" line
   app.get<{ Params: Params }>("/api/meetings/:id/cost", async (req) => {
     const m = world.meetings.require(req.params.id, "meeting");
-    return { cost: world.bank.sourceCost(m.notesDocId ? [m.id, m.notesDocId] : [m.id]) };
+    return { cost: world.bank.reads.sourceCost(m.notesDocId ? [m.id, m.notesDocId] : [m.id]) };
   });
   // public, read-only: what the tokens bought (gr_9rd03fus6j; docs/bank.md "What the tokens bought"): every grant closed in the last
   // ?days= days (default 30, 1-365) with its tokens (its rows of /api/finance/spend) and its shipped titles; boughtCheck re-adds the rows
   app.get<{ Querystring: { days?: string } }>("/api/finance/bought", async (req) => {
     const days = req.query.days === undefined ? undefined : Number(req.query.days);
     if (days !== undefined && !(Number.isInteger(days) && days >= 1 && days <= 365)) throw badRequest("days must be a whole number from 1 to 365");
-    return world.bank.bought(days);
+    return world.bank.reads.bought(days);
   });
   // public, read-only: what the town has promised and to whom (gr_m0gfmbtvte; docs/bank.md "Spoken for"): every claim the free-tokens walk counts
   // (funded grants, retainers, exploration reservations, proposals' asks) with its building, ceiling, spent and left; claimsCheck re-adds each kind to `free`
   app.get("/api/finance/claims", async () => townClaims(world));
-  app.get("/api/finance/sources", async () => world.bank.sources());
+  app.get("/api/finance/sources", async () => world.bank.reads.sources());
   // public, read-only: the Bank's ledger as two CSV files a stranger re-adds in a spreadsheet (gr_igal9x7xnx; docs/bank.md
   // "The ledger as CSV"): every session with the adj. tokens booked for it, every Bank credit; /api/finance ledgerCheck says what they sum to
   app.get<{ Params: { file: string } }>("/api/finance/ledger/:file", async (req, reply) => {
@@ -641,7 +642,7 @@ export async function townRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { days?: string } }>("/api/finance/fly", async (req) => {
     const { desks, townOnFly, hosted } = flyArgs();
     const days = req.query.days ? Number(req.query.days) : undefined;
-    return world.bank.fly(desks, townOnFly, { capUsdPerDay: desks.billCapUsd, windowDays: Number.isFinite(days) ? days : undefined, hosted });
+    return world.bank.reads.fly(desks, townOnFly, { capUsdPerDay: desks.billCapUsd, windowDays: Number.isFinite(days) ? days : undefined, hosted });
   });
 
   app.post("/api/bank/inputs", async (req, reply) => {
