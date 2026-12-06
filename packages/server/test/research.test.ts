@@ -1,6 +1,7 @@
 /** UX research mode, the friend link (gr_00h0bqmpiv step 1): mint, open once, consent, guest rights, refusals. */
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerVisitor } from "@muster-town/core";
 import { json as rawJson, seededApp } from "./helpers.ts";
 import type { FastifyInstance } from "fastify";
 
@@ -38,6 +39,11 @@ describe("research links", () => {
       expect(first.body).toContain("Hi Sam, before you start");
       expect(first.body).toContain("What is recorded");
       expect(first.body).toContain('action="/research/decline"');
+      // who sees it (ak_7fug8o7bqd): the admins and the collective's AI agents; quotes without the name; the recording not public
+      expect(first.body).toContain("The admins of this collective, and its AI agents.");
+      expect(first.body).toContain("Short quotes, without your name, may appear in a report inside the town.");
+      expect(first.body).toContain("The recording itself is not public.");
+      expect(first.body).not.toContain("Only the admins");
       const guest = cookieOf(first.headers["set-cookie"]);
 
       // the guest: no GitHub, the town visitor role only, no admin, no interact
@@ -163,6 +169,16 @@ describe("research links", () => {
       expect(Date.parse(one.body.transcript[1].at)).toBeGreaterThanOrEqual(Date.parse(one.body.transcript[0].at));
       const member = t.world.ops.createUser("Member").token;
       expect((await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: { authorization: `Bearer ${member}` } })).status).toBe(403);
+      // a resident agent (a manager or its fork) reads the same transcript without a human click; a visitor's agent cannot
+      const resident = t.world.tokens.create("agent", t.seed.manager!.id);
+      const asAgent = await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: { authorization: `Bearer ${resident}` } });
+      expect(asAgent.status).toBe(200);
+      expect(asAgent.body.transcript.map((l: { speaker: string }) => l.speaker)).toEqual(["friend", "guide", "friend", "note"]);
+      expect((await json(t.app, "GET", "/api/research", { headers: { authorization: `Bearer ${resident}` } })).status).toBe(200);
+      const memberId = t.world.tokens.resolve(member)!.id;
+      const visitor = registerVisitor(t.world, memberId, { name: "Member's agent" }).token;
+      expect((await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: { authorization: `Bearer ${visitor}` } })).status).toBe(403);
+      expect((await json(t.app, "GET", "/api/research", { headers: { authorization: `Bearer ${visitor}` } })).status).toBe(403);
       // a member with no research session cannot ask
       expect((await json(t.app, "POST", "/api/research/guide", { headers: { authorization: `Bearer ${member}` }, body: { text: "hi" } })).status).toBe(404);
       // after Stop the guide is off

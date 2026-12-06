@@ -2,6 +2,7 @@ import { AppError, RESEARCH_CHUNK_MAX_BYTES } from "@muster-town/core";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { parse, requireUser } from "../context.ts";
+import { requireResearchReader } from "../research.ts";
 
 const StartInput = z.object({ clientStartMs: z.number().optional(), rttMs: z.number().min(0).max(600_000).optional() });
 const ChunkInput = z.object({
@@ -16,7 +17,7 @@ const privateReply = (reply: FastifyReply) => reply.header("cache-control", "pri
 /**
  * UX research recordings (grant gr_oi1nj61b6t, core research-recordings.ts). Onboarding's gr_00h0bqmpiv owns the sessions
  * themselves (`/api/research`, `/api/research/:id`, links, consent); these routes are only the recording beside them. Writes: only the friend the research session names,
- * while it is consented (anyone else 403). Reads: admins only (`requireAdmin`), never cached.
+ * while it is consented (anyone else 403). Reads: an admin or a resident agent of this collective (`requireResearchReader`, research.ts), never cached.
  */
 export async function researchRecordingRoutes(app: FastifyInstance) {
   const world = app.world;
@@ -37,15 +38,13 @@ export async function researchRecordingRoutes(app: FastifyInstance) {
   });
 
   app.get("/api/research/recordings", async (req, reply) => {
-    const user = requireUser(req);
-    world.permissions.requireAdmin({ kind: "user", id: user.id }, "Only an admin can see research sessions.");
+    requireResearchReader(world, req);
     const recordings = rec.list().map((m) => ({ ...m, userName: world.users.get(m.userId)?.name ?? null }));
     return privateReply(reply).send({ recordings });
   });
 
   app.get<{ Params: { id: string }; Querystring: { from?: string } }>("/api/research/:id/events", async (req, reply) => {
-    const user = requireUser(req);
-    world.permissions.requireAdmin({ kind: "user", id: user.id }, "Only an admin can see research sessions.");
+    requireResearchReader(world, req);
     const from = Number(req.query.from ?? 0);
     if (!Number.isInteger(from) || from < 0) throw new AppError("bad_request", "from: a chunk seq (0 or more)");
     return privateReply(reply).send(rec.events(req.params.id, from));
