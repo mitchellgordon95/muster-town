@@ -1,0 +1,1 @@
+- 2026-12-06 Prod (Cleo 1), gr_e5131n0dob step 2: finance reads keep their ledger rows (core ledger-rows.ts) and re-read only what changed; model prices memoized; row caches warmed 30 s after boot. Bench miss: /api/finance 1,100 → 150 ms at 5,000 sessions; byte-identical JSON at 5,000 and 20,000.

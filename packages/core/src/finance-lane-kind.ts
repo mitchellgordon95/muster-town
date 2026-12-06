@@ -170,7 +170,8 @@ export function spendByLaneKind(inp: LaneKindInputs, window: LaneKindWindow, now
 export function townSpendByLaneKind(repos: Repos, window: LaneKindWindow, now = new Date(), assignments = repos.assignments.all()): SpendByLaneKind {
   const { from } = laneKindWindow(window, now);
   return spendByLaneKind({
-    sessions: repos.sessions.where("COALESCE(endedAt, startedAt) >= ?", [from]),
+    // the same rows from the finance reads' row cache when it is on (ledger-rows.ts): the table has no index on these columns, so SQL scans in rowid order too
+    sessions: repos.sessions.cachedRows()?.filter((s) => (s.endedAt ?? s.startedAt) >= from) ?? repos.sessions.where("COALESCE(endedAt, startedAt) >= ?", [from]),
     assignments,
     agents: repos.agents.columns<Pick<Agent, "id" | "buildingId">>(["id", "buildingId"]),
   }, window, now);
