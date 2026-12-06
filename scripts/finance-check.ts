@@ -477,6 +477,34 @@ async function boughtChecks(spend: Json): Promise<Check[]> {
 }
 
 /**
+ * What is spoken for (gr_m0gfmbtvte): GET /api/finance/claims's own check, its rows re-added by kind against its totals
+ * and against /api/finance `free` (a second read, so a session booking between the two is read again once).
+ */
+async function claimsChecks(): Promise<Check[]> {
+  const pair = async () => {
+    const [c, f] = await Promise.all([get("/api/finance/claims"), get("/api/finance")]);
+    const rows: Json[] = c.rows ?? [];
+    const by = (k: string) => sum(rows.filter((r) => r.kind === k).map((r) => Number(r.left)));
+    return { c, f, rows, by };
+  };
+  let p = await pair();
+  if (p.by("funded") !== Number(p.f.free?.fundedRemainingTokens)) p = await pair();
+  const { c, f, rows, by } = p;
+  const free = f.free ?? {};
+  const t = c.totals ?? {};
+  return [
+    flag("claimsCheck", c.claimsCheck?.ok, `ok ${c.claimsCheck?.ok} (${c.claimsCheck?.identity})`),
+    eq("claims funded", "Σ funded rows' left", by("funded"), "finance.free.fundedRemainingTokens", Number(free.fundedRemainingTokens)),
+    eq("claims retainers", "Σ retainer rows' left", by("retainer"), "finance.free.retainerTokens", Number(free.retainerTokens)),
+    eq("claims reserved", "Σ reserved rows' left", by("reserved"), "finance.free.reservedTokens", Number(free.reservedTokens)),
+    eq("claims asks", "Σ ask rows' left", by("ask"), "finance.free.openAsksTokens", Number(free.openAsksTokens)),
+    eq("claims total", "Σ rows' left", sum(rows.map((r) => Number(r.left))), "claims.totals.all.tokens", Number(t.all?.tokens)),
+    flag("claims past ceiling", rows.every((r) => r.pastCeiling === (r.kind === "funded" && r.ceiling != null && Number(r.spent) > Number(r.ceiling))),
+      `${rows.filter((r) => r.pastCeiling).length} of ${rows.filter((r) => r.kind === "funded").length} funded grants past their ceiling, each = spent > ceiling`),
+  ];
+}
+
+/**
  * GET /api/finance/spend sends the top-level rows only, each with `childCount` (gr_8c049oph8k): fetch each building's tree
  * (GET /api/finance/spend/building/:id) and splice it in, so the checks below walk the whole tree as before.
  */
@@ -507,6 +535,7 @@ async function main(): Promise<number> {
   if (s.grants) result.push(...await grantSessionChecks(s));
   const lk7d = (await get("/api/finance/spend?window=7d").catch(() => ({}))).byLaneKind;
   result.push(...await ledgerChecks().catch((e: Error) => [flag("ledger CSVs", false, e.message)]));
+  result.push(...await claimsChecks().catch((e: Error) => [flag("what is spoken for", false, e.message)]));
   result.push(...await boughtChecks(s).catch((e: Error) => [flag("what the tokens bought", false, e.message)]));
   result.push(...laneKindChecks("today", s.byLaneKind), ...laneKindChecks("7d", lk7d), ...wakeChecks(s.managerWakes, lk7d));
   console.log(`${base}: commit ${String(health.commit).slice(0, 7)}${round > 1 ? `, round ${round} of 3` : ""}`);
