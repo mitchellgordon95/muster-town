@@ -22,6 +22,8 @@ import type { Holder, Permissions } from "./permissions.ts";
 import type { Repos } from "./store.ts";
 import { newId, nowIso } from "./util.ts";
 import { FinanceCache } from "./finance-cache.ts";
+import { LedgerRows } from "./ledger-rows.ts";
+import type { Table } from "./table.ts";
 import type { DB } from "./db.ts";
 import { computeTokenMix, mixWindow } from "./token-mix.ts";
 
@@ -65,19 +67,37 @@ export const TOKEN_PRICES: readonly { family: string; match: RegExp; usdPerMTok:
 /** What a model nobody recognizes is priced at: Opus 5.5 (and the caller should say so: see `isKnownModel`). */
 const FALLBACK_PRICE = TOKEN_PRICES[2];
 
+/** tokenPrices by model id: the finance reads price every session and debit, and the regex walk was a third of their cost (gr_e5131n0dob). Frozen: callers read it. */
+const PRICE_MEMO = new Map<string, { family: string; known: boolean; usdPerMTok: TokenCounts }>();
+const WEIGHT_MEMO = new Map<string, TokenCounts>();
+/** One counter as countsOf rounds it: a whole number, never negative. */
+const cnt = (v: number | undefined): number => Math.max(0, Math.round(v ?? 0));
+
 /** The list prices for a model id (USD / MTok); an unknown or missing model gets Opus 5.5's. */
 export function tokenPrices(model: string | null | undefined): { family: string; known: boolean; usdPerMTok: TokenCounts } {
-  const m = (model ?? "").toLowerCase();
-  const hit = m ? TOKEN_PRICES.find((p) => p.match.test(m)) : undefined;
-  return { ...(hit ?? FALLBACK_PRICE), known: !!hit };
+  const key = model ?? "";
+  let r = PRICE_MEMO.get(key);
+  if (!r) {
+    const m = key.toLowerCase();
+    const hit = m ? TOKEN_PRICES.find((p) => p.match.test(m)) : undefined;
+    r = Object.freeze({ family: (hit ?? FALLBACK_PRICE).family, known: !!hit, usdPerMTok: Object.freeze({ ...(hit ?? FALLBACK_PRICE).usdPerMTok }) });
+    if (PRICE_MEMO.size < 1000) PRICE_MEMO.set(key, r);
+  }
+  return r;
 }
 
 const isKnownModel = (model: string | null | undefined): boolean => tokenPrices(model).known;
 
 /** Each counter's weight in output tokens: its list price over the model's output price (output itself is 1). */
 export function tokenWeights(model: string | null | undefined): TokenCounts {
-  const p = tokenPrices(model).usdPerMTok;
-  return { input: p.input / p.output, output: 1, cacheRead: p.cacheRead / p.output, cacheWrite5m: p.cacheWrite5m / p.output, cacheWrite1h: p.cacheWrite1h / p.output };
+  const key = model ?? "";
+  let w = WEIGHT_MEMO.get(key);
+  if (!w) {
+    const p = tokenPrices(model).usdPerMTok;
+    w = Object.freeze({ input: p.input / p.output, output: 1, cacheRead: p.cacheRead / p.output, cacheWrite5m: p.cacheWrite5m / p.output, cacheWrite1h: p.cacheWrite1h / p.output });
+    if (WEIGHT_MEMO.size < 1000) WEIGHT_MEMO.set(key, w);
+  }
+  return w;
 }
 
 /**
@@ -85,14 +105,15 @@ export function tokenWeights(model: string | null | undefined): TokenCounts {
  * output + Σ weight(model, kind) × count, rounded. Derived wherever it's shown; never stored.
  */
 export function adjustedOutputTokens(model: string | null | undefined, counts: Partial<TokenCounts>): number {
-  const w = tokenWeights(model), c = countsOf(counts);
-  return Math.round(c.output + w.input * c.input + w.cacheRead * c.cacheRead + w.cacheWrite5m * c.cacheWrite5m + w.cacheWrite1h * c.cacheWrite1h);
+  // countsOf's rounding, inline: this runs for every session and debit of a finance read, and the object was its garbage
+  const w = tokenWeights(model), c = counts;
+  return Math.round(cnt(c.output) + w.input * cnt(c.input) + w.cacheRead * cnt(c.cacheRead) + w.cacheWrite5m * cnt(c.cacheWrite5m) + w.cacheWrite1h * cnt(c.cacheWrite1h));
 }
 
 /** What the counters cost at list price, USD. */
 export function listCostUsd(model: string | null | undefined, counts: Partial<TokenCounts>): number {
-  const p = tokenPrices(model).usdPerMTok, c = countsOf(counts);
-  return (c.input * p.input + c.output * p.output + c.cacheRead * p.cacheRead + c.cacheWrite5m * p.cacheWrite5m + c.cacheWrite1h * p.cacheWrite1h) / 1e6;
+  const p = tokenPrices(model).usdPerMTok, c = counts;
+  return (cnt(c.input) * p.input + cnt(c.output) * p.output + cnt(c.cacheRead) * p.cacheRead + cnt(c.cacheWrite5m) * p.cacheWrite5m + cnt(c.cacheWrite1h) * p.cacheWrite1h) / 1e6;
 }
 
 /**
@@ -986,7 +1007,8 @@ export class Bank {
     // The sessions that could fall in the window (ended in it, or still running) are read once for the split and the limits.
     const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
     const windowFrom = new Date(midnight - (FINANCE_DAILY_DAYS - 1) * 86_400_000).toISOString();
-    const sessions = this.repos.sessions.where("COALESCE(endedAt, startedAt) >= ? OR endedAt IS NULL", [windowFrom]);
+    // the same rows as `COALESCE(endedAt, startedAt) >= windowFrom OR endedAt IS NULL`, in rowid order, from the one full read
+    const sessions = allSessions.filter((s) => (s.endedAt ?? s.startedAt) >= windowFrom || s.endedAt == null);
     const assignments = this.repos.assignments.all();
     const { split, byDay } = financeSplit({ sessions, assignments }, now, FINANCE_DAILY_DAYS);
     // the Balance tab's "Day by day" chart (finance-daily.ts, gr_epbcgb0hvs): Bank debits and credits per UTC day, by building
@@ -1240,8 +1262,11 @@ export class Bank {
  */
 export class FinanceReads {
   readonly cache: FinanceCache;
+  /** the five ledger tables' rows, parsed once and kept in step (ledger-rows.ts, step 2): a miss reads only what changed */
+  readonly rows: LedgerRows;
   constructor(private readonly bank: Bank, private readonly repos: Repos, private readonly events: EventLog, db: DB) {
-    this.cache = new FinanceCache(db);
+    this.rows = new LedgerRows(db, [repos.sessions, repos.bankDebits, repos.usage, repos.bankCredits, repos.assignments] as unknown as Table<object, object>[]);
+    this.cache = new FinanceCache(db, undefined, (f) => this.rows.scope(f));
   }
   finance(now = new Date()): ReturnType<Bank["finance"]> {
     return this.cache.get("finance", now, () => this.bank.finance(now));

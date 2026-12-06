@@ -152,7 +152,7 @@ export function townManagerWakes(repos: Repos, events: EventLog, now = new Date(
   const { from } = wakeWindow(now);
   const since = new Date(Date.parse(from) - DAY).toISOString();
   return managerWakes({
-    sessions: repos.sessions.where("purpose = 'manage' AND COALESCE(endedAt, startedAt) >= ?", [from]),
+    sessions: repos.sessions.cachedRows()?.filter((s) => s.purpose === "manage" && (s.endedAt ?? s.startedAt) >= from) ?? repos.sessions.where("purpose = 'manage' AND COALESCE(endedAt, startedAt) >= ?", [from]),
     // a wake ending in the window may have started up to a day before it
     docs: repos.docs.where("decidedBy IS NOT NULL AND decidedAt >= ?", [since]),
     agents: repos.agents.columns<Pick<Agent, "id" | "buildingId">>(["id", "buildingId"]),
