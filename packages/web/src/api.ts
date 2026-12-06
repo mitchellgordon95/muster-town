@@ -8,7 +8,7 @@ import type {
   AccessRequest, AccessRequestView, CaptainRequest, CaptainRequestView, Agent, Allocation, Assignment, AssignmentCard, AuthMe, BlockedAssignment, BuildingStats, ScheduleView, RedeployLive, Building, BuildingDefaults, ClientMessage, MapLayout, DesksConfig, Doc, Event, Lot, Meeting, MeetingFocusKind, Place, Role, Membership, SessionSlots, Tile,
   ServerMessage, SessionView, TokenCounts, TokenMix, LedgerCutoff, CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput,
   ReviewInput, PinInput, PinView, SkillView, PutSecretInput, SecretView, WorkInput, DonateInput, AddBankInput, BankInput, AddBankFee, BankFee, CreateMeetingInput, DocState, DocType, Mailbox, Permission, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, GrantView, KeyResult, UpdateKeyResultInput, Stoplight,
-  Ask, AskType, Notice, NoticeKind, StepCalibration, StepSize, StepSizeTable,
+  Ask, AskType, FeedNotice, Notice, NoticeKind, StepCalibration, StepSize, StepSizeTable,
   GoalTreeNode, Goal, GoalProposal, GoalSpend, GoalProduced, QueueBoard, IntrayRoutes, CreateGoalInput, UpdateGoalInput, RetireGoalInput, DecideGoalProposalInput, ChangeGoalInput, ReviewKeyResultInput, GoalChangeView, FreeTokens,
 } from "@muster-town/schema";
 import { grantPricingOf } from "@muster-town/schema";
@@ -100,7 +100,9 @@ export interface ResearchSessionAdmin {
   status: "invited" | "consented" | "declined" | "ended"; consentedAt: string | null; declinedAt: string | null; endedAt: string | null;
 }
 /** One line of a research session's transcript (gr_00h0bqmpiv step 2): the friend's question, the guide's answer or a note. */
-export interface GuideLine { at: string; speaker: "friend" | "guide" | "note"; text: string; screen?: string | null }
+export interface GuideLine { at: string; speaker: "friend" | "guide" | "note"; text: string; screen?: string | null; voice?: boolean }
+/** How the mic talks to the guide (step 3): "live" = a speech service call (the town has the key), "browser" = the browser's own speech. */
+export type GuideVoice = "live" | "browser";
 export interface UploadedMedia { media: { id: string; url: string; mime: string; bytes: number }; markdown: string }
 export interface DocQuery { state?: DocState; type?: DocType; buildingId?: string; q?: string; limit?: number }
 export interface CabinetQuery { type?: DocType; authorId?: string; limit?: number }
@@ -359,6 +361,32 @@ export interface ManagerWakes {
   buildings: Record<string, { days: (ManagerWakeLine & { day: string })[]; total: ManagerWakeLine }>;
   total: ManagerWakeLine; manageTokens: number;
   check: { ok: boolean; diff: number; identity: string };
+}
+/** One row of `GET /api/finance/bought` (gr_9rd03fus6j): a grant closed in the window, what it cost and what it shipped. */
+export interface BoughtRow {
+  id: string; title: string; buildingId: string | null; building: string | null;
+  outcome: string | null; outcomeGroup: "done" | "cut"; closedAt: string;
+  /** adjusted tokens its sessions used, all time: Σ its grant rows of /api/finance/spend */
+  tokens: number; grantTokens: number | null;
+  shipped: { title: string; at: string }[];
+  /** only when it has no shipped notice: its met key results stand in */
+  keyResultsMet: { text: string; unverified: boolean }[];
+  boughtBy: "shipped" | "key-results" | "nothing";
+  krCounts: { met: number; missed: number; claimed: number; open: number; unverified?: number };
+}
+/** `GET /api/finance/bought` (public, gr_9rd03fus6j): every grant closed in the last `days` days, most recent first; boughtCheck ties the rows to /api/finance/spend. */
+export interface FinanceBought {
+  days: number; from: string; to: string;
+  rows: BoughtRow[];
+  totals: {
+    grants: number; tokens: number;
+    done: { count: number; tokens: number }; cut: { count: number; tokens: number };
+    shippedItems: number;
+    byBoughtBy: Record<BoughtRow["boughtBy"], { count: number; tokens: number }>;
+  };
+  requests: { done: number };
+  boughtCheck: { ok: boolean; diff: number; rowsSum: number; spendSum: number; outcomeDiff: number; identity: string };
+  at: string;
 }
 /** `GET /api/finance/spend` (public) — core's FinanceSpend: `used` by building → grant → assignment; the top-level rows sum to `used`. */
 export interface FinanceSpend {
@@ -733,7 +761,7 @@ export interface Api {
   /** POST /api/asks/:id/defer: park an ask behind an event */
   deferAsk(id: string, until: string): Promise<AskView>;
   /** GET /api/notices: the feed, newest first; [] from a server without it */
-  notices(q?: { building?: string; goal?: string; kind?: NoticeKind; limit?: number }): Promise<Notice[]>;
+  notices(q?: { building?: string; goal?: string; kind?: NoticeKind; limit?: number }): Promise<FeedNotice[]>;
   /** PUT /api/town/defaults (admin): the step-size table, oversell and the two exploration defaults */
   setGrantPricing(patch: GrantPricingPatch): Promise<GrantPricing>;
   /** GET /api/town/pricing: the table, oversell and the cached calibration (admins: the planning desk's Step sizes tab) */
@@ -781,9 +809,13 @@ export interface Api {
   /** POST /api/research/end: the research guest stops their session (the research bar's Stop) */
   endResearch(): Promise<void>;
   /** GET /api/research/guide: the research guest's own chat with the guide */
-  guideChat(): Promise<GuideLine[]>;
-  /** POST /api/research/guide: ask the guide; resolves with the question's line and the answer's */
-  askGuide(text: string, screen: string): Promise<GuideLine[]>;
+  guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice }>;
+  /** POST /api/research/guide: ask the guide (`voice`: the browser's speech wrote it down); resolves with the question's line and the answer's */
+  askGuide(text: string, screen: string, voice?: boolean): Promise<GuideLine[]>;
+  /** POST /api/research/voice: turn live voice on; a client key good for a minute to open the speech call */
+  startVoice(screen: string): Promise<{ clientKey: string; model: string }>;
+  /** POST /api/research/voice/lines: one side of the live call, as written down, into the transcript */
+  voiceLine(speaker: "friend" | "guide", text: string, screen: string): Promise<void>;
   /** GET /api/research/:id (an admin): the session's transcript, with what the friend had on screen */
   researchTranscript(id: string): Promise<GuideLine[]>;
   /** GET /api/research/recordings (an admin): every recording, newest first (gr_oi1nj61b6t) */
@@ -926,6 +958,8 @@ export interface Api {
   financeSpend(window?: "today" | "7d"): Promise<FinanceSpend>;
   /** one building's row of the spend tree with all its children (gr_8c049oph8k) */
   financeSpendBuilding(buildingId: string): Promise<{ row: SpendNode }>;
+  /** public: every grant closed in the last 30 days, its cost and what it shipped (gr_9rd03fus6j) */
+  financeBought(): Promise<FinanceBought>;
   /** public: where the tokens came from, per input (dated credits) and per donation; sums to /api/finance total */
   financeSources(): Promise<FinanceSources>;
   /** public: the Fly.io hosting estimate per day and per building (desk sessions' wall time at list price + the town Machine) */
@@ -1111,7 +1145,7 @@ class HttpApi implements Api {
   async decideAsk(id: string, decision: string, fields: Omit<In<typeof DecideAskInput>, "decision"> = {}) { const { note, ...rest } = fields; return (await this.post<{ ask: AskView }>(`/api/asks/${encodeURIComponent(id)}/decide`, { decision, ...rest, ...(note?.trim() ? { note: note.trim() } : {}) })).ask; }
   async deferAsk(id: string, until: string) { return (await this.post<{ ask: AskView }>(`/api/asks/${encodeURIComponent(id)}/defer`, { until })).ask; }
   async notices(q: { building?: string; goal?: string; kind?: NoticeKind; limit?: number } = {}) {
-    try { return (await this.get<{ notices?: Notice[] }>(`/api/notices${qs({ building: q.building, goal: q.goal, kind: q.kind, limit: q.limit })}`)).notices ?? []; }
+    try { return (await this.get<{ notices?: FeedNotice[] }>(`/api/notices${qs({ building: q.building, goal: q.goal, kind: q.kind, limit: q.limit })}`)).notices ?? []; }
     catch (e) { if (e instanceof ApiError && e.status === 404) return []; throw e; }
   }
   async pricing() { return this.get<PricingRead>("/api/town/pricing"); }
@@ -1154,8 +1188,10 @@ class HttpApi implements Api {
   async researchSessions() { return (await this.get<{ sessions?: ResearchSessionAdmin[] }>("/api/research")).sessions ?? []; }
   makeResearchLink(friendName: string) { return this.post<{ url: string; session: ResearchSessionAdmin }>("/api/research/links", { friendName }); }
   async endResearch() { await this.post("/api/research/end", {}); }
-  async guideChat() { return (await this.get<{ lines?: GuideLine[] }>("/api/research/guide")).lines ?? []; }
-  async askGuide(text: string, screen: string) { return (await this.post<{ lines?: GuideLine[] }>("/api/research/guide", { text, screen })).lines ?? []; }
+  async guideChat() { const r = await this.get<{ lines?: GuideLine[]; voice?: GuideVoice }>("/api/research/guide"); return { lines: r.lines ?? [], voice: r.voice ?? "browser" }; }
+  async askGuide(text: string, screen: string, voice = false) { return (await this.post<{ lines?: GuideLine[] }>("/api/research/guide", { text, screen, voice })).lines ?? []; }
+  startVoice(screen: string) { return this.post<{ clientKey: string; model: string }>("/api/research/voice", { screen }); }
+  async voiceLine(speaker: "friend" | "guide", text: string, screen: string) { await this.post("/api/research/voice/lines", { speaker, text, screen }); }
   async researchTranscript(id: string) { return (await this.get<{ transcript?: GuideLine[] }>(`/api/research/${encodeURIComponent(id)}`)).transcript ?? []; }
   async researchRecordings() { return (await this.get<{ recordings?: ResearchRecording[] }>("/api/research/recordings")).recordings ?? []; }
   researchEvents(id: string, from: number) { return this.get<ResearchEventsPage>(`/api/research/${encodeURIComponent(id)}/events?from=${from}`); }
@@ -1271,6 +1307,7 @@ class HttpApi implements Api {
   async financeSpend(window?: "today" | "7d") { return this.get<FinanceSpend>(`/api/finance/spend${window ? `?window=${window}` : ""}`); }
   async financeSpendBuilding(buildingId: string) { return this.get<{ row: SpendNode }>(`/api/finance/spend/building/${encodeURIComponent(buildingId)}`); }
   async financeSources() { return this.get<FinanceSources>("/api/finance/sources"); }
+  async financeBought() { return this.get<FinanceBought>("/api/finance/bought"); }
   async financeFly() { return this.get<FinanceFly>("/api/finance/fly"); }
   async bankStreams() { return this.get<BankStreams>("/api/bank/streams"); }
   async addBankInput(i: In<typeof AddBankInput>) { return unwrap<BankInput>(await this.post("/api/bank/inputs", i), "input"); }

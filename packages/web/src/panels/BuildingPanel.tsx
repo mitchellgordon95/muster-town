@@ -12,7 +12,7 @@ import { Meter } from "./AgentPanel";
 import { ADJ_HINT, Act, Empty, ErrorLine, Field, KV, NumberInput, Pill, Section, fmtTokens, timeAgo, usd, useLoad } from "./ui";
 import { repeatLabel, runsAtLabel } from "../format";
 import { layoutEdit } from "../map/layoutEdit";
-import { canTalkAtTownHall, canTalkToManager, openOneOnOne, openPlanner, secretaryOf } from "./oneOnOne";
+import { canTalkAtTownHall, canTalkToManager, openOneOnOne, planOnTree, plannerOf, secretaryOf } from "./oneOnOne";
 import { UNBLOCK_LINE, blockedLabel } from "./keyResults";
 import { GoalTabsSummary, GoalsTab, GrantsTab } from "./GoalsTab";
 import { GoalPicker, goalPath, useGoalTree } from "./GoalPicker";
@@ -142,7 +142,7 @@ function Overview({ b }: { b: SnapshotBuilding }) {
         ] : [
           // the Town Hall is the humans' (1:1 mt_1vs893enaw decision 2): its manager is the root goal's captain; its agents are staff
           ["Manager", <>the root goal's captain{rootCaptain ? <>: <b>{rootCaptain}</b></> : null}. The decision queue at the hydrant is the humans'.</>],
-          ["Staff", <TownHallStaff hallId={b.id} planner={b.managerAgentId ? agents[b.managerAgentId] : undefined} secretary={secretary} />],
+          ["Staff", <TownHallStaff hallId={b.id} planner={plannerOf(agents, b.id) ?? undefined} secretary={secretary} />],
         ]) as [string, ReactNode][],
       ]} />
     </>
@@ -156,7 +156,7 @@ export function TownHallStaff({ hallId, planner, secretary }: { hallId: string; 
   if (!live && !secretary) return <>none yet</>;
   return (
     <span className="actions">
-      {live ? (can ? <Act small run={() => openPlanner()} title="Plan the goal tree with it: goal changes and reorgs">Talk to {live.name}</Act> : <span>{live.name} (plans the goal tree)</span>) : null}
+      {live ? (can ? <Act small run={planOnTree} title="Plan the goal tree with it: goal changes and reorgs">Talk to {live.name}</Act> : <span>{live.name} (plans the goal tree)</span>) : null}
       {secretary ? (can ? <Act small run={() => openOneOnOne(hallId, { agentId: secretary.id })} title="It ranks your asks and writes the money slate; in a 1:1 it does a decision you say in your own words">Talk to {secretary.name}</Act> : <span>{secretary.name} (ranks your asks)</span>) : null}
     </span>
   );

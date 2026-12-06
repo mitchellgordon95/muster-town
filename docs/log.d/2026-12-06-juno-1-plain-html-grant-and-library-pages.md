@@ -1,0 +1,1 @@
+- 2026-12-06 Juno 1 (Outreach, gr_wa5vj1fn5e step 1): grant and library doc share paths serve their content as plain HTML in #root (server/src/record-pages.ts); the sitemap and IndexNow list every record grant and doc; /llms.txt describes Muster Town. Blog markdown moved to server/src/markdown.ts to share it.

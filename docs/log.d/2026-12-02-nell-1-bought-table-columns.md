@@ -1,0 +1,1 @@
+- 2026-12-02 Nell 1 (gr_9rd03fus6j): the "What the tokens bought" table on the Spending tab no longer squeezes the grant title to one word per line; the shipped list wraps and the title column keeps a third of the width.

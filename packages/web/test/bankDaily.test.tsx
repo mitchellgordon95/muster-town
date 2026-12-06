@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DayLimits, Finance, FinanceDaily, FinanceSplit, FinanceUtilization, SplitWindow, UtilizationWindow, WindowLimits } from "../src/api";
-import { DailyChart, axisLabel, dailyCheckLine, dailyStacks, daySegments, dayLimitParts, deskPct, limitsCheckLine, limitsSentence, niceMax, splitCheckLine, splitSegments, splitSentence, utilizationCheckLine, utilizationSentence } from "../src/panels/BankDaily";
+import { DailyAbout, DailyChart, axisLabel, dailyCheckLine, dailyStacks, daySegments, dayLimitParts, deskPct, limitsCheckLine, limitsSentence, niceMax, splitCheckLine, splitSegments, splitSentence, utilizationCheckLine, utilizationSentence } from "../src/panels/BankDaily";
 
 const ids = ["a", "b", "c", "d", "e", "f"];
 const daily: FinanceDaily = {
@@ -176,7 +176,12 @@ describe("What held spending back", () => {
     const html = renderToStaticMarkup(<DailyChart f={{ daily: withLimits, dailyCheck: check, utilization, limitsCheck: { ok: true, diff: 0, overDays: 0, noEnd: 0, identity: "x" }, limitsNote: "Every day uses today's desks and today's cap." } as Finance} />);
     expect(html).toContain("What held spending back, last 7 days: Desks were busy 1% of the time. Exploration reached its 500,000-a-day cap on 6 of 7 days. Grant work ran on 5 days.");
     expect(html).toContain("Last 30 days: Desks were busy under 1% of the time.");
-    expect(html).toContain("Every day uses today&#x27;s desks and today&#x27;s cap.");
+    // The notes moved to the sidebar's folded "About this tab" (DailyAbout, as_mqk9n79me0): the centre column keeps the sentences.
+    expect(html).not.toContain("Every day uses today&#x27;s desks");
+    expect(html).not.toContain("do not roll over");
+    const about = renderToStaticMarkup(<DailyAbout f={{ utilization, limitsNote: "Every day uses today's desks and today's cap." } as Finance} />);
+    expect(about).toContain("What held spending back: Every day uses today&#x27;s desks and today&#x27;s cap.");
+    expect(about).toContain("Subscription tokens do not roll over");
     expect(html).toContain("<th>Limit</th>");
     expect(html).toContain("<td>desks busy under 1% (2.5 of 576 desk-hours); exploration cap reached at 14:05 UTC; grant work 40</td>");
     expect(html).toContain("2 assignments held now");

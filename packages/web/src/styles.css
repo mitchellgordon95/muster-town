@@ -1048,6 +1048,11 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .ge-tag.warn { background: color-mix(in srgb, var(--faint) 3%, var(--ink)); color: var(--warn); }
 .ge-tag.bad { background: color-mix(in srgb, var(--bad) 24%, var(--black)); color: var(--bad); }
 .ge-tag.prop { background: var(--ink); color: var(--gold); font-weight: 700; }
+/* the Goal tree's "Talk to the Planner": the sheet's one call to action, full size and bright (Mitchell missed the small one, 1:1 mt_4wj0m68404) */
+.goal-sheet .btn.ge-planner { padding: 8px 16px; font-size: var(--fs-md); font-weight: 700; background: var(--blue); border-color: color-mix(in srgb, var(--blue) 70%, var(--white)); color: var(--white); flex: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 35%, transparent); }
+.goal-sheet .btn.ge-planner:hover:not(:disabled) { background: color-mix(in srgb, var(--blue) 85%, var(--white)); }
+.goal-sheet .btn.ge-planner .glyph { width: 22px; height: 22px; image-rendering: pixelated; }
+@media (max-width: 700px) { .goal-sheet .sheet-head { flex-wrap: wrap; } .goal-sheet .btn.ge-planner { order: 3; flex: 1 1 100%; justify-content: center; } }
 .goal-sheet .decide-footer { border-top: none; padding-top: 2px; margin: 4px 0 0; gap: 6px; }
 .goal-sheet .decide-footer .btn, .goal-sheet .decide-footer .btn.sm { flex: none; padding: 4px 12px; font-size: var(--fs-md); min-height: 0; }
 .ge-goal { background: color-mix(in srgb, var(--green) 22%, var(--bg)); border: 1px solid color-mix(in srgb, var(--ok) 24%, var(--bg)); border-radius: var(--r); padding: 10px 13px; display: flex; flex-direction: column; gap: 4px; }
@@ -1110,6 +1115,10 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .bank-about .bank-note { margin: 0 0 10px; }
 .bank-about .bank-note > b { display: block; margin-bottom: 2px; }
 .bank-about .finance-terms { margin: 12px 0; }
+.bank-about-fold > summary { cursor: pointer; margin-bottom: 10px; }
+.bank-about-fold > summary > h4 { display: inline; margin-right: 6px; }
+.bank-about-lead { display: block; margin-top: 4px; line-height: 1.5; }
+.bank-about-fold[open] > summary { margin-bottom: 8px; }
 .bank-selected { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 
 /* the in-tray as a list (Mitchell's flag dc_2hllscunfx): one line per item */
@@ -1152,6 +1161,14 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .lane-kind-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lane-kind-table td, .lane-kind-table th { white-space: nowrap; }
 .lane-kind-scroll { overflow-x: auto; max-width: 100%; }
+.bought-summary { margin: 0 0 6px; } /* "What the tokens bought" atop the Spending tab (gr_9rd03fus6j) */
+.bought-table td.spend-tokens, .bought-table th:nth-child(2) { white-space: nowrap; vertical-align: top; }
+.bought-table td { vertical-align: top; }
+.bought-table td.bought-what, .bought-table th:nth-child(3) { text-align: left; }
+.bought-table td.bought-what { white-space: normal; } /* the shipped list wraps; the grant title keeps a readable column */
+.bought-table td.spend-name { width: 34%; min-width: 12em; overflow-wrap: break-word; }
+.bought-list { margin: 0; padding-left: 16px; }
+.bought-label { display: block; font-size: var(--fs-xs); }
 .directed-requests { margin-top: 12px; } /* "Asked for by humans" on the Spending tab (gr_k71b7b6px7) */
 .directed-requests-table { margin-top: 4px; }
 .directed-requests-table td:not(.spend-name), .directed-requests-table th { white-space: nowrap; }
@@ -1229,11 +1246,15 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .notice-title { font-weight: 600; margin: 4px 0 2px; }
 .notice-body p { margin: 0 0 4px; }
 .notice-task { font-size: var(--fs-sm); margin-bottom: 2px; }
+.notice-items { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.notice-item { border-left: 2px solid color-mix(in srgb, var(--green) 40%, var(--line)); padding-left: 8px; }
+.notice-item-title { font-weight: 600; font-size: var(--fs-sm); }
+.notice-item-body { font-size: var(--fs-sm); }
 .notice-refs { display: flex; flex-wrap: wrap; gap: 2px 0; margin-top: 4px; font-size: var(--fs-sm); }
 .notice-refs > * + *::before { content: "·"; margin: 0 6px; color: var(--muted); }
 .notice-picture { display: block; max-width: 100%; max-height: 240px; border-radius: 6px; margin-top: 6px; }
 .notices-filters { gap: 8px; margin-bottom: 8px; }
-.notices-filters select { flex: 1 1 140px; width: auto; }
+.notices-filters select { flex: 1 1 140px; width: auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .notices-list { display: flex; flex-direction: column; gap: 8px; }
 .pricing-table { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .pricing-cal { margin: 6px 0 0; padding-left: 18px; font-size: var(--fs-sm); }
