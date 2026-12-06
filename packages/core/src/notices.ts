@@ -7,7 +7,7 @@
  * `gate` is a grant's step gate: a step report whose forecast is within the ceiling (`fileForecast`, grant-forecast.ts;
  * past it the forecast is recorded on the grant and its events, and asks nothing: the hold at the ceiling is the only gate). Nothing here asks or decides anything.
  */
-import { grantName, NoticeKind, Notice, ROOT_GOAL_ID, type Assignment, type Grant, type KeyResult } from "@muster-town/schema";
+import { grantName, NoticeKind, Notice, ROOT_GOAL_ID, type FeedNotice, type Assignment, type Grant, type KeyResult } from "@muster-town/schema";
 import { badRequest } from "./errors.ts";
 import { utcDate } from "./time.ts";
 import { newId, nowIso } from "./util.ts";
@@ -36,8 +36,19 @@ export function goalNoticeWhere(world: World, goalId: string): { sql: string; ar
   return goalId === ROOT_GOAL_ID ? { sql: `(${sql} OR goalId IS NULL)`, args: ids } : { sql, args: ids };
 }
 
-/** `GET /api/notices`: newest first, filtered by building, goal (with its whole subtree) and kind; at most `limit` (default 50, at most 200). */
-export function listNotices(world: World, f: { building?: string; goal?: string; kind?: string; limit?: number } = {}): Notice[] {
+/**
+ * A shipped notice whose grant has a closed-loop card (gr_p875127exg step 2): the card already lists it, so the
+ * unfiltered feed shows the grant once. The card's grant is its only ref; a shipped notice names it among its refs. Only
+ * a card on the same goal and building folds it, so a goal or building filter never hides an item whose card it drops.
+ */
+const FOLDED = `NOT (kind = 'shipped' AND EXISTS (SELECT 1 FROM notices c WHERE c.kind = 'closed-loop' AND c.goalId IS notices.goalId AND c.buildingId IS notices.buildingId AND notices.refs LIKE '%"' || json_extract(c.refs, '$[0]') || '"%'))`;
+
+/**
+ * `GET /api/notices`: newest first, filtered by building, goal (with its whole subtree) and kind; at most `limit`
+ * (default 50, at most 200). With no kind filter a closed grant shows once: its shipped notices leave the list and sit
+ * in its closed-loop card as `items`, each with its picture (gr_p875127exg step 2). Kind = shipped lists them one by one.
+ */
+export function listNotices(world: World, f: { building?: string; goal?: string; kind?: string; limit?: number } = {}): FeedNotice[] {
   const where: string[] = [];
   const args: unknown[] = [];
   if (f.building) { where.push("buildingId = ?"); args.push(f.building); }
@@ -46,9 +57,18 @@ export function listNotices(world: World, f: { building?: string; goal?: string;
     const k = NoticeKind.safeParse(f.kind);
     if (!k.success) throw badRequest(`kind: one of ${NoticeKind.options.join(", ")}.`);
     where.push("kind = ?"); args.push(k.data);
-  }
+  } else where.push(FOLDED);
   const limit = Math.min(200, Math.max(1, Math.floor(f.limit ?? 50)));
-  return world.notices.where(where.length ? where.join(" AND ") : "1 = 1", args, `ORDER BY createdAt DESC, rowid DESC LIMIT ${limit}`).map(readableNotice);
+  const rows = world.notices.where(where.join(" AND "), args, `ORDER BY createdAt DESC, rowid DESC LIMIT ${limit}`).map(readableNotice);
+  return f.kind ? rows : rows.map((n) => withItems(world, n));
+}
+
+/** A closed-loop card with the shipped notices it folds (same grant, goal and building; FOLDED), oldest first, each with its picture; any other notice as it is. */
+function withItems(world: World, n: Notice): FeedNotice {
+  const grant = n.kind === "closed-loop" ? n.refs[0] : undefined;
+  if (!grant) return n;
+  const items = world.notices.where("kind = 'shipped' AND refs LIKE ? AND goalId IS ? AND buildingId IS ?", [`%"${grant}"%`, n.goalId, n.buildingId], "ORDER BY createdAt, rowid").map(readableNotice);
+  return items.length ? { ...n, items: items.map((it) => ({ id: it.id, title: it.title, body: it.body, picture: it.picture })) } : n;
 }
 
 /**

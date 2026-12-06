@@ -43,10 +43,10 @@ export function Tabs({ tabs, active, onChange }: { tabs: { id: string; label: Re
 }
 
 /** A button that runs an async action, disables itself meanwhile, and toasts failures. */
-export function Act({ run, children, tone, disabled, title, small }: { run: () => Promise<unknown>; children: ReactNode; tone?: "ok" | "warn" | "bad" | "primary"; disabled?: boolean; title?: string; small?: boolean }) {
+export function Act({ run, children, tone, disabled, title, small, className }: { run: () => Promise<unknown>; children: ReactNode; tone?: "ok" | "warn" | "bad" | "primary"; disabled?: boolean; title?: string; small?: boolean; className?: string }) {
   const [busy, setBusy] = useState(false);
   return (
-    <button type="button" className={`btn ${tone ?? ""} ${small ? "sm" : ""}`} disabled={disabled || busy} title={title}
+    <button type="button" className={`btn ${tone ?? ""} ${small ? "sm" : ""} ${className ?? ""}`} disabled={disabled || busy} title={title}
       onClick={async () => {
         setBusy(true);
         try { await run(); } catch (e) { store.toast((e as Error).message || "Request failed", "bad"); } finally { setBusy(false); }

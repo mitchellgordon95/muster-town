@@ -2,16 +2,16 @@
 import type { Tile, AccessRequest, AccessRequestView, CaptainRequest, CaptainRequestView, Agent, Assignment, AssignmentCard, AuthMe, BlockedAssignment, BlockedBy, BuildingStats, ScheduleView, Building, Doc, Event, Meeting, MeetingFocusKind, Membership, MapLayout, RedeployLive, ReviewDeck, ReviewSlide } from "@muster-town/schema";
 import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, funderSlide, parseDeck } from "@muster-town/schema";
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
-import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
+import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceBought, BoughtRow, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
-import type { ClientErrorKindView, ClientErrorsView, GuideLine, ResearchEventsPage, ResearchRecording, ResearchSessionAdmin } from "../api";
+import type { ClientErrorKindView, ClientErrorsView, GuideLine, GuideVoice, ResearchEventsPage, ResearchRecording, ResearchSessionAdmin } from "../api";
 import { DEMO_ID, demoEvents, demoRecording, demoSession, demoTranscript } from "./researchFixture";
 import type { ClientErrorPost } from "../clientErrors";
 import type { BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
 import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
 import { Sim, newId, spent } from "./sim";
 import { asks as fixtureAsks, explorationSpentToday, legible, memoryDocs, notices as fixtureNotices, stepCalibration } from "./fixture";
-import type { Ask, Notice, NoticeKind } from "@muster-town/schema";
+import type { Ask, FeedNotice, Notice, NoticeKind } from "@muster-town/schema";
 import { branchAct, grantPricingOf } from "@muster-town/schema";
 import manualMd from "../../../../docs/manual.md?raw";
 
@@ -216,12 +216,12 @@ export class MockApi implements Api {
   }
   async endResearch() { await wait(60); }
   private guide: GuideLine[] = [];
-  async guideChat(): Promise<GuideLine[]> { await wait(60); return clone(this.guide); }
-  async askGuide(text: string, screen: string): Promise<GuideLine[]> {
+  async guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice }> { await wait(60); return { lines: clone(this.guide), voice: "browser" }; }
+  async askGuide(text: string, screen: string, voice = false): Promise<GuideLine[]> {
     await wait(600);
     const lines: GuideLine[] = [
-      { at: new Date().toISOString(), speaker: "friend", text, screen },
-      { at: new Date().toISOString(), speaker: "guide", text: "The hydrant in the Town Hall is the decision queue: what waits on a human, one item at a time. Walk into the Town Hall and click it to look." },
+      { at: new Date().toISOString(), speaker: "friend", text, screen, voice },
+      { at: new Date().toISOString(), speaker: "guide", text: "The hydrant in the Town Hall is the decision queue: what waits on a human, one item at a time. Walk into the Town Hall and click it to look.", voice },
     ];
     this.guide.push(...lines);
     return clone(lines);
@@ -247,6 +247,9 @@ export class MockApi implements Api {
     });
     return { meta, events, next: null };
   }
+  /** the mock town has no speech key: the mic uses the browser's speech */
+  async startVoice(): Promise<{ clientKey: string; model: string }> { await wait(60); throw new Error("Live voice is not set up in this town."); }
+  async voiceLine(speaker: "friend" | "guide", text: string, screen: string) { await wait(30); this.guide.push({ at: new Date().toISOString(), speaker, text, screen, voice: true }); }
   async accessRequests(): Promise<AccessRequestView[]> {
     await wait(60);
     return clone(this.access.filter((r) => r.status === "pending"));
@@ -432,11 +435,12 @@ export class MockApi implements Api {
   async changeGoal(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
   async goalChanges() { await wait(); return []; }
   async reviewKeyResult(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
-  /** the mock has no Planner: the first building manager stands in, so the editor's "Talk to the Planner" opens a 1:1 beside it */
+  /** the mock's Planner (fixture ag_planner) takes its own 1:1 at the Town Hall, as core createOneOnOne does */
   async openPlanner() {
-    const b = this.sim.buildings.find((x) => x.managerAgentId);
-    if (!b) throw new ApiError("The Planner needs the real server.", "unsupported", 501);
-    return this.openOneOnOne(b.id);
+    const hall = this.sim.buildings.find((x) => x.kind === "town-hall");
+    const planner = hall ? [...this.sim.agents.values()].find((a) => a.homeBuildingId === hall.id && a.title === "Planner") : undefined;
+    if (!hall || !planner) throw new ApiError("The Planner needs the real server.", "unsupported", 501);
+    return this.openOneOnOne(hall.id, { agentId: planner.id });
   }
   async intray(buildingId: string) {
     await wait();
@@ -542,8 +546,16 @@ export class MockApi implements Api {
     // the goal filter covers the subtree; the root also keeps notices filed with no goal (core notices.ts goalNoticeWhere)
     const ids = q.goal ? await this.subtreeOf(q.goal) : null;
     const inGoal = (n: Notice) => !ids || (n.goalId ? ids.has(n.goalId) : q.goal === "gl_town" && ids.size > 0);
-    return clone(this.noticeRows.filter((n) => (!q.building || n.buildingId === q.building) && inGoal(n) && (!q.kind || n.kind === q.kind))
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, Math.min(200, q.limit ?? 50)));
+    // with no kind filter a closed grant shows once: its shipped notices sit in its closed-loop card as items (core notices.ts listNotices)
+    const loops = this.noticeRows.filter((n) => n.kind === "closed-loop");
+    const folded = (n: Notice) => !q.kind && n.kind === "shipped" && loops.some((c) => n.refs.includes(c.refs[0]!) && c.goalId === n.goalId && c.buildingId === n.buildingId);
+    const rows: FeedNotice[] = this.noticeRows.filter((n) => (!q.building || n.buildingId === q.building) && inGoal(n) && (!q.kind || n.kind === q.kind) && !folded(n))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, Math.min(200, q.limit ?? 50));
+    if (q.kind) return clone(rows);
+    return clone(rows.map((n) => {
+      const items = n.kind === "closed-loop" ? this.noticeRows.filter((s) => s.kind === "shipped" && s.refs.includes(n.refs[0]!) && s.goalId === n.goalId && s.buildingId === n.buildingId).sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
+      return items.length ? { ...n, items: items.map((it) => ({ id: it.id, title: it.title, body: it.body, picture: it.picture })) } : n;
+    }));
   }
   /** GET /api/town/pricing (admin): the table, oversell and the calibration */
   async pricing() { await wait(); return { ...clone(grantPricingOf(this.sim.town)), stepCalibration: clone(stepCalibration), figuresAt: now() }; }
@@ -1358,6 +1370,34 @@ export class MockApi implements Api {
         goalId: i.goalId ?? null, goalPath: i.goalId, balance: i.creditedTokens, coversSession: i.creditedTokens >= 120_000,
         daysToCover: null, lastDrawAt: null, idle: null, cancelledAt: i.cancelledAt, createdAt: i.createdAt,
       })),
+    };
+  }
+  // what the tokens bought (gr_9rd03fus6j): the toy spend tree's two closed grants, one with shipped titles, one cut with none
+  async financeBought(): Promise<FinanceBought> {
+    const sp = await this.spendTree();
+    const grantRows = sp.rows.flatMap((r) => r.children ?? []).filter((r) => r.kind === "grant" && r.id);
+    const at = now(), DAY = 86_400_000;
+    const rows: BoughtRow[] = grantRows.map((g, i) => {
+      const done = g.outcomeGroup === "done";
+      const shipped = done ? [{ title: "The Spending tab lists every building's grants", at }, { title: "Each grant row opens its sessions", at }] : [];
+      return {
+        id: g.id!, title: g.name, buildingId: "workshop", building: "Town Workshop", outcome: g.outcome ?? null, outcomeGroup: done ? "done" : "cut",
+        closedAt: new Date(Date.now() - (i + 1) * DAY).toISOString(), tokens: g.tokens, grantTokens: g.grantTokens ?? null,
+        shipped, keyResultsMet: [], boughtBy: shipped.length ? "shipped" : "nothing", krCounts: g.krCounts ?? { met: 0, missed: 0, claimed: 0, open: 0 },
+      };
+    });
+    const sum = (xs: BoughtRow[]) => ({ count: xs.length, tokens: xs.reduce((s2, r) => s2 + r.tokens, 0) });
+    const tokens = sum(rows).tokens;
+    return {
+      days: 30, from: new Date(Date.now() - 30 * DAY).toISOString(), to: at, rows,
+      totals: {
+        grants: rows.length, tokens, done: sum(rows.filter((r) => r.outcomeGroup === "done")), cut: sum(rows.filter((r) => r.outcomeGroup === "cut")),
+        shippedItems: rows.reduce((s2, r) => s2 + r.shipped.length, 0),
+        byBoughtBy: { shipped: sum(rows.filter((r) => r.boughtBy === "shipped")), "key-results": sum(rows.filter((r) => r.boughtBy === "key-results")), nothing: sum(rows.filter((r) => r.boughtBy === "nothing")) },
+      },
+      requests: { done: 1 },
+      boughtCheck: { ok: true, diff: 0, rowsSum: tokens, spendSum: tokens, outcomeDiff: 0, identity: "Σ bought rows = Σ /api/finance/spend grant rows of the grants closed in the window; done + cut = Σ bought rows" },
+      at,
     };
   }
   // the toy runs on no Fly Machine: desks and the town are unpriced, so every Fly line is $0 over an empty 7-day window

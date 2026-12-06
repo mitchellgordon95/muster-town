@@ -166,7 +166,8 @@ describe("preview tags on /, the client and shared doc and grant links", () => {
     expect(t.url).toBe(`${ORIGIN}/workshop/doc/${pub.id}`);
     expect(t.image).toBe(`${ORIGIN}/og.png`);
     expect(r.body).toContain(`history.replaceState(null, "", "/workshop/#/doc/${pub.id}")`);
-    expect(r.body).toContain('<div id="root"></div>');
+    // a library article is on the record: its body is plain HTML in #root (record-pages.ts)
+    expect(r.body).toMatch(/<div id="root"><main class="record">[\s\S]*<h2>Money<\/h2>[\s\S]*<strong>public<\/strong>/);
 
     const draft = createDoc(world, { title: "Secret plan", body: "nope", type: "note", state: "draft", ...author });
     const d = (await get(`/workshop/doc/${draft.id}`)).body;

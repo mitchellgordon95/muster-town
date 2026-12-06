@@ -10,18 +10,43 @@
  *   chat in the sidebar. The question is saved with the friend's screen, the runtime's cheap model answers (runtime guide.ts),
  *   the answer is saved; both lines carry the server's time. One question at a time per session. The admin's
  *   `GET /api/research/:id` carries the whole transcript.
+ * - Step 3, voice: `GET /api/research/guide` says `voice: "live" | "browser"` (live when the collective secret RESEARCH_VOICE_KEY
+ *   is set). `POST /api/research/guide {voice: true}` is a question the browser's speech wrote down (the answer is read
+ *   aloud there). `POST /api/research/voice {screen}` (live): notes "Voice on.", mints a one-minute OpenAI client key with the
+ *   guide's instructions and returns it (the real key never leaves the server); `POST /api/research/voice/lines {speaker,
+ *   text, screen}`: each side of the call as written down. Both carry `voice` in the transcript.
  * The friend POSTs are on the write gate's allowlist (context.ts): a guest has no `town.interact`.
  */
-import { answerResearch, AppError, beginGuideTurn, endGuideTurn, findManual, GUIDE_MAX_CHARS, guideChatOf, isAppError, isAutomatedClient, mintResearchLink, openResearchLink, RESEARCH_REFUSED, researchSession, researchSessions, researchTranscript, type TranscriptLine, type World } from "@muster-town/core";
+import { addVoiceLine, answerResearch, AppError, beginGuideTurn, beginVoice, endGuideTurn, findManual, GUIDE_MAX_CHARS, guideChatOf, isAppError, isAutomatedClient, mintResearchLink, openResearchLink, RESEARCH_REFUSED, researchSession, researchSessions, researchTranscript, type TranscriptLine, VOICE_KEY_SECRET, voiceNote, type World } from "@muster-town/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { clearSessionCookie, sessionCookie, type AuthSettings } from "./auth/index.ts";
 import { parse, requireUser, WEB_BASE } from "./context.ts";
 
 const MintInput = z.object({ friendName: z.string().trim().min(1).max(60) });
-const GuideInput = z.object({ text: z.string().max(GUIDE_MAX_CHARS * 2), screen: z.string().max(20_000).default("") });
+const GuideInput = z.object({ text: z.string().max(GUIDE_MAX_CHARS * 2), screen: z.string().max(20_000).default(""), voice: z.boolean().default(false) });
+const VoiceInput = z.object({ screen: z.string().max(20_000).default("") });
+const VoiceLineInput = z.object({ speaker: z.string().max(10), text: z.string().max(8000), screen: z.string().max(20_000).default("") });
 /** A line as the friend sees it in their chat: no screen, no id. */
-const chatLine = (l: TranscriptLine) => ({ at: l.at, speaker: l.speaker, text: l.text });
+const chatLine = (l: TranscriptLine) => ({ at: l.at, speaker: l.speaker, text: l.text, voice: l.voice });
+/** How long the browser has to open the live call with the client key the server mints, in seconds. */
+const CLIENT_KEY_SECONDS = 60;
+
+/**
+ * Mint a client key for one live voice call (OpenAI realtime `POST /v1/realtime/client_secrets`). The secret key stays
+ * here; the browser gets only `value`, good for CLIENT_KEY_SECONDS to start the call. Never logs either key.
+ */
+async function mintClientKey(apiKey: string, session: unknown): Promise<{ value: string; expiresAt: number }> {
+  const r = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
+    method: "POST",
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ expires_after: { anchor: "created_at", seconds: CLIENT_KEY_SECONDS }, session }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const body = await r.json().catch(() => null) as { value?: string; expires_at?: number; error?: { message?: string } } | null;
+  if (!r.ok || !body?.value) throw new Error(`speech service ${r.status}: ${body?.error?.message ?? "no client key"}`);
+  return { value: body.value, expiresAt: body.expires_at ?? 0 };
+}
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 const CSS = `body{margin:0;background:#e9e4d8;color:#22201c;font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -113,7 +138,7 @@ export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () =
     app.get("/api/research/guide", async (req, reply) => {
       const user = requireUser(req);
       reply.header("cache-control", "private, no-store");
-      return { lines: (guideChatOf(world, user.id)?.lines ?? []).map(chatLine) };
+      return { lines: (guideChatOf(world, user.id)?.lines ?? []).map(chatLine), voice: world.secrets.value(VOICE_KEY_SECRET) ? "live" : "browser" };
     });
     app.post("/api/research/guide", async (req, reply) => {
       const user = requireUser(req);
@@ -125,12 +150,35 @@ export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () =
       try {
         const out = app.runtime?.askGuide ? await app.runtime.askGuide(turn.call) : { text: "", error: "no runtime" };
         if (out.error) req.log.warn({ researchId: turn.session.id, error: out.error }, "research guide could not answer");
-        const answer = endGuideTurn(world, turn.session.id, out, { now: now() });
+        const answer = endGuideTurn(world, turn.session.id, { ...out, voice: input.voice }, { now: now() });
         reply.header("cache-control", "private, no-store");
         return { lines: [chatLine(turn.line), chatLine(answer)] };
       } finally {
         asking.delete(turn.session.id);
       }
+    });
+
+    app.post("/api/research/voice", async (req, reply) => {
+      const user = requireUser(req);
+      const { screen } = parse(VoiceInput, req.body);
+      const apiKey = world.secrets.value(VOICE_KEY_SECRET);
+      if (!apiKey) throw new AppError("conflict", "Live voice is not set up in this town. The mic uses your browser's speech instead.");
+      const { session, config } = beginVoice(world, user.id, { screen, manual: findManual(world)?.body ?? "" }, { now: now() });
+      reply.header("cache-control", "private, no-store");
+      try {
+        const key = await mintClientKey(apiKey, config);
+        return { clientKey: key.value, expiresAt: key.expiresAt, model: config.model };
+      } catch (e) {
+        req.log.warn({ researchId: session.id, error: e instanceof Error ? e.message : String(e) }, "research voice could not start");
+        voiceNote(world, session.id, "Voice could not start this time.", { now: now() });
+        throw new AppError("unreachable", "Voice could not start this time. You can type to the guide, or try the mic again in a moment.", 502);
+      }
+    });
+    app.post("/api/research/voice/lines", async (req, reply) => {
+      const user = requireUser(req);
+      const line = addVoiceLine(world, user.id, parse(VoiceLineInput, req.body), { now: now() });
+      reply.header("cache-control", "private, no-store");
+      return { line: chatLine(line) };
     });
 
     app.get<{ Params: { token: string } }>("/research/:token", async (req, reply) => {

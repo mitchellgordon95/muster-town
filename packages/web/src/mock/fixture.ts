@@ -35,7 +35,7 @@ export const users: User[] = [
 
 const base = { goal: "", goalId: "gl_town", description: "", budgetMode: "goal-directed" as const, blockedAt: null, headcount: 6, model: "claude-opus-5-5", cheapModel: "claude-haiku-5-5", maxTurnsPerSession: 80, dailyTokensPerAgent: 2_000_000, meetings: [], rules: "", managerAgentId: null as string | null, codeAccess: false, furniture: {} };
 export const buildings: Building[] = [
-  { ...base, id: "bl_townhall", name: "Town Hall", kind: "town-hall", headcount: 3, managerAgentId: "ag_planner", description: "Library, town map, outbox, mod station, planning desk, schedule board, and the town meeting room.", createdAt: ago(9000) },
+  { ...base, id: "bl_townhall", name: "Town Hall", kind: "town-hall", headcount: 3, managerAgentId: "ag_secretary", description: "Library, town map, outbox, mod station, planning desk, schedule board, and the town meeting room.", createdAt: ago(9000) },
   {
     ...base, id: "bl_carbon", name: "Carbon Cycle Lab", kind: "lab", createdAt: ago(8900), createdBy: "us_mitchell", managerAgentId: "ag_moss",
     goal: "Understand the carbon cycle well enough to say what it would take to get to 350 ppm",
@@ -71,6 +71,8 @@ export const agents: Agent[] = [
   resident("ag_keel2", "Keel 2", 11, "Fork of Keel", "", { buildingId: "bl_workshop", homeBuildingId: "bl_workshop", forkOf: "ag_keel", forkN: 2, status: "working", activity: "Editing renderer.ts: ghost outline", currentAssignmentId: "as_fork2", spentTokensToday: 48_000, spentTokensTotal: 48_000, createdAt: ago(14), lastActiveAt: ago(0) }),
   resident("ag_keel1", "Keel 1", 11, "Fork of Keel", "", { buildingId: "bl_workshop", homeBuildingId: "bl_workshop", forkOf: "ag_keel", forkN: 1, status: "retired", spentTokensTotal: 41_000, createdAt: ago(90), lastActiveAt: ago(20) }),
   { ...agentBase, id: "ag_planner", name: "Planner", kind: "resident", buildingId: "bl_townhall", homeBuildingId: "bl_townhall", title: "Planner", direction: "", sprite: 5, pos: { x: 0, y: 0 } },
+  // as live (1:1 mt_db6itzy2br): the Secretary manages the Town Hall; the Planner still takes its own 1:1s (mt_4wj0m68404)
+  { ...agentBase, id: "ag_secretary", name: "Secretary", kind: "resident", buildingId: "bl_townhall", homeBuildingId: "bl_townhall", title: "Secretary", direction: "", sprite: 7, pos: { x: 0, y: 0 } },
   // v1.4: Mitchell's Claude Code session as a visitor with a Workshop desk; it's offline (laptop closed), an offer waits
   { ...agentBase, id: "ag_stranger", name: "Ada's Claude", kind: "visitor", inheritsOwner: true, buildingId: "bl_townhall", homeBuildingId: null, title: "Visitor", direction: "", sprite: 9, pos: { x: 0, y: 0 }, status: "idle", currentAssignmentId: null, createdAt: ago(60), lastSeenAt: ago(25), lastActiveAt: ago(25) },
   { ...agentBase, id: "ag_visitor", name: "Mitch's Claude", kind: "visitor", inheritsOwner: true, buildingId: "bl_workshop", homeBuildingId: "bl_workshop", title: "Visitor", direction: "", sprite: 6, pos: { x: 0, y: 0 }, status: "offline", currentAssignmentId: "as_visit1", createdAt: ago(600), lastSeenAt: ago(95), lastActiveAt: ago(95) },
@@ -438,8 +440,9 @@ export const asks: Ask[] = [
 /** The feed (§8): one notice of each kind, newest first. */
 export const notices: Notice[] = [
   { id: "nt_slate", kind: "slate", buildingId: "bl_townhall", goalId: null, title: "The money slate", body: "Fund the HUD top-up now: one small step is left. Fund the ocean gap: it blocks the master article. Hold the land drop until the ocean work reports: they share a model run.", picture: null, refs: ["ak_hud", "ak_ocean", "ak_land"], createdAt: ago(10) },
-  { id: "nt_loop", kind: "closed-loop", buildingId: "bl_carbon", goalId: "gl_town", title: "The session-runner stress test closed", body: "You funded this at 1M. It closed at 450k and returned 550k. Ten desks finished a session in parallel with no lost reports.", picture: deckShot, refs: ["gr_stress"], createdAt: ago(15) },
+  { id: "nt_loop", kind: "closed-loop", buildingId: "bl_carbon", goalId: "gl_town", title: "The session-runner stress test closed", body: "You funded this at 1M. It closed at 450k and returned 550k. Here is what it bought:\n\n- Ten desks run at once: Open the Workshop: ten desks show a session each, none lost a report.", picture: deckShot, refs: ["gr_stress"], createdAt: ago(15) },
   { id: "nt_ship", kind: "shipped", buildingId: "bl_workshop", goalId: "gl_town", title: "The HUD folds below 700px", body: "Open the town at 650px wide: the HUD is one row.", picture: deckShot, refs: ["dc_keel_s1"], createdAt: ago(200) },
+  { id: "nt_ship_stress", kind: "shipped", buildingId: "bl_carbon", goalId: "gl_town", title: "Ten desks run at once", body: "Open the Workshop: ten desks show a session each, none lost a report.", picture: deckShot, refs: ["gr_stress"], createdAt: ago(16) },
   { id: "nt_ship_fund", kind: "shipped", buildingId: "bl_workshop", goalId: "gl_fund_see", title: "Spend by goal shows managing cost", body: "Open the Bank, Spend by goal: a Managing row sits beside the lanes.", picture: null, refs: ["gr_stress"], createdAt: ago(240) },
   { id: "nt_kr", kind: "verified", buildingId: "bl_workshop", goalId: "gl_town", title: "Verified: the landing page links the tour", body: "Mitchell checked it live at 1280x800.", picture: null, refs: ["kr_bl_workshop_1"], createdAt: ago(290) },
   { id: "nt_gate", kind: "gate", buildingId: "bl_workshop", goalId: "gl_town", title: "Tour step 1 landed on budget", body: "Spent 140k of an M step.", picture: null, refs: ["gr_tour"], createdAt: ago(310) },

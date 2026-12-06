@@ -1,5 +1,5 @@
 import { CapacityProbe } from "./capacity.ts";
-import { AppError, canInteract, countBlogRead, countHookView, countFunnel, countVisitor, countVisitorFrom, funnelSource, DOORS, HOME_STEPS, isAppError, isAutomatedClient, engagement, townHealth, joinFunnel, sumFunnels, type World } from "@muster-town/core";
+import { AppError, canInteract, findManual, countBlogRead, countHookView, countFunnel, countVisitor, countVisitorFrom, funnelSource, DOORS, HOME_STEPS, isAppError, isAutomatedClient, engagement, townHealth, joinFunnel, sumFunnels, type World } from "@muster-town/core";
 import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
@@ -17,7 +17,8 @@ import { authRoutes, defaultAuthSettings, sessionAuth, type AuthSettings } from 
 import { townEnv } from "@muster-town/schema";
 import { ASK_FIRST, bearer, INTERACT_ALLOWLIST, interactingUser, parse, requireUser, resolveToken, WEB_BASE, type RuntimeHooks } from "./context.ts";
 import { collectives, renderHome, renderRetired } from "./home.ts";
-import { shareRoutes, sitePages, siteRoutes } from "./share.ts";
+import { REPO, SITE_DESCRIPTION, shareRoutes, sitePages, siteRoutes } from "./share.ts";
+import { isRecordDoc, isRecordGrant, llmsTxt } from "./record-pages.ts";
 import { IndexNow, indexNowEnabled } from "./indexnow.ts";
 import { CreateCollectiveInput, RenameCollectiveInput, type Hub } from "./hub.ts";
 import type { BackupJob } from "./backup/index.ts";
@@ -361,12 +362,16 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     await app.register(blogRoutes(origin, posts, (slug, source) => countBlogRead(opts.world, slug, source), hooks,
       { pages: hookPages, onView: (slug, source) => countHookView(opts.world, slug, source) }));
     // every public page (gr_92sfjss7w3): /, each started collective's client, the blog and its posts, /hooks and each cause page
-    const pages = () => sitePages({ clientPaths: list().filter((c) => c.started && c.url).map((c) => c.url), posts: posts(), hooks: hooks(), hookPages: hookPages() });
+    // and the town's record (gr_wa5vj1fn5e, record-pages.ts): every grant and library doc on it, each a plain-HTML page
+    const recordGrants = () => opts.world.grants.where("status != 'draft'", [], "ORDER BY createdAt, rowid").filter(isRecordGrant);
+    const recordDocs = () => opts.world.docs.where("state IN ('library', 'building') AND type IN ('article', 'page', 'skill', 'source', 'deck')", [], "ORDER BY createdAt, rowid").filter(isRecordDoc);
+    const pages = () => sitePages({ clientPaths: list().filter((c) => c.started && c.url).map((c) => c.url), posts: posts(), hooks: hooks(), hookPages: hookPages(), webBase, grants: recordGrants(), docs: recordDocs() });
+    const llms = () => llmsTxt({ origin, webBase, description: SITE_DESCRIPTION, repo: REPO, manual: findManual(opts.world), hooks: !!hooks(), grants: recordGrants(), docs: recordDocs() });
     // IndexNow (indexnow.ts): on muster.town only unless MUSTER_TOWN_INDEXNOW says; new or changed pages are pushed every 10 minutes
     const indexNow = indexNowEnabled(townEnv("INDEXNOW"), townEnv("PUBLIC_URL")) ? new IndexNow({ world: opts.world, origin, pages, log: (l) => app.log.info(l) }) : null;
     if (indexNow) { indexNow.start(); app.addHook("onClose", async () => indexNow.stop()); }
     // what a link to the site unfurls with and what crawlers read: /og.png, /robots.txt, /sitemap.xml, /<indexnow key>.txt (share.ts)
-    await app.register(siteRoutes({ origin, pages, ...(indexNow && { indexNowKey: indexNow.key }) }));
+    await app.register(siteRoutes({ origin, pages, llms, ...(indexNow && { indexNowKey: indexNow.key }) }));
     // its mailing list: the signup at the foot of each blog page (mailing-list.ts); double opt-in once RESEND_API_KEY is set
     await app.register(mailingListRoutes({ clientIpHeader: process.env.FLY_APP_NAME ? "fly-client-ip" : null, origin, mail: opts.mail ?? mailFromEnv() }));
     // UX research mode (gr_00h0bqmpiv): an admin's one-use friend link, its consent screen and the guest it signs in (research.ts)

@@ -96,7 +96,7 @@ export function GoalTreePanel({ goalId, building, onClose }: { goalId?: string; 
   return (
     <Sheet label="Goal tree" className="goal-sheet" icon={<Glyph kind="goals" />} title="Goal tree" onClose={onClose}
       sub={anyEdit ? "The town's goals and key results: pick one to edit it, add under it or decide its proposals" : "The town's goals and key results (read-only)"}
-      actions={anyEdit ? <Act small tone="primary" run={() => openPlanner(node?.id)} title="Open your 1:1 with the Planner beside the tree: it drafts proposals you accept or cut here">Talk to the Planner</Act> : null}
+      actions={anyEdit ? <Act tone="primary" className="ge-planner" run={() => openPlanner(node?.id)} title="Open your 1:1 with the Planner beside the tree: it drafts proposals you accept or cut here"><Glyph kind="planning" />Talk to the Planner</Act> : null}
       status={<ErrorLine error={tree.error ?? proposals.error} />}
       mainClass={root && node ? "ge-canvas" : undefined} mainLabel={root && node ? "Goals" : undefined}
       sideKey={GE_DETAIL_KEY} sideShare={40} dividerLabel="Resize the goal detail" phone="split"

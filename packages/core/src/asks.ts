@@ -458,7 +458,7 @@ export function requestsToDoAsks(world: World): { reopened: number; asks: number
 
 /**
  * A person's request on the Town Hall's thread (a captain or an access request): its need, which the Town Hall's
- * manager (the Secretary) renders at its next run (`overdueNeeds` has no wait for the Town Hall; decision 7).
+ * manager (the Secretary) renders at its next run (`overdueNeeds` waits only TOWN_HALL_NEED_GRACE_MS for the Town Hall; decision 7).
  */
 function needAtTownHall(world: World, n: { need: "captain" | "access"; targetKind: "captain" | "access"; targetId: string; userId: string; note: string; body: string; branches: AskBranch[] }): void {
   fileNeed(world, {

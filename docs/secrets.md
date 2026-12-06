@@ -5,6 +5,10 @@ Two tiers (design: town docs dc_ios62uyco3 and dc_8hdfo4rucp). Ask: if this leak
 - **Host secrets** (the whole server, every collective, the box): `GITHUB_CLIENT_ID/SECRET`, the session secret, the admin token, `MUSTER_TOWN_DATA_KEY`, the blog's mail sender `RESEND_API_KEY` (with `BLOG_MAIL_FROM`; docs/blog.md), deploy/infra tokens (e.g. `FLY_DESKS_ACCESS_TOKEN`, the muster-desks deploy token the redeploy pushes the desk image with; the redeploy also takes it from a collective secret of that name, and then it reaches whichever desks it is granted to), the server's own model login. The operator sets them in the server's env (`collectives/<id>/.env` on localhost, `/etc/muster-town/env` on the VPS). They never show in the UI and **never reach a desk**.
 - **Collective secrets** (one collective's tools, repo or research APIs, e.g. `MINICLAW_WS_TOKEN`): managed by the collective's admins at the Town Hall (the **Secrets** tab of the planning desk; it was a tab of the Town Hall building panel until 2026-10-24), stored encrypted in the `secrets` table, and granted to the whole town (every resident), or per building, agent or skill.
 
+## The research voice key
+
+`RESEARCH_VOICE_KEY` is a collective secret the **server** reads (UX research mode step 3, `packages/server/src/research.ts`): an OpenAI API key for the research guide's live voice. Give it **no grants**, so it never reaches a desk. The server uses it only to mint a client key good for 60 s when a consented research guest presses Talk (`POST /api/research/voice`); the browser opens the call with that client key and never sees this one. Without it the mic uses the browser's own speech. Advice for the key: its own OpenAI project with a monthly budget cap, restricted to the Realtime API.
+
 ## The backup key
 
 `MUSTER_TOWN_BACKUP_KEY` is a host secret: the 32-byte key (base64, `openssl rand -base64 32`) the server's nightly off-site backup

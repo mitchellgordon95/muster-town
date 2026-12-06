@@ -348,8 +348,15 @@ describe("the feed", () => {
     const spy = vi.spyOn(api(), "notices").mockImplementation((q) => mock.notices(q));
     const el = await mount(<NoticesFeed />);
     await flush();
-    expect(el.querySelectorAll(".notice")).toHaveLength(notices.length);
+    // the closed grant's shipped notice sits inside its closed-loop card, not beside it (gr_p875127exg step 2)
+    expect(el.querySelectorAll(".notice")).toHaveLength(notices.length - 1);
+    expect(el.querySelector(".notice-closed-loop .notice-item")?.textContent).toContain("Ten desks run at once");
+    expect(el.querySelector(".notice-closed-loop")?.textContent).not.toContain("Here is what it bought:- ");
     expect(el.querySelector(".notice-picture")).not.toBeNull();
+    const kindShipped = el.querySelector("select[aria-label='Kind']") as HTMLSelectElement;
+    await act(async () => { kindShipped.value = "shipped"; kindShipped.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush();
+    expect(el.querySelectorAll(".notice")).toHaveLength(notices.filter((n) => n.kind === "shipped").length);
     const kind = el.querySelector("select[aria-label='Kind']") as HTMLSelectElement;
     await act(async () => { kind.value = "closed-loop"; kind.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();

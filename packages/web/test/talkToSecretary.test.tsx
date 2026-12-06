@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Agent } from "@muster-town/schema";
 import { store } from "../src/state";
-import { secretaryOf } from "../src/panels/oneOnOne";
+import { plannerOf, secretaryOf } from "../src/panels/oneOnOne";
 import { TownHallStaff } from "../src/panels/BuildingPanel";
 import { DailyDigestButton } from "../src/panels/Places";
 
@@ -48,5 +48,12 @@ describe("Rank now button (it was Daily digest, 1:1 mt_i50xwu4z2t)", () => {
     expect(ready).not.toMatch(/disabled=""[^>]*>Rank now/);
     expect(html({ scheduleId: "sc_d", runningId: "as_r", refused: "a ranking run is under way" })).toMatch(/disabled=""[^>]*title="Not now: a ranking run is under way"[^>]*>Ranking…<\/button>/);
   });
-});
 
+  it("plannerOf finds the Planner even when the Secretary manages the Town Hall (1:1 mt_4wj0m68404)", () => {
+    const planner = agent("ag_plan", "Planner", { title: "Planner" });
+    expect(plannerOf({ ag_plan: planner, ag_sec: SEC }, "town-hall")?.id).toBe("ag_plan");
+    expect(plannerOf({ ag_sec: SEC }, "town-hall")).toBeNull();
+    expect(plannerOf({ ag_p1: { ...planner, id: "ag_p1", forkOf: "ag_plan" } }, "town-hall")).toBeNull();
+    expect(plannerOf({ ag_plan: planner }, null)).toBeNull();
+  });
+});
