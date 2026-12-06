@@ -9,6 +9,7 @@
  */
 import type { AskType } from "./index.ts";
 import { deadBranches } from "./ask-acts.ts";
+import { escapeRe } from "./helpers.ts";
 
 /** What a contract or a lint rule reads: the card's body and its structured fields. */
 export interface AskCard {
@@ -27,7 +28,6 @@ export interface AskCard {
 /** One "avoid → use" line of the town dictionary (§5): a word or phrase the town does not use, and the one it uses instead. */
 export interface DictionaryPair { avoid: string; use: string }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** The first avoided word of the dictionary in a sentence (whole words, any case), or null. */
 function avoidedIn(sentence: string, pairs: readonly DictionaryPair[]): DictionaryPair | null {
   return pairs.find((p) => p.avoid.trim() && new RegExp(`(?<![A-Za-z0-9-])${escapeRe(p.avoid.trim()).replace(/[ -]/g, "[\\s-]+")}s?(?![A-Za-z0-9-])`, "i").test(sentence)) ?? null;

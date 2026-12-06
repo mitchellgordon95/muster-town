@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconciled, reconcileFunding, utcDay, World } from "../src/index.ts";
+import { reconciled, reconcileFunding, utcDate, World } from "../src/index.ts";
 
 const LIMIT_MSG = "You've hit your org's monthly spend limit · resets 8:50pm (UTC)";
 
@@ -14,7 +14,7 @@ function open() {
     const s = world.ops.startSession(noor.id, { purpose: "work", model: "m", funding, credentialInputId });
     return world.ops.endSession(s.id, { status: "done", costUsd, tokens: 100 });
   };
-  return { world, seed, noor, sub, key, session, day: utcDay(new Date()) };
+  return { world, seed, noor, sub, key, session, day: utcDate(new Date()) };
 }
 const alertOf = (world: World) => world.events.list({ types: ["system"], textLike: "Bank reconciliation%" }).at(-1)!;
 

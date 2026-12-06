@@ -1,4 +1,4 @@
-import { grantName, type Grant } from "@muster-town/schema";
+import { grantName, type Grant, commas } from "@muster-town/schema";
 import { appendEntry } from "./jobs.ts";
 import type { World } from "./world.ts";
 
@@ -65,7 +65,6 @@ function quietOf(world: World, g: Grant, now: Date): QuietGrant | null {
   };
 }
 
-const fmt = (n: number) => n.toLocaleString("en-US");
 
 /** One manager-level quiet entry on each quiet grant's thread not yet told this spell. Returns the grants it told. */
 export function quietTick(world: World, now = new Date()): QuietGrant[] {
@@ -78,7 +77,7 @@ export function quietTick(world: World, now = new Date()): QuietGrant[] {
       `Nothing has moved on this grant for ${days} days: no work is queued, running or parked on it, and no ask waits on a human.`,
       q.stepsNotRun.length ? `Steps no work finished: ${q.stepsNotRun.map((i) => `${i}. ${g.steps[i - 1]?.title ?? "?"}`).join("; ")}.` : g.steps.length ? `All ${g.steps.length} steps of the plan are done.` : "The grant has no plan steps.",
       q.overdueKeyResults.length ? `Key results past due and not met: ${q.overdueKeyResults.join(", ")}.` : "No key result is past due.",
-      `The grant still holds ${fmt(q.tokensHeld)} of ${fmt(g.grantTokens ?? 0)} tokens.`,
+      `The grant still holds ${commas(q.tokensHeld)} of ${commas(g.grantTokens ?? 0)} tokens.`,
       "Move it: close it with close_grant if the work is done, assign the next step if it is not, or file an ask to cut it.",
     ];
     const e = appendEntry(world, {

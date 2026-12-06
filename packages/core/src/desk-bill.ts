@@ -1,5 +1,6 @@
 import type { DesksConfig, Session } from "@muster-town/schema";
 import { DESK_LEGACY_SIZE, DESK_MACHINE_DEFAULTS, flyRate } from "./finance-fly.ts";
+import { round, DAY_MS } from "@muster-town/schema";
 
 /**
  * The town-wide daily desk bill (gr_uhh6u39vv9 step 3; Mitchell, 1:1 mt_s6f8mvjw9h, notes dc_5y5wjybr5u): desk Machines
@@ -38,8 +39,6 @@ export interface DeskBill {
   overCap: boolean;
 }
 
-const DAY_MS = 86_400_000;
-const round = (x: number, places = 6) => { const f = 10 ** places; return Math.round(x * f) / f; };
 
 export type BillSession = Pick<Session, "backend" | "startedAt" | "endedAt" | "wallMs"> & SizedSession;
 
@@ -58,7 +57,7 @@ export function deskBillToday(sessions: BillSession[], capUsd: number, now = new
     n++;
     usd += (ms / 3_600_000) * deskUsdPerHour(sessionDeskSize(s));
   }
-  const todayUsd = round(usd);
+  const todayUsd = round(usd, 6);
   return {
     day: new Date(dayStart).toISOString().slice(0, 10), capUsd, todayUsd, sessions: n,
     pct: capUsd > 0 ? Math.round((todayUsd / capUsd) * 1000) / 10 : 0,

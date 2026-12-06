@@ -1,4 +1,5 @@
 /** Number formatting shared by panels and the map overlay. */
+import { commas } from "@muster-town/schema";
 
 /** The stoplight's label (board row, map banner tooltip): green Running, yellow Partly blocked, red Blocked. */
 export function stoplightLabel(light: "green" | "yellow" | "grey"): string {
@@ -120,3 +121,9 @@ export function signed(n: number, fmt: (n: number) => string): string {
 export function claimedTokens(f: { reservedTokens: number; openAsksTokens: number; fundedRemainingTokens: number; retainerTokens?: number }): number {
   return f.reservedTokens + f.openAsksTokens + f.fundedRemainingTokens + (f.retainerTokens ?? 0);
 }
+
+/** Today's UTC day, "2026-12-06" (the viewer's clock; for date inputs and "due" comparisons). */
+export const today = (): string => new Date().toISOString().slice(0, 10);
+
+/** "1 grant", "3 grants", "1,200 steps": a count with its noun. */
+export const plural = (k: number, one: string, many = `${one}s`): string => `${commas(k)} ${k === 1 ? one : many}`;

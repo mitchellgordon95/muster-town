@@ -8,6 +8,8 @@ Tagline: publicly legible, collectively funded agent town for climate science.
 
 Name: the software was renamed Agent Town → Muster Town on 2026-10-20. Env vars are `MUSTER_TOWN_*`; each one falls back to its old `AGENT_TOWN_*` name when unset, and CLI profiles fall back from `~/.muster-town/` to `~/.agent-town/`, until the cleanup phase drops the fallbacks. The desk image (`muster-town-desk`, also tagged `agent-town-desk`), its bin (`muster-town-desk`, alias `agent-town-desk`) and new desks' container labels (`muster-town.*`) use the new name; the runtime still execs the old bin name and sweeps both label prefixes so desks built before the rename keep working.
 
+Shared helpers: small pure helpers every package needs (`oneLine`, `clip`, `firstLineOf`, `median`, `round`, `commas`, `compact`, HTML `esc`, `escapeRe`, `sleep`, `DAY_MS`/`HOUR_MS`/`MIN_MS`) live once in `packages/schema/src/helpers.ts` (and `isOpenKr` beside `isJudgedKr` in the schema index); import them from `@muster-town/schema` instead of writing a local copy. Times as text still go through core `time.ts` (`utcDate`, `stamp`).
+
 ## Map: the system in 10 minutes
 
 Read this section first. It shows the four core subsystems (runtime and wakes, assignments and lanes, grants, the Bank), the stores they share and the API they're reached through, and where each one lives in the code. The rest of the document is the detailed contract.

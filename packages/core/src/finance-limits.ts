@@ -2,6 +2,7 @@ import type { Assignment, Building, Goal, Session, TokenCounts } from "@muster-t
 import { sessionTokens } from "./bank.ts";
 import { laneKindRow } from "./finance-lane-kind.ts";
 import type { DayLanes } from "./finance-split.ts";
+import { DAY_MS } from "@muster-town/schema";
 
 /**
  * GET /api/finance `daily.rows[].limits`, `utilization.d7/.d30.limits` and `limitsCheck` (Bank Transparency grant
@@ -74,7 +75,6 @@ export interface FinanceLimitsInputs {
   days: string[];
 }
 
-const DAY = 86_400_000;
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 
 /**
@@ -106,9 +106,9 @@ export function financeLimits(inp: FinanceLimitsInputs, now = new Date()): { byD
       if (!s.endedAt && s.status !== "running" && s.wallMs == null && start >= first) noEnd++;
       if (Number.isFinite(start) && Number.isFinite(end)) {
         end = Math.min(end, nowMs);
-        for (let t = Math.max(start, first) - (Math.max(start, first) % DAY); t < end; t += DAY) {
+        for (let t = Math.max(start, first) - (Math.max(start, first) % DAY_MS); t < end; t += DAY_MS) {
           const a = acc.get(new Date(t).toISOString().slice(0, 10));
-          const part = Math.min(end, t + DAY) - Math.max(start, t);
+          const part = Math.min(end, t + DAY_MS) - Math.max(start, t);
           if (a && part > 0) a.busyMs += part;
         }
       }
@@ -132,7 +132,7 @@ export function financeLimits(inp: FinanceLimitsInputs, now = new Date()): { byD
   const byDay = new Map<string, DayLimits>();
   for (const [day, a] of acc) {
     const dayStart = Date.parse(`${day}T00:00:00.000Z`);
-    const hours = Math.max(0, Math.min(DAY, nowMs - dayStart)) / 3_600_000;
+    const hours = Math.max(0, Math.min(DAY_MS, nowMs - dayStart)) / 3_600_000;
     a.explore.sort((x, y) => x.at - y.at);
     let sum = 0, reachedAt: string | null = null;
     for (const e of a.explore) {

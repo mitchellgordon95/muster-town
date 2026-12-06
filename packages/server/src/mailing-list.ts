@@ -1,10 +1,11 @@
-import { AppError, type World } from "@muster-town/core";
+import { AppError, type World, csvCell } from "@muster-town/core";
 import { randomBytes } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { parse, requireAuth, requireUser } from "./context.ts";
 import type { Mail, MailSender } from "./mail.ts";
 import { RateLimit } from "./rate-limit.ts";
+import { esc } from "@muster-town/schema";
 
 /**
  * The blog's mailing list (Mitchell, mt_msnjkpgwdb decision 7): the form at the foot of every blog page (blog.ts) posts
@@ -102,7 +103,6 @@ function confirmationMail(origin: string, email: string, t: { confirmToken: stri
   };
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 function plainPage(title: string, text: string): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
@@ -112,7 +112,6 @@ function plainPage(title: string, text: string): string {
 `;
 }
 
-const csvCell = (s: string) => (/[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 
 /**
  * `clientIpHeader`: the header the client IP comes from (`fly-client-ip` behind Fly's proxy); else the socket address.

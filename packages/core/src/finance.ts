@@ -1,8 +1,8 @@
 import type { Allocation, BankCredit, BankDebit, BankInput, Session, TokenCounts, UsageEntry } from "@muster-town/schema";
 import { BANK_MODEL, bankModelOf, sessionTokens, tokenPrices } from "./bank.ts";
 import type { Repos } from "./store.ts";
+import { DAY_MS } from "@muster-town/schema";
 
-const DAY_MS = 86_400_000;
 /** The trailing window the daily burn is averaged over, and how far the projection looks ahead. */
 export const FINANCE_BURN_DAYS = 7;
 export const FINANCE_PROJECTION_DAYS = 30;

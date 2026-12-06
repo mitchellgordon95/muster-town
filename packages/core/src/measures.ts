@@ -10,10 +10,10 @@ import { queueHealth, type QueueHealth, type QueueHealthInput } from "./queue-he
 import { screenViews } from "./screen-views.ts";
 import { TOWN_HALL_ID } from "./world/layout.ts";
 import type { World } from "./world.ts";
+import { median, HOUR_MS, DAY_MS } from "@muster-town/schema";
 
 /** Time to decision, top-ups, hold share and sessions per step are read over this many days. */
 const MEASURE_WINDOW_DAYS = 14;
-const HOUR = 3_600_000, DAY = 24 * HOUR;
 
 /** The §9 counts at one moment. A ratio is null when its denominator is 0. */
 export interface LegibleMeasures {
@@ -70,19 +70,13 @@ function cardRewrites(asks: Ask[]): LegibleMeasures["cardRewrites"] {
   };
 }
 
-function median(xs: number[]): number | null {
-  if (!xs.length) return null;
-  const r = [...xs].sort((a, b) => a - b);
-  const m = r.length % 2 ? r[(r.length - 1) / 2]! : (r[r.length / 2 - 1]! + r[r.length / 2]!) / 2;
-  return Math.round(m * 100) / 100;
-}
 const ratio = (n: number, d: number) => (d ? Math.round((n / d) * 100) / 100 : null);
-const hours = (from: string, to: number) => Math.round(((to - Date.parse(from)) / HOUR) * 10) / 10;
+const hours = (from: string, to: number) => Math.round(((to - Date.parse(from)) / HOUR_MS) * 10) / 10;
 
 /** The §9 measures of `world` at `now`. Read-only. */
 export function legibleMeasures(world: World, now: Date = new Date(), cal: StepCalibration = stepCalibration(world, now)): LegibleMeasures {
   const t = now.getTime();
-  const since = new Date(t - MEASURE_WINDOW_DAYS * DAY).toISOString();
+  const since = new Date(t - MEASURE_WINDOW_DAYS * DAY_MS).toISOString();
 
   // ---- asks ----
   const live = world.asks.where("status IN ('open', 'deferred')", [], "ORDER BY createdAt, rowid");
@@ -93,10 +87,10 @@ export function legibleMeasures(world: World, now: Date = new Date(), cal: StepC
   const folds = refused + live.reduce((n, a) => n + a.history.filter((h) => h.action === "fold").length, 0);
   const byType = new Map<AskType, number[]>();
   for (const a of world.asks.where("status = 'decided' AND decidedAt >= ?", [since])) {
-    byType.set(a.type, [...(byType.get(a.type) ?? []), (Date.parse(a.decidedAt!) - Date.parse(a.createdAt)) / HOUR]);
+    byType.set(a.type, [...(byType.get(a.type) ?? []), (Date.parse(a.decidedAt!) - Date.parse(a.createdAt)) / HOUR_MS]);
   }
   const timeToDecision: LegibleMeasures["timeToDecision"] = {};
-  for (const [type, xs] of byType) timeToDecision[type] = { medianHours: Math.round(median(xs)! * 10) / 10, sample: xs.length };
+  for (const [type, xs] of byType) timeToDecision[type] = { medianHours: Math.round(median(xs, 2)! * 10) / 10, sample: xs.length };
   const retired = world.asks.where("status = 'retired' AND updatedAt >= ?", [since]);
   // read = opened over the API (`seen`) or had on screen in the queue (`screen_views`: the ask, or its target, while it was live)
   const read = new Set((world.db.prepare("SELECT DISTINCT targetId FROM seen WHERE targetKind = 'ask'").all() as { targetId: string }[]).map((r) => r.targetId));
@@ -168,5 +162,5 @@ function sessionsPerStep(world: World, since: string): LegibleMeasures["sessions
   const ids = done.flatMap((s) => s.ids);
   const counts = new Map<string, number>();
   for (const r of world.db.prepare(`SELECT assignmentId, COUNT(*) AS n FROM sessions WHERE assignmentId IN (${ids.map(() => "?").join(",")}) GROUP BY assignmentId`).all(...ids) as { assignmentId: string; n: number }[]) counts.set(r.assignmentId, r.n);
-  return { median: median(done.map((s) => s.ids.reduce((n, id) => n + (counts.get(id) ?? 0), 0))), steps: done.length };
+  return { median: median(done.map((s) => s.ids.reduce((n, id) => n + (counts.get(id) ?? 0), 0)), 2), steps: done.length };
 }

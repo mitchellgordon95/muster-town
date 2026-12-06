@@ -10,27 +10,25 @@ import { AppError, type World } from "@muster-town/core";
 import type { DirectoryTown } from "@muster-town/schema";
 import { randomBytes } from "node:crypto";
 import { defaultTxtResolver, type Fetcher, normalizeHost, resolveTxtProof, safeGet, type TxtResolver } from "./net.ts";
+import { MIN_MS, HOUR_MS, DAY_MS } from "@muster-town/schema";
 
-const MIN = 60_000;
-const HOUR = 60 * MIN;
-const DAY = 24 * HOUR;
 /** listed only if seen within this window */
-const SEEN_WINDOW_MS = DAY;
+const SEEN_WINDOW_MS = DAY_MS;
 /** a pending row older than this is replaced with a fresh token on register (step 2's checker deletes it) */
-const PENDING_TTL_MS = 7 * DAY;
+const PENDING_TTL_MS = 7 * DAY_MS;
 /** the list query is memoized this long */
-const LIST_CACHE_MS = MIN;
+const LIST_CACHE_MS = MIN_MS;
 /** in-memory and per process (one Machine; a restart resets them, which is acceptable) */
 export const LIMITS = { registerPerIpPerDay: 10, pendingPerIp: 5, newPerDay: 200, maxVerified: 500, maxPending: 200, verifyPerIpPerHour: 30 };
 /** a pending row is checked at these offsets from createdAt, then daily */
-const PENDING_SCHEDULE_MS = [MIN, 5 * MIN, 15 * MIN, HOUR, 6 * HOUR];
+const PENDING_SCHEDULE_MS = [MIN_MS, 5 * MIN_MS, 15 * MIN_MS, HOUR_MS, 6 * HOUR_MS];
 /** verified rows are re-checked every hour ± this */
-const RECHECK_JITTER_MS = 10 * MIN;
+const RECHECK_JITTER_MS = 10 * MIN_MS;
 /** a verified row unseen this long is deleted (it can register again) */
-const UNSEEN_TTL_MS = 7 * DAY;
+const UNSEEN_TTL_MS = 7 * DAY_MS;
 /** POST /verify runs at most one check per host in this window (later calls get the last result) */
-const VERIFY_WINDOW_MS = MIN;
-const TICK_MS = 5 * MIN;
+const VERIFY_WINDOW_MS = MIN_MS;
+const TICK_MS = 5 * MIN_MS;
 const TICK_ROWS = 20;
 const TICK_CONCURRENCY = 4;
 const FETCH = { timeoutMs: 5000 };
@@ -151,7 +149,7 @@ export class Directory {
     db.prepare(`INSERT INTO directory_towns (host, token, createdAt, createdIp, nextCheckAt) VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(host) DO UPDATE SET token = excluded.token, createdAt = excluded.createdAt, createdIp = excluded.createdIp,
         nextCheckAt = excluded.nextCheckAt, proof = NULL, proofMisses = 0, lastCheckAt = NULL, lastError = NULL`)
-      .run(host, token, iso, ip, new Date(now + MIN).toISOString());
+      .run(host, token, iso, ip, new Date(now + MIN_MS).toISOString());
     return { created: !row, registration: this.registration({ host, token, createdAt: iso, verifiedAt: null, lastSeenAt: null, name: "", goal: "" }) };
   }
 
@@ -191,7 +189,7 @@ export class Directory {
       next = { lastError: proof.error, nextCheckAt: cur.verifiedAt ? this.recheckAt(now) : this.pendingAt(cur, now) };
     } else if (cur.verifiedAt) {
       const since = cur.lastCheckAt ? now - Date.parse(cur.lastCheckAt) : Infinity;
-      if (cur.proofMisses >= 1 && since >= HOUR) {
+      if (cur.proofMisses >= 1 && since >= HOUR_MS) {
         // the second miss, at least an hour after the first: delisted, pending again with a fresh 7 days and the same token
         next = { verifiedAt: null, proof: null, proofMisses: 0, createdAt: iso(now), lastError: `proof gone twice: ${proof.error}` };
         next.nextCheckAt = this.pendingAt({ createdAt: iso(now) }, now);
@@ -200,7 +198,7 @@ export class Directory {
         this.update(host, { lastError: `proof missing: ${proof.error}` });
         return this.result({ ...cur, lastError: `proof missing: ${proof.error}` });
       } else {
-        next = { proofMisses: 1, nextCheckAt: iso(now + HOUR), lastError: `proof missing: ${proof.error}` };
+        next = { proofMisses: 1, nextCheckAt: iso(now + HOUR_MS), lastError: `proof missing: ${proof.error}` };
       }
     } else {
       next = { lastError: proof.error, nextCheckAt: this.pendingAt(cur, now) };
@@ -223,11 +221,11 @@ export class Directory {
     const last = this.lastVerify.get(host);
     if (last && now - last.at < VERIFY_WINDOW_MS) return last.result;
     if (!this.world.db.prepare("SELECT 1 FROM directory_towns WHERE host = ?").get(host)) throw new AppError("not_found", `${host} isn't registered: POST /api/directory/register first.`);
-    const recent = (this.verifies.get(ip) ?? []).filter((t) => t > now - HOUR);
+    const recent = (this.verifies.get(ip) ?? []).filter((t) => t > now - HOUR_MS);
     if (recent.length >= LIMITS.verifyPerIpPerHour) throw new AppError("rate_limited", "Too many verify calls from this address; try again in an hour.");
     recent.push(now);
     this.verifies.set(ip, recent);
-    if (this.verifies.size > 10_000) for (const [k, v] of this.verifies) if (!v.some((t) => t > now - HOUR)) this.verifies.delete(k);
+    if (this.verifies.size > 10_000) for (const [k, v] of this.verifies) if (!v.some((t) => t > now - HOUR_MS)) this.verifies.delete(k);
     for (const [k, v] of this.lastVerify) if (now - v.at >= VERIFY_WINDOW_MS) this.lastVerify.delete(k);
     const result = this.check(host).then((r) => {
       if (!r) throw new AppError("not_found", `${host} isn't registered: POST /api/directory/register first.`);
@@ -332,10 +330,10 @@ export class Directory {
   private pendingAt(row: { createdAt: string }, now: number): string {
     const created = Date.parse(row.createdAt);
     const at = PENDING_SCHEDULE_MS.map((o) => created + o).find((t) => t > now);
-    return iso(at ?? now + DAY);
+    return iso(at ?? now + DAY_MS);
   }
 
-  private recheckAt(now: number): string { return iso(now + HOUR + Math.round((this.random() * 2 - 1) * RECHECK_JITTER_MS)); }
+  private recheckAt(now: number): string { return iso(now + HOUR_MS + Math.round((this.random() * 2 - 1) * RECHECK_JITTER_MS)); }
 
   private update(host: string, fields: Partial<FullRow>): void {
     const keys = Object.keys(fields) as (keyof FullRow)[];
@@ -362,11 +360,11 @@ export class Directory {
 
   /** 10 register calls per IP per rolling day (repeats of an existing host count too). */
   private limitIp(ip: string, now: number): void {
-    const recent = (this.registers.get(ip) ?? []).filter((t) => t > now - DAY);
+    const recent = (this.registers.get(ip) ?? []).filter((t) => t > now - DAY_MS);
     if (recent.length >= LIMITS.registerPerIpPerDay) throw new AppError("rate_limited", "Too many registrations from this address today; try again tomorrow.");
     recent.push(now);
     this.registers.set(ip, recent);
-    if (this.registers.size > 10_000) for (const [k, v] of this.registers) if (!v.some((t) => t > now - DAY)) this.registers.delete(k);
+    if (this.registers.size > 10_000) for (const [k, v] of this.registers) if (!v.some((t) => t > now - DAY_MS)) this.registers.delete(k);
   }
 
   /** Caps on new rows: 5 pending per IP, 200 new per day, 500 verified + 200 pending overall. */
@@ -375,7 +373,7 @@ export class Directory {
     const count = (sql: string, ...args: unknown[]) => (db.prepare(sql).get(...args) as { n: number }).n;
     if (count("SELECT COUNT(*) AS n FROM directory_towns WHERE verifiedAt IS NULL AND createdIp = ?", ip) >= LIMITS.pendingPerIp)
       throw new AppError("rate_limited", `This address already has ${LIMITS.pendingPerIp} pending registrations; prove one first.`);
-    if (count("SELECT COUNT(*) AS n FROM directory_towns WHERE createdAt >= ?", new Date(now - DAY).toISOString()) >= LIMITS.newPerDay
+    if (count("SELECT COUNT(*) AS n FROM directory_towns WHERE createdAt >= ?", new Date(now - DAY_MS).toISOString()) >= LIMITS.newPerDay
       || count("SELECT COUNT(*) AS n FROM directory_towns WHERE verifiedAt IS NULL") >= LIMITS.maxPending
       || count("SELECT COUNT(*) AS n FROM directory_towns WHERE verifiedAt IS NOT NULL") >= LIMITS.maxVerified)
       throw new AppError("rate_limited", "The directory is taking no new registrations right now; try again later.");

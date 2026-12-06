@@ -17,7 +17,7 @@
  */
 import { brotliDecompressSync } from "node:zlib";
 import type { Session } from "@muster-town/schema";
-import { utcDay } from "./drift.ts";
+import { utcDate } from "./time.ts";
 import type { World } from "./world.ts";
 
 /** a turn busts its prefix when it writes at least this share of it fresh (healthy turns write ≤ 0.2) */
@@ -149,7 +149,7 @@ export function storedTurns(world: World, sessionId: string): Turn[] | null {
  * today. `turnsOf` defaults to reading the stored transcript (the runtime passes a memoized one). → the new alerts.
  */
 export function checkCacheMiss(world: World, now: Date, turnsOf: (id: string) => Turn[] | null | undefined = (id) => storedTurns(world, id)): CacheMissAlert[] {
-  const day = utcDay(now);
+  const day = utcDate(now);
   const skip = cacheMissAlerted(world, day);
   const sessions = world.sessions.where("status != 'running' AND endedAt >= ?", [`${day}T00:00:00.000Z`]);
   const alerts = cacheMissCheck(sessions, turnsOf, day, skip);

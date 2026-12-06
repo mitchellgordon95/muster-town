@@ -10,6 +10,8 @@
  * `world.db` with the clock and the live commit passed in.
  */
 import type { World } from "./world.ts";
+import { utcDate } from "./time.ts";
+import { DAY_MS } from "@muster-town/schema";
 
 /** Where in the page it was caught: a panel's error boundary, window `error`, window `unhandledrejection`. */
 const CLIENT_ERROR_SOURCES = ["panel", "error", "rejection"] as const;
@@ -40,7 +42,6 @@ const FRAME_MAX = 120;
 export const MAX_NEW_KINDS_PER_DAY = 100;
 /** Kinds unseen this long are dropped as new ones arrive. */
 const KEEP_DAYS = 30;
-const DAY_MS = 86_400_000;
 
 const str = (v: unknown, max: number): string => (typeof v === "string" ? v : "").slice(0, max * 4);
 
@@ -107,7 +108,6 @@ export function clientErrorOf(raw: unknown): ClientErrorReport | null {
   return { source, message, frame: topFrame(str(b.stack, 1000)), panel, route: routeOf(b.route) };
 }
 
-const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /**
  * Count one report: a known kind adds one and takes the live commit as its last; a new kind gets a row (first and last
@@ -118,7 +118,7 @@ export function recordClientError(world: World, r: ClientErrorReport, o: { commi
   const ts = new Date(o.now).toISOString();
   const known = world.db.prepare("UPDATE client_errors SET count = count + 1, lastSeen = ?, lastCommit = COALESCE(?, lastCommit) WHERE signature = ?").run(ts, o.commit, signature);
   if (known.changes > 0) return { recorded: true, isNew: false, signature };
-  const today = (world.db.prepare("SELECT COUNT(*) AS n FROM client_errors WHERE firstSeen >= ?").get(utcDay(o.now)) as { n: number }).n;
+  const today = (world.db.prepare("SELECT COUNT(*) AS n FROM client_errors WHERE firstSeen >= ?").get(utcDate(o.now)) as { n: number }).n;
   if (today >= MAX_NEW_KINDS_PER_DAY) return { recorded: false, isNew: false, signature };
   world.db.prepare("DELETE FROM client_errors WHERE lastSeen < ?").run(new Date(o.now - KEEP_DAYS * DAY_MS).toISOString());
   world.db.prepare("INSERT INTO client_errors (signature, source, message, frame, panel, route, firstCommit, lastCommit, count, firstSeen, lastSeen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)")

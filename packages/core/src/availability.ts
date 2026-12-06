@@ -13,14 +13,13 @@
  * Dispatch (`Budget.fundingFor`) skips an input that is limited for the session's model; the work waits with the
  * limit's reason when nothing else can run it. It never switches the model.
  */
-import { modelClass, type CredentialFailureKind, type CredentialLimit, type ModelClass } from "@muster-town/schema";
+import { modelClass, type CredentialFailureKind, type CredentialLimit, type ModelClass, HOUR_MS } from "@muster-town/schema";
 import { parseResetsAt } from "./drift.ts";
 import type { EventLog } from "./events.ts";
 import type { Repos } from "./store.ts";
 import { stamp } from "./time.ts";
 import { newId } from "./util.ts";
 
-const HOUR = 3_600_000;
 type LimitScope = ModelClass | "*";
 
 export interface CredentialFailure {
@@ -64,7 +63,7 @@ export function classifyFailure(text: string | null | undefined, model: string |
 
 /** The wait before the next try when the provider named no reset: doubles per failure, capped. */
 export function backoffMs(kind: CredentialFailureKind, failures: number): number {
-  const [base, cap] = kind === "billing" || kind === "auth" ? [6 * HOUR, 48 * HOUR] : [HOUR, 24 * HOUR];
+  const [base, cap] = kind === "billing" || kind === "auth" ? [6 * HOUR_MS, 48 * HOUR_MS] : [HOUR_MS, 24 * HOUR_MS];
   return Math.min(cap, base * 2 ** Math.max(0, failures - 1));
 }
 

@@ -4,7 +4,7 @@
  * from the `agent.mentioned` event). Without a human origin it never starts work: it's a request to look. With one (at
  * most 3 hops, 24 h) an idle resident gets a queued directed assignment (`mentionWake`, wakes step 5).
  */
-import { NOT_GONE } from "@muster-town/schema";
+import { NOT_GONE, escapeRe } from "@muster-town/schema";
 import type { Agent, Message } from "@muster-town/schema";
 import { sendMessage } from "./domain.ts";
 import { actOrigin } from "./origin.ts";
@@ -13,7 +13,6 @@ import { truncate } from "./util.ts";
 import { mentionWake } from "./wakes.ts";
 import type { World } from "./world.ts";
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Index of the first `@Name` for this name in text (case-insensitive, word-bounded on both sides), or -1. */
 function mentionIndex(text: string, name: string): number {

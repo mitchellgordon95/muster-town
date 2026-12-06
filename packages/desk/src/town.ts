@@ -1,5 +1,5 @@
 /** Typed client for the agent-scoped town endpoints (bearer agent token), with retries on network errors. */
-import { DeskBriefView, DeskControl, type DeskActivityInput, type DeskSessionEndInput } from "@muster-town/schema";
+import { DeskBriefView, DeskControl, type DeskActivityInput, type DeskSessionEndInput, sleep } from "@muster-town/schema";
 import { RESTART_BACKOFF_MS, restarting } from "./restart.ts";
 
 export class TownError extends Error {
@@ -21,7 +21,6 @@ export interface TownClientOptions {
   restartBackoffMs?: number[];
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class TownClient {
   private readonly base: string;

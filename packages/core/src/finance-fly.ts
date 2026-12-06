@@ -1,5 +1,7 @@
 import type { Agent, Assignment, Building, DesksConfig, Session } from "@muster-town/schema";
 import type { Repos } from "./store.ts";
+import { round, DAY_MS } from "@muster-town/schema";
+import { utcDate } from "./time.ts";
 
 /**
  * GET /api/finance/fly: what the town's hosting costs on Fly.io, next to the token spend (Mitchell's ask, 1:1
@@ -99,7 +101,6 @@ export interface FlyInputs {
   createdAt?: string | null;
 }
 
-const DAY_MS = 86_400_000;
 const HOURS_PER_MONTH = 30 * 24;
 
 /** Fly's list prices, Ashburn (iad), 30 days always-on, read from docs.fly.io/about/pricing on 2026-10-29. */
@@ -130,8 +131,6 @@ export const FLY_NOT_COUNTED = [
   "Anything Fly bills that the town does not record; compare with the real invoice",
 ];
 
-const round = (x: number, places = 6) => { const f = 10 ** places; return Math.round(x * f) / f; };
-const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const startOfDay = (ms: number) => Math.floor(ms / DAY_MS) * DAY_MS;
 
 /** A Machine size's list price: the preset, plus $6/GB-month for RAM past the preset's; null for a size Fly has no preset for. */
@@ -141,7 +140,7 @@ export function flyRate(cpuKind: "shared" | "performance", cpus: number, memoryM
   if (!p) return null;
   const extraGb = Math.max(0, memoryMb - p.memoryMb) / 1024;
   const usdPerMonth = round(p.usdPerMonth + extraGb * FLY_PRICES.extraRamUsdPerGbMonth, 2);
-  return { preset, memoryMb, usdPerMonth, usdPerHour: round(usdPerMonth / HOURS_PER_MONTH) };
+  return { preset, memoryMb, usdPerMonth, usdPerHour: round(usdPerMonth / HOURS_PER_MONTH, 6) };
 }
 
 /** The pure aggregation behind GET /api/finance/fly. */
@@ -172,7 +171,7 @@ export function financeFly(inp: FlyInputs, now = new Date()): FinanceFly {
 
   interface DayAcc { deskMs: number; deskUsd: number; sessions: Set<number>; buildings: Map<string, { id: string | null; deskMs: number; deskUsd: number; sessions: number }> }
   const days = new Map<string, DayAcc>();
-  for (let d = 0; d < windowDays; d++) days.set(dayOf(fromMs + d * DAY_MS), { deskMs: 0, deskUsd: 0, sessions: new Set(), buildings: new Map() });
+  for (let d = 0; d < windowDays; d++) days.set(utcDate(fromMs + d * DAY_MS), { deskMs: 0, deskUsd: 0, sessions: new Set(), buildings: new Map() });
   const perBuilding = new Map<string, { id: string | null; deskMs: number; deskUsd: number; sessions: number }>();
   let sessions = 0, unmeasured = 0;
 
@@ -197,7 +196,7 @@ export function financeFly(inp: FlyInputs, now = new Date()): FinanceFly {
       const dayEnd = startOfDay(t) + DAY_MS;
       const ms = Math.min(end, nowMs, dayEnd) - t;
       if (ms <= 0) break;
-      const day = days.get(dayOf(t))!;
+      const day = days.get(utcDate(t))!;
       day.deskMs += ms;
       day.deskUsd += ms * usdPerMs;
       day.sessions.add(i);
@@ -214,21 +213,21 @@ export function financeFly(inp: FlyInputs, now = new Date()): FinanceFly {
   const dayRows: FlyDay[] = [...days.entries()].map(([day, d]) => {
     const dayStart = new Date(day + "T00:00:00.000Z").getTime();
     const elapsedMs = Math.max(0, Math.min(DAY_MS, nowMs - dayStart));
-    const deskUsd = round(d.deskUsd), townUsd = round(elapsedMs * townUsdPerMs);
+    const deskUsd = round(d.deskUsd, 6), townUsd = round(elapsedMs * townUsdPerMs, 6);
     return {
-      day, deskMs: d.deskMs, deskUsd, townUsd, totalUsd: round(deskUsd + townUsd), sessions: d.sessions.size,
-      buildings: [...d.buildings.values()].map((b) => ({ id: b.id, name: nameOf(b.id), deskMs: b.deskMs, deskUsd: round(b.deskUsd), sessions: b.sessions }))
+      day, deskMs: d.deskMs, deskUsd, townUsd, totalUsd: round(deskUsd + townUsd, 6), sessions: d.sessions.size,
+      buildings: [...d.buildings.values()].map((b) => ({ id: b.id, name: nameOf(b.id), deskMs: b.deskMs, deskUsd: round(b.deskUsd, 6), sessions: b.sessions }))
         .sort((x, y) => y.deskMs - x.deskMs || x.name.localeCompare(y.name)),
     };
   }).sort((x, y) => y.day.localeCompare(x.day));
 
-  const buildings: FlyBuilding[] = [...perBuilding.values()].map((b) => ({ id: b.id, name: nameOf(b.id), deskMs: b.deskMs, deskUsd: round(b.deskUsd), sessions: b.sessions }))
+  const buildings: FlyBuilding[] = [...perBuilding.values()].map((b) => ({ id: b.id, name: nameOf(b.id), deskMs: b.deskMs, deskUsd: round(b.deskUsd, 6), sessions: b.sessions }))
     .sort((x, y) => y.deskMs - x.deskMs || x.name.localeCompare(y.name));
   const deskMs = dayRows.reduce((s, d) => s + d.deskMs, 0);
-  const deskUsd = round(dayRows.reduce((s, d) => s + d.deskUsd, 0));
-  const townUsd = round(dayRows.reduce((s, d) => s + d.townUsd, 0));
-  const totalUsd = round(dayRows.reduce((s, d) => s + d.totalUsd, 0));
-  const daysDiff = Math.max(...dayRows.map((d) => Math.abs(round(d.deskUsd + d.townUsd) - d.totalUsd)), 0);
+  const deskUsd = round(dayRows.reduce((s, d) => s + d.deskUsd, 0), 6);
+  const townUsd = round(dayRows.reduce((s, d) => s + d.townUsd, 0), 6);
+  const totalUsd = round(dayRows.reduce((s, d) => s + d.totalUsd, 0), 6);
+  const daysDiff = Math.max(...dayRows.map((d) => Math.abs(round(d.deskUsd + d.townUsd, 6) - d.totalUsd)), 0);
   const buildingsDiff = deskMs - buildings.reduce((s, b) => s + b.deskMs, 0);
   const daysOk = daysDiff === 0, buildingsOk = buildingsDiff === 0;
 
@@ -247,7 +246,7 @@ export function financeFly(inp: FlyInputs, now = new Date()): FinanceFly {
     `List prices for ${FLY_PRICES.region}, read ${FLY_PRICES.pricedAt}; Fly bills per second while a Machine runs`,
   ];
   return {
-    windowDays, from: dayOf(fromMs), to: today.day,
+    windowDays, from: utcDate(fromMs), to: today.day,
     rates: { desk: deskRate, town: townRate, extraRamUsdPerGbMonth: FLY_PRICES.extraRamUsdPerGbMonth, region: FLY_PRICES.region, source: FLY_PRICES.source, pricedAt: FLY_PRICES.pricedAt },
     desksBackend: desks.backend, townOnFly: inp.townOnFly && !hosted, townPaidBy: hosted ? "host" : "self",
     createdAt: Number.isFinite(createdMs) ? new Date(createdMs).toISOString() : null, capUsdPerDay: cap,

@@ -3,7 +3,7 @@
  * the UTC day ends, the next tick re-checks the day and raises `alert: cache-miss` at most once per purpose per day.
  * A session's turns are read from its stored transcript once and memoized for the day.
  */
-import { checkCacheMiss, storedTurns, utcDay, type Turn, type World } from "@muster-town/core";
+import { checkCacheMiss, storedTurns, utcDate, type Turn, type World } from "@muster-town/core";
 
 let checkedThrough = "";
 let memoDay = "";
@@ -11,7 +11,7 @@ const memo = new Map<string, Turn[] | null>();
 
 /** Run the check when a session ended since the last run (the runtime calls this every tick). → how many alerts fired. */
 export function cacheMissDue(world: World, now: Date): number {
-  const day = utcDay(now);
+  const day = utcDate(now);
   const since = checkedThrough > `${day}T00:00:00.000Z` ? checkedThrough : `${day}T00:00:00.000Z`;
   if (!world.sessions.exists("status != 'running' AND endedAt >= ?", [since])) return 0;
   checkedThrough = now.toISOString();

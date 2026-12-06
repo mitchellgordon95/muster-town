@@ -10,7 +10,7 @@ export { Memberships, Tokens, Users, BankInputs, TownMeta, hashToken, type Repos
 export { EventLog, type NewEvent, type EventQuery, type EventType } from "./events.ts";
 export { Permissions, holderOf, isAgent, townRoleId, buildingRoleId, type Holder, type BuildingRoleName, type TownRoleName } from "./permissions.ts";
 export { Budget, PLACEHOLDER_LABEL, startOfLocalDay, type ChargeResult, type BudgetSummary, type Funding } from "./budget.ts";
-export { previousUtcDay, utcDay } from "./drift.ts";
+export { previousUtcDay } from "./drift.ts";
 export { reconcileFunding, reconciled, RECONCILED_MARKER, type ReconcileResult } from "./reconcile.ts";
 export { Skills, parseSkillMd, type SkillMd } from "./skills.ts";
 export { pinnedPagesBlock } from "./pins.ts";

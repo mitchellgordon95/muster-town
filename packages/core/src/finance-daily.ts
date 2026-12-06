@@ -1,8 +1,8 @@
 import type { BankCredit, BankDebit, UsageEntry } from "@muster-town/schema";
 import type { DayLanes, SplitLane } from "./finance-split.ts";
 import type { DayLimits } from "./finance-limits.ts";
+import { DAY_MS } from "@muster-town/schema";
 
-const DAY_MS = 86_400_000;
 /** How many UTC days the Balance tab's "Day by day" chart covers (today included). */
 export const FINANCE_DAILY_DAYS = 30;
 

@@ -9,14 +9,13 @@ import { DEMO_ID, demoEvents, demoRecording, demoSession, demoTranscript } from 
 import type { ClientErrorPost } from "../clientErrors";
 import type { GrantView, BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
 import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
-import { Sim, newId, spent } from "./sim";
+import { Sim, newId, now, spent } from "./sim";
 import { asks as fixtureAsks, explorationSpentToday, legible, memoryDocs, notices as fixtureNotices, stepCalibration } from "./fixture";
 import type { Ask, FeedNotice, Notice, NoticeKind } from "@muster-town/schema";
 import { branchAct, grantPricingOf } from "@muster-town/schema";
 import manualMd from "../../../../docs/manual.md?raw";
 
 const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms));
-const now = () => new Date().toISOString();
 /** toy dollars: Opus 5.5 output at $20 per million tokens, to the cent (core bankTokensUsd + cents) */
 const toyUsd = (tokens: number) => Math.round(tokens * 20 / 1e4) / 100;
 /**

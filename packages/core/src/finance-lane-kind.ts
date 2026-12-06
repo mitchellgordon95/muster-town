@@ -1,4 +1,4 @@
-import { TOKEN_KINDS, countsOf, isBackfilled, type Assignment, type Agent, type Session, type TokenCountKind, type TokenCounts } from "@muster-town/schema";
+import { TOKEN_KINDS, countsOf, isBackfilled, type Assignment, type Agent, type Session, type TokenCountKind, type TokenCounts, DAY_MS } from "@muster-town/schema";
 import { bankModelOf, sessionTokens, tokenPrices } from "./bank.ts";
 import { cents, sessionListUsd } from "./finance.ts";
 import type { Repos } from "./store.ts";
@@ -57,7 +57,6 @@ export interface SpendByLaneKind extends LaneKindTable {
 
 const LANE_KIND_IDENTITY = "Σ lane × kind rows + not counted (back-filled) = Σ sessions in the window";
 const NO_BUILDING_KEY = "none";
-const DAY = 86_400_000;
 
 type LaneKindSession = Pick<Session, "agentId" | "assignmentId" | "purpose" | "lane" | "model" | "bankModel" | "byModel" | "startedAt" | "endedAt"> & Partial<TokenCounts>;
 interface LaneKindInputs {
@@ -69,7 +68,7 @@ interface LaneKindInputs {
 /** The window's bounds for `now`. */
 function laneKindWindow(window: LaneKindWindow, now: Date): { from: string; to: string; note: string } {
   const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const from = window === "today" ? midnight : midnight - 7 * DAY;
+  const from = window === "today" ? midnight : midnight - 7 * DAY_MS;
   return {
     from: new Date(from).toISOString(), to: now.toISOString(),
     note: window === "today" ? "today so far (UTC)" : "the last 7 full UTC days and today so far",

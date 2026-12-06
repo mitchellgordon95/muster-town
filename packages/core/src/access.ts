@@ -13,6 +13,7 @@ import { countFunnel, countFunnelDecision } from "./join-funnel.ts";
 import { canGrantDirect, grantDirect } from "./direct.ts";
 import { newId, nowIso } from "./util.ts";
 import type { World } from "./world.ts";
+import { emitTownHall } from "./domain.ts";
 
 /** A declined user may ask again after a day (no spam loop). */
 export const ASK_AGAIN_MS = 24 * 3600_000;
@@ -128,8 +129,3 @@ function holderId(world: World, actor: Holder | Agent): string {
   return actor.id;
 }
 
-/** The Town Hall badge counts pending requests: resend the building with its count. */
-function emitTownHall(world: World): void {
-  const th = world.buildings.first("kind = 'town-hall'");
-  if (th) world.changes.emit({ type: "building", building: { ...th, intray: world.ops.intrayCount(th.id) } });
-}

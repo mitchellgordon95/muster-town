@@ -2,8 +2,8 @@
 // are written by agents and humans, so raw HTML in the markdown is shown as text and a link or image may only point at
 // http(s), mailto or a path on this site.
 import { Marked } from "marked";
+import { esc } from "@muster-town/schema";
 
-export const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 const SAFE_URL = /^(https?:|mailto:|\/(?!\/)|#)/i;
 const md = new Marked({

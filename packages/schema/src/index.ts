@@ -1611,6 +1611,8 @@ export const KeyResult = z.object({
   updatedAt: Iso,
 });
 export type KeyResult = z.infer<typeof KeyResult>;
+/** A key result still worked on: not archived and not judged (met, met unverified or missed). */
+export const isOpenKr = (k: Pick<KeyResult, "archivedAt" | "status">): boolean => !k.archivedAt && !isJudgedKr(k.status);
 
 // ---------- the town goal tree (docs/goals.md) ----------
 /** The root of the town goal tree (the town goal) and its placeholder children. */
@@ -3338,5 +3340,6 @@ export * from "./deck.ts";
 export * from "./notices.ts";
 export * from "./funders.ts";
 export * from "./desks.ts";
+export * from "./helpers.ts";
 export { deployable } from "./deploy.ts";
 export { townEnv, townEnvBoth, ENV_PREFIX, OLD_ENV_PREFIX, type TownEnvName } from "./env.ts";

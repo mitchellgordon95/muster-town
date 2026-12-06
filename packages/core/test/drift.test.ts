@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { splitRaw, type TokenCounts } from "@muster-town/schema";
 import { createBuilding, createResident } from "../src/index.ts";
-import { driftRows, parseResetsAt, previousUtcDay, utcDay, type DriftSession } from "../src/drift.ts";
+import { driftRows, parseResetsAt, previousUtcDay, type DriftSession } from "../src/drift.ts";
+import { utcDate } from "../src/time.ts";
 import { seededWorld } from "./helpers.ts";
 
 // Bank grant step 4: the drift job (adjusted output tokens × output list price vs the SDK's costUsd) and bank.cap.
@@ -64,7 +65,7 @@ describe("Bank drift job and bank.cap (world)", { timeout: 30_000 }, () => {
       const s = world.ops.startSession(a.id, { purpose: "work", model });
       world.ops.endSession(s.id, { status: "done", counts, byModel: { [model]: counts }, costUsd: cost });
     }
-    const today = utcDay(new Date());
+    const today = utcDate(new Date());
     const rows = world.bank.runDrift(today);
     expect(rows).toHaveLength(4);
     const evs = world.events.list({ types: ["bank.drift"] });
@@ -86,7 +87,7 @@ describe("Bank drift job and bank.cap (world)", { timeout: 30_000 }, () => {
 
   it("an admin's run by hand is marked manual and doesn't stand in for the nightly run; others are refused", () => {
     const { world, seed } = seededWorld();
-    const today = utcDay(new Date());
+    const today = utcDate(new Date());
     expect(() => world.bank.runDriftByHand(seed.admin.id, "yesterday")).toThrow(/YYYY-MM-DD/);
     expect(world.bank.runDriftByHand(seed.admin.id, today)).toEqual([expect.objectContaining({ model: null, sessions: 0 })]);
     expect(world.events.list({ types: ["bank.drift"] })[0].payload.manual).toBe(true);
@@ -104,7 +105,7 @@ describe("Bank drift job and bank.cap (world)", { timeout: 30_000 }, () => {
     world.ops.endSession(s.id, { status: "done", counts: c({ output: 5_000 }), costUsd: 0.1, funding: "api-key", spendLimit: msg });
     const cap = world.events.list({ types: ["bank.cap"] });
     expect(cap).toHaveLength(1);
-    expect(cap[0].payload).toMatchObject({ sessionId: s.id, building: b.id, day: utcDay(new Date()), adjustedSpendToday: 15_000, subscriptionAdjustedToday: 15_000, listUsdToday: 0.3, sessionsToday: 2, message: msg, funding: "api-key" });
+    expect(cap[0].payload).toMatchObject({ sessionId: s.id, building: b.id, day: utcDate(new Date()), adjustedSpendToday: 15_000, subscriptionAdjustedToday: 15_000, listUsdToday: 0.3, sessionsToday: 2, message: msg, funding: "api-key" });
     expect(cap[0].payload.resetsAt).toMatch(/T23:10:00.000Z$/);
 
     // no failover: the error itself reads as the cap

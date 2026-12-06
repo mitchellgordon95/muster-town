@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Event, TokenCounts } from "@muster-town/schema";
 import { createBuilding, createResident } from "../src/index.ts";
 import { countDeaths } from "../src/caps.ts";
-import { utcDay } from "../src/drift.ts";
+import { utcDate } from "../src/time.ts";
 import { seededWorld } from "./helpers.ts";
 
 // Bank grant step 5: unexpected out-of-tokens deaths over 7 days. The learned-cap hold is gone (2026-11-01): a cap event never holds starts.
@@ -55,7 +55,7 @@ describe("no learned cap (2026-11-01)", () => {
     expect(none.deaths).toMatchObject({ capDeaths: 0, total: 0 });
 
     // a cap event at today's spend: the old code learned a 350k daily cap from it and held every subscription start
-    world.events.append({ type: "bank.cap", buildingId: b.id, text: "cap", payload: { sessionId: "se_x", day: utcDay(new Date()), subscriptionAdjustedToday: 350_000 } });
+    world.events.append({ type: "bank.cap", buildingId: b.id, text: "cap", payload: { sessionId: "se_x", day: utcDate(new Date()), subscriptionAdjustedToday: 350_000 } });
     const later = new Date(t0.getTime() + 31_000);
     const st = world.bank.capState(later);
     expect(st.cappedAt).toBeTruthy();

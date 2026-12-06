@@ -6,7 +6,7 @@ import * as F from "./fixture";
 import { bfs, computeLayout, type Layout } from "./layout";
 
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
-const now = () => new Date().toISOString();
+export const now = () => new Date().toISOString();
 let seq = 0;
 export const newId = (p: string) => `${p}_${Date.now().toString(36)}${(++seq).toString(36)}`;
 /** an allocation's spend by kind (the mock books it all as cache reads); spentTokens is their sum */

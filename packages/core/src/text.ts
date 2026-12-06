@@ -1,5 +1,7 @@
 /** Small text helpers shared by prompts and memory (no world access). */
-import type { Doc } from "@muster-town/schema";
+import { oneLine, type Doc } from "@muster-town/schema";
+
+export { oneLine };
 
 export const trunc = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "\n…(truncated)" : s);
 
@@ -13,7 +15,6 @@ export function sectionOf(body: string, heading: string): string {
 }
 
 export const NEED = "What I need from you";
-export const oneLine = (s: string, n = 140) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 
 /** One line describing a doc: a report's "What I need from you" first line, else the body's first non-heading line. */
 export function docGist(d: Doc): string {

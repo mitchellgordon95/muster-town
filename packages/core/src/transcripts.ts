@@ -14,13 +14,13 @@ import type { Agent, Session } from "@muster-town/schema";
 import { badRequest } from "./errors.ts";
 import { nowIso } from "./util.ts";
 import type { World } from "./world.ts";
+import { DAY_MS } from "@muster-town/schema";
 
 /** uncompressed JSONL per session; the largest desk transcript seen so far is ~5 MB */
 export const TRANSCRIPT_MAX_BYTES = 64 * 1024 * 1024;
 /** compressed upload limit (brotli shrinks JSONL ~4–5×) */
 export const TRANSCRIPT_MAX_UPLOAD = 24 * 1024 * 1024;
 export const TRANSCRIPT_DEFAULT_DAYS = 90;
-const DAY = 86_400_000;
 
 export interface TranscriptInfo {
   sessionId: string;
@@ -54,7 +54,7 @@ export class Transcripts {
   }
 
   private view(r: Row): TranscriptInfo {
-    return { ...r, expiresAt: new Date(Date.parse(r.createdAt) + this.retentionDays() * DAY).toISOString(), url: `/api/sessions/${r.sessionId}/transcript` };
+    return { ...r, expiresAt: new Date(Date.parse(r.createdAt) + this.retentionDays() * DAY_MS).toISOString(), url: `/api/sessions/${r.sessionId}/transcript` };
   }
 
   private file(sessionId: string): string {
@@ -107,7 +107,7 @@ export class Transcripts {
   prune(now = new Date(), force = false): number {
     if (!force && now.getTime() - this.lastPrune < 3600_000) return 0;
     this.lastPrune = now.getTime();
-    const cutoff = new Date(now.getTime() - this.retentionDays() * DAY).toISOString();
+    const cutoff = new Date(now.getTime() - this.retentionDays() * DAY_MS).toISOString();
     const old = this.world.db.prepare("SELECT sessionId FROM transcripts WHERE createdAt < ?").all(cutoff) as { sessionId: string }[];
     for (const { sessionId } of old) rmSync(this.file(sessionId), { force: true });
     this.world.db.prepare("DELETE FROM transcripts WHERE createdAt < ?").run(cutoff);

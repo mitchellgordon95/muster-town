@@ -8,8 +8,8 @@
  * Console).
  */
 import type { World } from "./world.ts";
+import { DAY_MS } from "@muster-town/schema";
 
-const DAY_MS = 86_400_000;
 
 export interface ReconcileResult {
   day: string;

@@ -1,6 +1,7 @@
 import type { Session, TokenCounts } from "@muster-town/schema";
 import { sessionTokens } from "./bank.ts";
 import type { World } from "./world.ts";
+import { DAY_MS } from "@muster-town/schema";
 
 /**
  * What managing each job cost (gr_064fmkq31s step 1, kr_xvnxm4kqwy): every manage session's adjusted tokens, split onto
@@ -148,11 +149,10 @@ export function managerActs(world: World, from: string, to: string, opts: { agen
   return acts;
 }
 
-const DAY = 86_400_000;
 
 /** managerShares over the manage sessions that ended (or started, while running) in [from, now]: GET /api/finance/spend `managerShares`. */
 export function townManagerShares(world: World, from: string, now = new Date()): ManagerShares {
-  const since = new Date(Date.parse(from) - DAY).toISOString();
+  const since = new Date(Date.parse(from) - DAY_MS).toISOString();
   return managerShares({
     sessions: world.sessions.where("purpose = 'manage' AND COALESCE(endedAt, startedAt) >= ?", [from]),
     // a wake ending in the window may have started up to a day before it
@@ -177,7 +177,7 @@ export function jobManaging(world: World, jobId: string, now = new Date()): Mana
   // only the wakes that hold one of this job's acts
   const sessions = world.sessions.where(
     `purpose = 'manage' AND meetingId IS NULL AND agentId IN (SELECT value FROM json_each(?)) AND COALESCE(endedAt, ?) >= ? AND startedAt >= ?`,
-    [JSON.stringify(agentIds), now.toISOString(), first, new Date(Date.parse(first) - DAY).toISOString()],
+    [JSON.stringify(agentIds), now.toISOString(), first, new Date(Date.parse(first) - DAY_MS).toISOString()],
   ).filter(holds);
   if (!sessions.length) return { tokens: 0, wakes: 0, decisions: 0 };
   const from = sessions.reduce((m, s) => (s.startedAt < m ? s.startedAt : m), sessions[0]!.startedAt);

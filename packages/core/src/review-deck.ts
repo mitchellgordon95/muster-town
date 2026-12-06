@@ -10,7 +10,7 @@
  * Each slide says how long it has waited and how many assignments are parked on it, and carries one history line when
  * one applies (a grant's last human entry; a meeting with a human its provenance names).
  */
-import { isJudgedKr, krStatusWords, ROOT_GOAL_ID, NO_FORK_EVIDENCE, grantName, evidenceKrLine, grantStepLines, historyActor, historyNote, grantStopOf, topUpLine, type Ask, type CheckpointEvidence, type CaptainRequestView, type Doc, type ScheduleView, type GrantView, type Meeting, type PinnedSlide, type ReviewDeck, type ReviewSlide, type ReviewSlideKind } from "@muster-town/schema";
+import { isJudgedKr, krStatusWords, ROOT_GOAL_ID, NO_FORK_EVIDENCE, grantName, evidenceKrLine, grantStepLines, historyActor, historyNote, grantStopOf, topUpLine, type Ask, type CheckpointEvidence, type CaptainRequestView, type Doc, type ScheduleView, type GrantView, type Meeting, type PinnedSlide, type ReviewDeck, type ReviewSlide, type ReviewSlideKind, oneLine, compact } from "@muster-town/schema";
 import { grantsAwaitingDecision, townHallIntray } from "./domain.ts";
 import { freeTokens } from "./free-tokens.ts";
 import type { GoalNode } from "./goals.ts";
@@ -22,15 +22,12 @@ import { todaysSlate } from "./secretary.ts";
 
 const H = 3_600_000;
 const FLAG_AFTER_MS = 2 * H;
-const fmt = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
 import { waitedFor } from "./time.ts";
 ;
 const KR_LIGHT: Record<string, string> = { open: "⚪", claimed: "🔵", met: "✅", "met-unverified": "☑️", missed: "❌" };
 const PILLAR: Record<string, string> = { gl_fund: "Fund", gl_join: "Steer", gl_trust: "Trust" };
 const LIGHT: Record<string, string> = { green: "🟢", yellow: "🟡", red: "🔴" };
 const ACTION_PAST: Record<string, string> = { propose: "proposed", counter: "countered", fund: "funded", reject: "rejected", checkpoint: "held", continue: "continued", adjust: "adjusted", cut: "cut", close: "closed", edit: "edited", stop: "stopped" };
-/** Collapses whitespace to one line; never cuts (no-truncation rule): the slide scrolls. */
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** Pending assignments parked on each decision id (`waitFor {decision}`: managers' waits and parked continuations alike). */
 export function decisionWaiters(world: World): Map<string, number> {
@@ -53,7 +50,7 @@ function meetingLine(world: World, sourceIds: string[]): string {
   for (const id of sourceIds) {
     const m = humanMeetingOf(world, id);
     const d = m?.decisions.find((x) => !x.supersededBy);
-    if (m && d) return `In ${m.withUserId ? "1:1" : m.kind === "town-hall" ? "town hall" : "meeting"} ${m.id}${m.notesDocId ? ` (notes ${m.notesDocId})` : ""}: "${oneLine(d.text)}"`;
+    if (m && d) return `In ${m.withUserId ? "1:1" : m.kind === "town-hall" ? "town hall" : "meeting"} ${m.id}${m.notesDocId ? ` (notes ${m.notesDocId})` : ""}: "${oneLine(d.text, Infinity)}"`;
   }
   return "";
 }
@@ -63,7 +60,7 @@ export function grantHistoryLine(world: World, g: GrantView, now: Date): string 
   const e = [...g.history].reverse().find((h) => h.byKind === "user");
   if (!e) return "";
   const note = historyNote(e).trim();
-  return `${historyActor(e, (id) => world.nameOf(id))} ${ACTION_PAST[e.action] ?? e.action} ${waitedFor(e.at, now)} ago${note ? `: ${e.viaMeetingId ? oneLine(note) : `"${oneLine(note)}"`}` : ""}`;
+  return `${historyActor(e, (id) => world.nameOf(id))} ${ACTION_PAST[e.action] ?? e.action} ${waitedFor(e.at, now)} ago${note ? `: ${e.viaMeetingId ? oneLine(note, Infinity) : `"${oneLine(note, Infinity)}"`}` : ""}`;
 }
 
 
@@ -127,29 +124,29 @@ function grantSlide(world: World, g: GrantView, now: Date): Draft {
       // grant C (gr_95svkzi4l6): the forks' key-result evidence, then the grant's own reports; the top-up only when filed
       ...(e.filed ? [] : [`_${NO_FORK_EVIDENCE}._`]),
       evidenceLines(e),
-      ...(e.reports.length ? [`**The grant's reports:** ${e.reports.map((r) => `${oneLine(r.title)} (${r.id}, ${r.authorName}${r.verdict ? `, ${r.verdict}` : ""})`).join(" · ")}`] : []),
-      `**Spent:** ${fmt(e.spentTokens)} of ${fmt(e.grantTokens)} adjusted tokens granted (${pct}%).`,
+      ...(e.reports.length ? [`**The grant's reports:** ${e.reports.map((r) => `${oneLine(r.title, Infinity)} (${r.id}, ${r.authorName}${r.verdict ? `, ${r.verdict}` : ""})`).join(" · ")}`] : []),
+      `**Spent:** ${compact(e.spentTokens)} of ${compact(e.grantTokens)} adjusted tokens granted (${pct}%).`,
       ...(e.topUpTokens && e.whatTopUpBuys.trim() ? [`**${topUpLine(e)}**`] : []),
       ...(e.shipped.length ? [`**Shipped in the checkpoint report${e.reportId ? ` ${e.reportId}` : ""}:** ${e.shipped.map(oneLine).join(" · ")}`] : []),
       `**Your call:** Continue, adjust (top up) or cut.`,
-      `_The plan as funded (below the fold):_ ${kr}. Stops when: ${oneLine(g.stopCondition)}`,
+      `_The plan as funded (below the fold):_ ${kr}. Stops when: ${oneLine(g.stopCondition, Infinity)}`,
     ].join("\n\n") };
     return { ...base, kind: "checkpoint", group: 1, since: at, title: `${b}: checkpoint held — ${grantName(g)}`, body: card({
       whatItIs: `${g.objective} (${g.id}). ${kr}. Its grant work is stopped until you decide.`,
       whatYoudSee: testing,
       picture: proposalPicture(world, g),
-      yourCall: `Spent ${fmt(g.spentTokens)} of ${fmt(g.grantTokens ?? 0)} adjusted tokens (${pct}%). Continue, adjust (top up) or cut.${g.checkpointDocId ? ` Checkpoint report ${g.checkpointDocId}.` : ""}`,
+      yourCall: `Spent ${compact(g.spentTokens)} of ${compact(g.grantTokens ?? 0)} adjusted tokens (${pct}%). Continue, adjust (top up) or cut.${g.checkpointDocId ? ` Checkpoint report ${g.checkpointDocId}.` : ""}`,
     }) };
   }
   const at = [...g.history].reverse().find((h) => h.action === "propose")?.at ?? g.updatedAt;
   // a proposal that names the earlier grant it continues (`continues`, 1:1 mt_z1b38bwg98): that grant's evidence first
-  const earlier = g.evidence ? `**Continues the earlier grant ${g.evidence.grantId}** ("${oneLine(g.evidence.objective)}", spent ${fmt(g.evidence.spentTokens)} of ${fmt(g.evidence.grantTokens)}):\n\n${evidenceLines(g.evidence)}\n\n${topUpLine(g.evidence)}\n\n` : "";
+  const earlier = g.evidence ? `**Continues the earlier grant ${g.evidence.grantId}** ("${oneLine(g.evidence.objective, Infinity)}", spent ${compact(g.evidence.spentTokens)} of ${compact(g.evidence.grantTokens)}):\n\n${evidenceLines(g.evidence)}\n\n${topUpLine(g.evidence)}\n\n` : "";
   return { ...base, kind: "proposal", group: 4, since: at, title: `${b}: proposal — ${grantName(g)}`, body: earlier + card({
-    whatItIs: `${g.objective} (${g.id}). ${kr}.${g.approach ? ` ${oneLine(g.approach)}` : ""}`,
+    whatItIs: `${g.objective} (${g.id}). ${kr}.${g.approach ? ` ${oneLine(g.approach, Infinity)}` : ""}`,
     steps: grantStepLines(g),
     whatYoudSee: g.whatYoudSee || testing,
     picture: proposalPicture(world, g),
-    yourCall: `Fund ${fmt(g.askTokens)} adjusted tokens, counter or reject.${g.estimate?.model ? ` Model estimate: ${fmt(g.estimate.model.low)}–${fmt(g.estimate.model.high)}.` : ""}${g.estimate ? ` Likely cost: ${g.estimate.sentence}.` : ""} Stops when: ${g.stopCondition}`,
+    yourCall: `Fund ${compact(g.askTokens)} adjusted tokens, counter or reject.${g.estimate?.model ? ` Model estimate: ${compact(g.estimate.model.low)}–${compact(g.estimate.model.high)}.` : ""}${g.estimate ? ` Likely cost: ${g.estimate.sentence}.` : ""} Stops when: ${g.stopCondition}`,
   }) };
 }
 
@@ -164,10 +161,10 @@ function stoppedSlide(world: World, g: GrantView): Draft | null {
   const who = world.nameOf(s.byId);
   const krs = g.keyResults;
   const money = s.closed
-    ? `Spent ${fmt(s.spentTokens)} of ${fmt(s.grantTokens)} adjusted tokens granted; ${s.returnedTo === "pool" ? `${fmt(s.unspentTokens)} unspent returned to the Bank as free tokens` : `the unspent ${fmt(s.unspentTokens)} stay on ${g.fundedWithLabel ?? g.fundedWith ?? "the funder's input"}`}.`
-    : `Stopping: its forks are wrapping up (spent ${fmt(s.spentTokens)} of ${fmt(s.grantTokens)} so far); it closes as stopped when no session runs on it.`;
+    ? `Spent ${compact(s.spentTokens)} of ${compact(s.grantTokens)} adjusted tokens granted; ${s.returnedTo === "pool" ? `${compact(s.unspentTokens)} unspent returned to the Bank as free tokens` : `the unspent ${compact(s.unspentTokens)} stay on ${g.fundedWithLabel ?? g.fundedWith ?? "the funder's input"}`}.`
+    : `Stopping: its forks are wrapping up (spent ${compact(s.spentTokens)} of ${compact(s.grantTokens)} so far); it closes as stopped when no session runs on it.`;
   return { kind: "stopped", group: 6, itemId: g.id, buildingId: g.buildingId, grantId: g.id, since: s.at, history: "", title: `${b}: stopped by ${who} — ${grantName(g)}`, body: [
-    `**${who} stopped ${g.id}:** ${oneLine(s.reason)}`,
+    `**${who} stopped ${g.id}:** ${oneLine(s.reason, Infinity)}`,
     `**Money:** ${money}`,
     `**Key results:** ${krs.length ? krs.map((k, i) => `${i + 1}) ${KR_LIGHT[k.status] ?? ""} ${k.text}`).join(" · ") : "none"}`,
     `**Your call:** None: for the record. ${world.buildings.get(g.buildingId)?.name ?? "The building"}'s manager was told.`,
@@ -182,7 +179,7 @@ function captainSlide(world: World, r: CaptainRequestView): Draft {
     kind: "captain", group: 4, itemId: r.id, buildingId: null, since: r.createdAt, history: "",
     title: `${who} asks to captain a goal`,
     body: card({
-      whatItIs: `${who} asks to captain "${oneLine(r.goalText)}" (${r.goalId}, request ${r.id}).${r.note ? ` Why: "${oneLine(r.note)}"` : ""}`,
+      whatItIs: `${who} asks to captain "${oneLine(r.goalText, Infinity)}" (${r.goalId}, request ${r.id}).${r.note ? ` Why: "${oneLine(r.note, Infinity)}"` : ""}`,
       whatYoudSee: `Accepting makes ${who} the goal's captain: the Goal tree shows them as its captain, its in-tray items route to them (their Mine view), and they can fund, counter or reject grants and write key results under it.`,
       picture: null,
       yourCall: `Accept or decline (a declined member may ask again). Today the goal is captained by ${r.captainName}.`,
@@ -195,10 +192,10 @@ function retainerSlide(world: World, v: ScheduleView): Draft {
   const b = world.buildings.get(v.buildingId)?.name ?? v.buildingId;
   const countered = v.retainer === "countered";
   return {
-    kind: "retainer", group: 4, itemId: v.id, buildingId: v.buildingId, since: v.updatedAt, history: v.retainerNote && countered ? `Countered: ${oneLine(v.retainerNote)}` : "",
-    title: `Retainer: ${b} asks for standing money for "${oneLine(v.title)}"`,
+    kind: "retainer", group: 4, itemId: v.id, buildingId: v.buildingId, since: v.updatedAt, history: v.retainerNote && countered ? `Countered: ${oneLine(v.retainerNote, Infinity)}` : "",
+    title: `Retainer: ${b} asks for standing money for "${oneLine(v.title, Infinity)}"`,
     body: card({
-      whatItIs: `${retainerLine(world, v)} tokens. A retainer is standing money for a recurring job (${v.id}, ${describeRepeat(v)}), not a grant: it is claimed in the Bank while funded, each run may spend at most ${v.tokensPerRun.toLocaleString("en-US")} tokens and is asked to wrap up there, and what it doesn't spend goes back when the schedule ends. What it does: ${oneLine(v.description || v.title)}`,
+      whatItIs: `${retainerLine(world, v)} tokens. A retainer is standing money for a recurring job (${v.id}, ${describeRepeat(v)}), not a grant: it is claimed in the Bank while funded, each run may spend at most ${v.tokensPerRun.toLocaleString("en-US")} tokens and is asked to wrap up there, and what it doesn't spend goes back when the schedule ends. What it does: ${oneLine(v.description || v.title, Infinity)}`,
       whatYoudSee: `Approving it puts "Retainers" on the Bank page up by ${v.askTokens.toLocaleString("en-US")} tokens and its runs start on the Schedule board; until then they stay held ("retainer not approved").`,
       picture: null,
       yourCall: countered ? "Countered: it waits on the manager's edit, which asks again." : "Approve, counter (per-run amount and/or end date) or reject.",
@@ -286,13 +283,13 @@ function slateSlide(world: World, now: Date): ReviewSlide | null {
 
 /** An ask's header on the item slide it is about: its rank, type and title, the recommendation (the thread is where it was raised). */
 function askHead(a: Ask): string {
-  return `_Ask${a.rank ? ` #${a.rank}` : ""} (${a.type === "money" ? "tokens" : a.type})${a.status === "deferred" ? `, deferred until ${a.deferredUntil}` : ""}: ${oneLine(a.title)}_\n\n${a.recommendation ? `**Recommended:** ${oneLine(a.recommendation)}\n\n` : ""}`;
+  return `_Ask${a.rank ? ` #${a.rank}` : ""} (${a.type === "money" ? "tokens" : a.type})${a.status === "deferred" ? `, deferred until ${a.deferredUntil}` : ""}: ${oneLine(a.title, Infinity)}_\n\n${a.recommendation ? `**Recommended:** ${oneLine(a.recommendation, Infinity)}\n\n` : ""}`;
 }
 
 /** A slide of its own for an ask with no item slide (a rollup's ask, an outbox request, an access request, a policy ask). */
 function askDraft(world: World, a: Ask): Draft {
   const who = a.buildingId ? world.buildings.get(a.buildingId)?.name ?? a.buildingId : "Town";
-  const record = a.sourceDocId ? `**The record:** ${a.sourceDocId}${world.docs.get(a.sourceDocId) ? ` ("${oneLine(world.docs.get(a.sourceDocId)!.title)}")` : ""}` : "";
+  const record = a.sourceDocId ? `**The record:** ${a.sourceDocId}${world.docs.get(a.sourceDocId) ? ` ("${oneLine(world.docs.get(a.sourceDocId)!.title, Infinity)}")` : ""}` : "";
   return {
     kind: "ask", group: a.type === "money" ? 4 : 5, itemId: a.id, askId: a.id, buildingId: a.buildingId, since: a.createdAt, history: "",
     title: `${who}: ${a.title}`,
@@ -300,7 +297,7 @@ function askDraft(world: World, a: Ask): Draft {
       `_Ask${a.rank ? ` #${a.rank}` : ""} (${a.type === "money" ? "tokens" : a.type})${a.status === "deferred" ? `, deferred until ${a.deferredUntil}: it waits behind that` : ""}_`,
       a.body.trim(),
       a.branches.length ? `**Choices:** ${a.branches.map((b) => b.label).join(" · ")}` : "",
-      a.recommendation ? `**Recommended:** ${oneLine(a.recommendation)}` : "",
+      a.recommendation ? `**Recommended:** ${oneLine(a.recommendation, Infinity)}` : "",
       record,
     ].filter(Boolean).join("\n\n"),
   };
@@ -334,12 +331,12 @@ function townSlide(world: World, now: Date, decisions: number, oldest: string | 
   const pillars = [...tree.children.map((c) => `${PILLAR[c.id] ?? c.text.split(":")[0]!.slice(0, 30)} ${desks(c)}`), ...tree.buildings.length ? [`at the root ${desks({ ...tree, children: [] })}`] : []].join(" · ");
   const flags = world.docs.where("type = 'flag' AND decision = 'pending' AND createdAt < ?", [new Date(now.getTime() - FLAG_AFTER_MS).toISOString()], "ORDER BY createdAt");
   const flagLine = flags.length
-    ? `⚑ Your flag${flags.length === 1 ? "" : "s"} still waiting on a manager: ${flags.map((f) => `${world.buildings.get(f.buildingId ?? "")?.name ?? "?"} "${oneLine(f.title)}" ${waitedFor(f.createdAt, now)}`).join("; ")}.`
+    ? `⚑ Your flag${flags.length === 1 ? "" : "s"} still waiting on a manager: ${flags.map((f) => `${world.buildings.get(f.buildingId ?? "")?.name ?? "?"} "${oneLine(f.title, Infinity)}" ${waitedFor(f.createdAt, now)}`).join("; ")}.`
     : "";
   const text = [
     "# Review deck: the state of the town",
-    `**Bank:** ${fmt(bank)} adjusted tokens left · subscription spend today ${fmt(cap.spentToday)}${cap.cappedAt ? ` (capped, resets ${cap.resetsAt.slice(0, 16).replace("T", " ")} UTC)` : ""}`,
-    `**Spend today by lane:** exploration ${fmt(explSpent)} (no allowance; ${fmt(free)} free tokens${reserve ? `, after a ${fmt(reserve)} operating reserve` : ""}) · directed ${fmt(directed)}`,
+    `**Bank:** ${compact(bank)} adjusted tokens left · subscription spend today ${compact(cap.spentToday)}${cap.cappedAt ? ` (capped, resets ${cap.resetsAt.slice(0, 16).replace("T", " ")} UTC)` : ""}`,
+    `**Spend today by lane:** exploration ${compact(explSpent)} (no allowance; ${compact(free)} free tokens${reserve ? `, after a ${compact(reserve)} operating reserve` : ""}) · directed ${compact(directed)}`,
     `**Desks by pillar:** ${pillars || "_none yet_"}`,
     `**${decisions} decision${decisions === 1 ? "" : "s"} below${oldest ? `, oldest waiting ${waitedFor(oldest, now)}` : ""}.**${asking ? ` ${asking} ${asking === 1 ? "person is" : "people are"} asking to join (in the in-tray list).` : ""}`,
     writing.length ? `**Not yet on a slide:** ${writing.join(" · ")}` : "",

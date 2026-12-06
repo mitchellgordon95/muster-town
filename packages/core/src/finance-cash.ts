@@ -1,6 +1,7 @@
 import type { BankFee, BankInput, Session } from "@muster-town/schema";
 import { cents, sessionListUsd, type FinanceSession } from "./finance.ts";
 import type { FinanceFly } from "./finance-fly.ts";
+import { DAY_MS } from "@muster-town/schema";
 
 /**
  * GET /api/finance `cash` (gr_qggxximtru step 2, kr_ruh7apqptm): what running the collective cost in cash over the last
@@ -58,7 +59,6 @@ export const CASH_WINDOW_DAYS = 30;
 /** How many Fly days the cash window needs: 30 × 24 h ending now touches 31 UTC days. */
 export const CASH_FLY_DAYS = CASH_WINDOW_DAYS + 1;
 export const CASH_IDENTITY = "plans + API keys + hosting = total";
-const DAY_MS = 86_400_000;
 const MONTH_MS = CASH_WINDOW_DAYS * DAY_MS;
 const overlap = (a0: number, a1: number, b0: number, b1: number) => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
 

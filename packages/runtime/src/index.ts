@@ -5,7 +5,7 @@
  */
 import { isAbsolute, resolve as resolvePath } from "node:path";
 import { AppError, type SubTimer, withTickMemo, checkWaits, circuitBreakerTick, quietTick, originUrl, deskSizeFor, exploreTick, fireSchedules, setAssignmentStatus, codeWorkspace, deskSlotRows, forkableQueue, forkDeskSlot, forkManager, freeDesks, isForkingManager, liveForks, meetingNotice, walkIdleHome, nextStartable, nowIso, PRESENCE_TICK_MS, retireFork, sendMessage, stopOverdueForks, slugify, syncManagerRoles, type World } from "@muster-town/core";
-import { DesksConfig, townEnv, type Agent, type Assignment, type Building, type DeskActivityInput, type RedeployResult, type Session } from "@muster-town/schema";
+import { DesksConfig, townEnv, type Agent, type Assignment, type Building, type DeskActivityInput, type RedeployResult, type Session, round, HOUR_MS } from "@muster-town/schema";
 import { codeSource } from "./code.ts";
 import { makeProdWatch } from "./prod-watch.ts";
 import { DockerBackend, dockerSafe, HostBackend, type DeskBackend, type SlotResolver, type WorkBackend } from "./desk/backend.ts";
@@ -165,7 +165,6 @@ export interface Runtime {
   readonly adopted: string[];
 }
 
-const HOUR_MS = 3_600_000;
 /** How often the quiet-grant backstop looks (gr_ko4k7e5i4o): its clock is 72 h, so every 10 minutes is plenty. */
 const QUIET_TICK_MS = 10 * 60_000;
 /** a world that never exported runs its first export this long after boot (gr_30f8obzab8 KR3: deploys restarted /publish-check/ every <1 h) */
@@ -195,7 +194,6 @@ export interface TickTiming {
   sub?: Record<string, number>;
 }
 
-const round1 = (v: number) => Math.round(v * 10) / 10;
 
 /** Rounds a tick's phase timings (ms, one decimal) and picks the slowest phase; `sub` (steps inside phases) is kept apart. */
 export function tickTiming(at: Date, raw: Record<string, number>, sub: Record<string, number> = {}): TickTiming {
@@ -203,11 +201,11 @@ export function tickTiming(at: Date, raw: Record<string, number>, sub: Record<st
   let ms = 0, phase: string | null = null, phaseMs = 0;
   for (const [k, v] of Object.entries(raw)) {
     ms += v;
-    phases[k] = round1(v);
+    phases[k] = round(v, 1);
     if (v > phaseMs) { phase = k; phaseMs = v; }
   }
   const t: TickTiming = { at: at.toISOString(), ms: Math.round(ms), phase, phaseMs: Math.round(phaseMs), phases };
-  if (Object.keys(sub).length) t.sub = Object.fromEntries(Object.entries(sub).map(([k, v]) => [k, round1(v)]));
+  if (Object.keys(sub).length) t.sub = Object.fromEntries(Object.entries(sub).map(([k, v]) => [k, round(v, 1)]));
   return t;
 }
 

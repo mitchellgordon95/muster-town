@@ -4,7 +4,7 @@
  * the building queue (a fork of the manager runs it); a building with no manager agent has nobody to take it.
  * Each fire is ordinary work that ends in a report the manager decides; the schedule only saves re-typing the `assign`.
  */
-import { CreateScheduleInput, EditScheduleInput, isGone, type Agent, type Assignment, type Building, type Origin, type Schedule, type ScheduleRepeat } from "@muster-town/schema";
+import { CreateScheduleInput, EditScheduleInput, isGone, type Agent, type Assignment, type Building, type Origin, type Schedule, type ScheduleRepeat, DAY_MS } from "@muster-town/schema";
 import { createAssignment, createDoc, forkableManagerOf, managerAgentOf, visitorManagerRefusal } from "./domain.ts";
 import { AppError, badRequest } from "./errors.ts";
 import { checkForkModel } from "./forks.ts";
@@ -18,7 +18,6 @@ import { rankRunText, secretaryIdleReason } from "./secretary.ts";
 import { calibrationIdleReason, calibrationRunText } from "./planner.ts";
 import { askRetainer, missRetainerRun, releaseRetainer, retainerAfterEdit, retainerMissReason, watchRunCaps } from "./retainers.ts";
 
-const HOUR = 3_600_000, DAY = 24 * HOUR;
 /** A repeating schedule ends by default this long after it is made, and at most MAX_SCHEDULE_DAYS out. */
 export const DEFAULT_SCHEDULE_DAYS = 14;
 export const MAX_SCHEDULE_DAYS = 90;
@@ -33,7 +32,7 @@ export function nextOccurrence(s: Pick<Schedule, "everyMinutes" | "dailyAt">, af
   if (s.dailyAt?.length) {
     const day = Date.UTC(after.getUTCFullYear(), after.getUTCMonth(), after.getUTCDate());
     const times = s.dailyAt.map((t) => { const [h, m] = t.split(":").map(Number); return (h * 60 + m) * 60_000; }).sort((a, b) => a - b);
-    for (const d of [day, day + DAY]) for (const t of times) if (d + t > after.getTime()) return new Date(d + t);
+    for (const d of [day, day + DAY_MS]) for (const t of times) if (d + t > after.getTime()) return new Date(d + t);
   }
   return null;
 }
@@ -59,15 +58,15 @@ function repeatOf(r: ScheduleRepeat | null | undefined): Pick<Schedule, "everyMi
 /** A run time a caller gave (or the first occurrence): not in the past, at most MAX_SCHEDULE_DAYS out. */
 function checkRunsAt(next: Date, at: Date, given?: string): Date {
   if (next.getTime() < at.getTime() - 60_000) throw badRequest(`runsAt ${given ?? next.toISOString()} is in the past.`);
-  if (next.getTime() > at.getTime() + MAX_SCHEDULE_DAYS * DAY) throw badRequest(`runsAt: at most ${MAX_SCHEDULE_DAYS} days ahead.`);
+  if (next.getTime() > at.getTime() + MAX_SCHEDULE_DAYS * DAY_MS) throw badRequest(`runsAt: at most ${MAX_SCHEDULE_DAYS} days ahead.`);
   return next.getTime() < at.getTime() ? at : next;
 }
 
 /** A repeat's end date: `until` (default DEFAULT_SCHEDULE_DAYS out), at most MAX_SCHEDULE_DAYS, not before its first run. */
 function endOf(r: ScheduleRepeat | null | undefined, next: Date, at: Date): string | null {
   if (!r) return null;
-  const until = r.until ? Date.parse(r.until) : at.getTime() + DEFAULT_SCHEDULE_DAYS * DAY;
-  if (until > at.getTime() + MAX_SCHEDULE_DAYS * DAY) throw badRequest(`repeat.until: at most ${MAX_SCHEDULE_DAYS} days ahead (a schedule is renewed on purpose, not left running).`);
+  const until = r.until ? Date.parse(r.until) : at.getTime() + DEFAULT_SCHEDULE_DAYS * DAY_MS;
+  if (until > at.getTime() + MAX_SCHEDULE_DAYS * DAY_MS) throw badRequest(`repeat.until: at most ${MAX_SCHEDULE_DAYS} days ahead (a schedule is renewed on purpose, not left running).`);
   if (until < next.getTime()) throw badRequest("repeat.until is before the first run.");
   return new Date(until).toISOString();
 }

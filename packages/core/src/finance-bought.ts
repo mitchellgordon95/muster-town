@@ -1,4 +1,4 @@
-import { grantName, type Grant, type KeyResult, type Notice } from "@muster-town/schema";
+import { grantName, type Grant, type KeyResult, type Notice, DAY_MS } from "@muster-town/schema";
 import { spendOutcome, type KrCounts, type SpendNode, type SpendOutcome } from "./finance-spend.ts";
 
 /**
@@ -11,7 +11,6 @@ import { spendOutcome, type KrCounts, type SpendNode, type SpendOutcome } from "
 
 export const BOUGHT_DAYS = 30;
 export const BOUGHT_IDENTITY = "Σ bought rows = Σ /api/finance/spend grant rows of the grants closed in the window; done + cut = Σ bought rows";
-const DAY = 86_400_000;
 
 /** shipped = its close named what shipped; key-results = no shipped notice, its met key results stand in; nothing = neither */
 export type BoughtBy = "shipped" | "key-results" | "nothing";
@@ -81,7 +80,7 @@ export function spendTokensByGrant(rows: SpendNode[]): Map<string, number> {
 
 export function financeBought(inp: BoughtInputs, now = new Date()): FinanceBought {
   const days = inp.days ?? BOUGHT_DAYS;
-  const from = new Date(now.getTime() - days * DAY).toISOString(), to = now.toISOString();
+  const from = new Date(now.getTime() - days * DAY_MS).toISOString(), to = now.toISOString();
   const spent = spendTokensByGrant(inp.spendRows);
   const names = new Map(inp.buildings.map((b) => [b.id, b.name]));
   const closed = inp.grants.filter((g) => g.status === "closed" && g.closedAt && g.closedAt > from && g.closedAt <= to);

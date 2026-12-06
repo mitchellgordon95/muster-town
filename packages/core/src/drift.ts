@@ -7,6 +7,7 @@
  */
 import { isBackfilled, type Session } from "@muster-town/schema";
 import { adjustedOfUsage, tokenPrices } from "./bank.ts";
+import { utcDate } from "./time.ts";
 
 /** One drift row: a model in a building on a UTC day (`building` null = the model across every building). */
 export interface DriftRow {
@@ -31,9 +32,7 @@ export type DriftSession = Pick<Session, "model" | "input" | "output" | "cacheRe
 
 const usd = (x: number) => Math.round(x * 1e4) / 1e4;
 
-/** The UTC day (YYYY-MM-DD) of `d`, and the day before it. */
-export const utcDay = (d: Date): string => d.toISOString().slice(0, 10);
-export const previousUtcDay = (d: Date): string => utcDay(new Date(Date.parse(utcDay(d)) - 86_400_000));
+export const previousUtcDay = (d: Date): string => utcDate(new Date(Date.parse(utcDate(d)) - 86_400_000));
 
 /** Drift rows for `day` from its ended sessions: per (model, building), then per model over all buildings. */
 export function driftRows(day: string, sessions: DriftSession[]): DriftRow[] {

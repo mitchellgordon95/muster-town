@@ -2,8 +2,8 @@ import type { Assignment, BankInput, BankStream, BankStreams } from "@muster-tow
 import { STREAM_IDLE_DAYS } from "./bank.ts";
 import { sendMessage } from "./domain.ts";
 import type { World } from "./world.ts";
+import { commas, DAY_MS } from "@muster-town/schema";
 
-const DAY_MS = 86_400_000;
 const DAYS_PER: Record<BankInput["recurrence"], number | null> = { once: null, daily: 1, weekly: 7, monthly: 30 };
 
 /**
@@ -83,7 +83,7 @@ export class Streams {
       this.world.bank.setIdleNotified(i.id, now.toISOString());
       const goal = i.goalId ? this.world.goalTree.get(i.goalId)?.text ?? i.goalId : "";
       const reason = why === "below-one-session"
-        ? `its balance (${fmt(balance)} adj. tokens) is below one session (${fmt(need)}, the p90 of recent work sessions), so it is accruing`
+        ? `its balance (${commas(balance)} adj. tokens) is below one session (${commas(need)}, the p90 of recent work sessions), so it is accruing`
         : `no session under "${goal}" has run on it`;
       const body = `No session has run on your Bank stream "${i.label}" (earmarked for "${goal}") for ${STREAM_IDLE_DAYS} days: ${reason}. Nothing is lost; you can keep it, earmark a new one higher up the goal tree, or cancel it at the Bank.`;
       const avatar = this.world.agents.first("kind = 'human' AND ownerUserId = ?", [i.userId]);
@@ -95,4 +95,3 @@ export class Streams {
   }
 }
 
-const fmt = (n: number) => n.toLocaleString("en-US");

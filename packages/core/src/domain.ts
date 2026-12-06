@@ -501,6 +501,12 @@ export function townHallIntray(world: World): { reports: Doc[]; grants: GrantVie
 }
 
 /** In-tray size as the badge shows it: pending items of that in-tray (the Town Hall's counts its grants and access requests too). */
+/** Push the Town Hall's building row (with its in-tray count) to watchers after a request it lists changed. */
+export function emitTownHall(world: World): void {
+  const th = world.buildings.first("kind = 'town-hall'");
+  if (th) world.changes.emit({ type: "building", building: { ...th, intray: intrayCount(world, th.id) } });
+}
+
 export function intrayCount(world: World, buildingId: string): number {
   const b = world.buildings.get(buildingId);
   return managerQueue(world, buildingId).length + (b?.kind === "town-hall" ? grantsAwaitingDecision(world).length + pendingAccessCount(world) + pendingCaptainCount(world) + askedRetainerCount(world) : 0);

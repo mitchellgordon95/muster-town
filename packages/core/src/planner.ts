@@ -6,7 +6,7 @@
  * applies the change through the same path `PUT /api/town/defaults` uses (`World.setGrantPricing`) and logs it. A run
  * with no line crossed (or with a calibration ask still waiting) is skipped before any session starts.
  */
-import { askStructure, grantPricingOf, type Agent, type Ask, type CalibrationProposal, type Schedule, type StepSize, type StepSizeTable } from "@muster-town/schema";
+import { askStructure, grantPricingOf, type Agent, type Ask, type CalibrationProposal, type Schedule, type StepSize, type StepSizeTable, commas } from "@muster-town/schema";
 import { refuseMissingStructure } from "./asks.ts";
 import { askOnOwnNeed } from "./ask-verb.ts";
 import { AppError, badRequest } from "./errors.ts";
@@ -42,7 +42,6 @@ const CALIBRATION_DAYS = 90;
 const CALIBRATION_TARGET = "step-sizes";
 const ADOPT = "adopt-calibration";
 
-const fmt = (n: number) => n.toLocaleString("en-US");
 const SIZES: readonly StepSize[] = ["S", "M", "L"];
 const round10k = (n: number) => Math.max(10_000, Math.round(n / 10_000) * 10_000);
 
@@ -168,7 +167,7 @@ const pct = (x: number | null) => (x === null ? "none" : `${Math.round(x * 100)}
 
 /** The proposal as one sentence: "Raise S from 50,000 to 120,000 tokens. Projected hold share 46% → 23%." / "Require every L step to be split in two." */
 function proposalSentence(p: CalibrationProposal): string {
-  const head = p.change === "split" ? `Require every ${p.size} step to be split in two.` : `${p.change === "raise" ? "Raise" : "Lower"} ${p.size} from ${fmt(p.from)} to ${fmt(p.to!)} tokens.`;
+  const head = p.change === "split" ? `Require every ${p.size} step to be split in two.` : `${p.change === "raise" ? "Raise" : "Lower"} ${p.size} from ${commas(p.from)} to ${commas(p.to!)} tokens.`;
   return p.holdBefore !== null && p.holdBefore !== undefined && p.holdAfter !== null && p.holdAfter !== undefined ? `${head} Projected hold share ${pct(p.holdBefore)} → ${pct(p.holdAfter)}.` : head;
 }
 
@@ -190,16 +189,16 @@ function calibrationBrief(world: World, at: Date): string {
   };
   const margin = p && p.change !== "split" && p.holdBefore !== null ? cheapestMargin(sample, table) : null;
   const projected = p?.holdBefore != null
-    ? `Projected hold share, a bootstrap of the ${sample.mixes.length} grants funded in 30 days with their real step mixes (step spend only): ${pct(p.holdBefore)} with today's table${p.holdAfter != null ? `, ${pct(p.holdAfter)} with the change (it adds ${fmt(raiseTokens(sample, p))} ceiling tokens over those grants)` : ""}.${margin ? ` A ${Math.round(margin.margin * 100)}% margin on every ceiling instead would project ${pct(margin.after)} and add ${fmt(margin.tokens)} ceiling tokens${margin.tokens < raiseTokens(sample, p!) ? ": cheaper, but the table has no margin to adopt, so it is for the card's words only" : ""}.` : ""}`
+    ? `Projected hold share, a bootstrap of the ${sample.mixes.length} grants funded in 30 days with their real step mixes (step spend only): ${pct(p.holdBefore)} with today's table${p.holdAfter != null ? `, ${pct(p.holdAfter)} with the change (it adds ${commas(raiseTokens(sample, p))} ceiling tokens over those grants)` : ""}.${margin ? ` A ${Math.round(margin.margin * 100)}% margin on every ceiling instead would project ${pct(margin.after)} and add ${commas(margin.tokens)} ceiling tokens${margin.tokens < raiseTokens(sample, p!) ? ": cheaper, but the table has no margin to adopt, so it is for the card's words only" : ""}.` : ""}`
     : null;
   return [
     `## Calibration data (computed ${stamp(at)})`,
     `Lines: a size spending outside ${L.sizeRatioLow}-${L.sizeRatioHigh}× its table value over at least ${L.sizeMinSample} completed steps; more than ${Math.round(L.holdShareMax * 100)}% of the grants closed in ${m.windowDays} days holding before they closed; more than ${L.topUpsPerGrantMax} adjust asks per grant funded in ${m.windowDays} days.`,
-    `Size table: S ${fmt(table.S)}, M ${fmt(table.M)}, L ${fmt(table.L)}.`,
+    `Size table: S ${commas(table.S)}, M ${commas(table.M)}, L ${commas(table.L)}.`,
     `Spent over size, last 30 days: ${SIZES.map(size).join("; ")}.`,
     `Hold share, ${m.windowDays} days: ${m.holdShare.held} of ${m.holdShare.closed} closed grants held (${pct(m.holdShare.share)}).`,
     `Adjust asks per funded grant, ${m.windowDays} days: ${m.topUpsPerFundedGrant.topUps} for ${m.topUpsPerFundedGrant.funded} funded (${m.topUpsPerFundedGrant.ratio ?? "none"}).`,
-    `Sessions per completed step: median ${m.sessionsPerStep.median ?? "none"} over ${m.sessionsPerStep.steps} steps. At gates now: ${m.heldAtGates.grants} grants holding ${fmt(m.heldAtGates.tokens)} tokens${m.heldAtGates.oldestHours !== null ? `, the oldest for ${m.heldAtGates.oldestHours} h` : ""}.`,
+    `Sessions per completed step: median ${m.sessionsPerStep.median ?? "none"} over ${m.sessionsPerStep.steps} steps. At gates now: ${m.heldAtGates.grants} grants holding ${commas(m.heldAtGates.tokens)} tokens${m.heldAtGates.oldestHours !== null ? `, the oldest for ${m.heldAtGates.oldestHours} h` : ""}.`,
     `Crossed: ${lines.length ? lines.join("; ") : "none"}.`,
     `Proposed change: ${p ? proposalSentence(p) : "none"}`,
     ...(projected ? [projected] : []),

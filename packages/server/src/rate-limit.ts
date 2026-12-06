@@ -1,4 +1,4 @@
-const HOUR_MS = 3600_000;
+import { HOUR_MS } from "@muster-town/schema";
 
 /** In-memory sliding window per key: `hit` is false once the key has `limit` hits in the last hour. */
 export class RateLimit {

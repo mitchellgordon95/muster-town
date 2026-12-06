@@ -1,4 +1,4 @@
-import { grantName, type BankInput, type FunderSessionLine, type FunderStreamLine, type FunderWeek, type Session } from "@muster-town/schema";
+import { grantName, type BankInput, type FunderSessionLine, type FunderStreamLine, type FunderWeek, type Session, DAY_MS } from "@muster-town/schema";
 import { sessionTokens } from "./bank.ts";
 import type { World } from "./world.ts";
 
@@ -14,7 +14,6 @@ import type { World } from "./world.ts";
  *     share of it, their subscription credits in the window ÷ everyone's.
  */
 
-const DAY = 86_400_000;
 const PURPOSE: Record<Session["purpose"], string> = { work: "work session", manage: "manager session", review: "review session", facilitate: "meeting facilitation", summary: "meeting summary", "meeting-reply": "meeting reply", naming: "building naming", estimate: "grant cost estimate", guide: "research guide answer" };
 
 interface Attribution {
@@ -31,7 +30,7 @@ interface Attribution {
 const at = (s: Session) => s.endedAt ?? s.startedAt;
 
 function attribute(world: World, userId: string, days: number, now: Date): Attribution {
-  const to = now.toISOString(), from = new Date(now.getTime() - days * DAY).toISOString();
+  const to = now.toISOString(), from = new Date(now.getTime() - days * DAY_MS).toISOString();
   const inputs = world.bank.inputsOf(userId);
   const mine = new Set(inputs.map((i) => i.id));
   const keys = world.bank.apiKeyInputIds();

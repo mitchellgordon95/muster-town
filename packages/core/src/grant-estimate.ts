@@ -1,4 +1,4 @@
-import { estimateRangeOf, grantPricingOf, type Assignment, type Grant, type GrantEstimate, type SimilarGrant, type StepCalibration, type StepSize } from "@muster-town/schema";
+import { estimateRangeOf, grantPricingOf, type Assignment, type Grant, type GrantEstimate, type SimilarGrant, type StepCalibration, type StepSize, commas, median } from "@muster-town/schema";
 import { sessionTokens } from "./bank.ts";
 import { nowIso } from "./util.ts";
 import type { Repos } from "./store.ts";
@@ -50,9 +50,9 @@ export function estimateGrant(world: World, input: EstimateInput, at = nowIso())
 
 /** The one plain line next to the ask: "ask 200,000 · 3 similar grants spent 180,000–610,000 (median spent/funded 1.21 across 39 closed grants; this building 0.95 across 12)". */
 function sentenceOf(e: Omit<GrantEstimate, "sentence">): string {
-  const ask = `ask ${fmt(e.askTokens)}`;
+  const ask = `ask ${commas(Math.round(e.askTokens))}`;
   if (!e.similar.length || e.low === null || e.high === null) return `${ask} · no closed grants yet to compare it with`;
-  const range = e.low === e.high ? fmt(e.low) : `${fmt(e.low)}–${fmt(e.high)}`;
+  const range = e.low === e.high ? commas(Math.round(e.low)) : `${commas(Math.round(e.low))}–${commas(Math.round(e.high))}`;
   const head = e.similar.length < NEAREST
     ? `only ${e.similar.length} closed grant${e.similar.length === 1 ? "" : "s"} to compare with: spent ${range}`
     : `${NEAREST} similar grants spent ${range}`;
@@ -68,7 +68,6 @@ function medianRatio(rows: SimilarGrant[]): number | null {
   return Math.round(m * 100) / 100;
 }
 
-const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
 /** Calibration reads the steps completed this far back. */
 const CALIBRATION_DAYS = 30;
@@ -85,7 +84,7 @@ const CALIBRATION_MIN_SAMPLE = 3;
  */
 export function stepCalibration(world: Pick<Repos, "town" | "assignments" | "sessions" | "grants">, now = new Date()): StepCalibration {
   const { since, all, per } = doneStepRatios(world, now);
-  const rows = (x: Record<StepSize, number[]>) => Object.fromEntries((["S", "M", "L"] as const).map((s) => [s, { ratio: median(x[s]), sample: x[s].length, mean: mean(x[s]), p75: quantile(x[s], 0.75) }])) as StepCalibration["sizes"];
+  const rows = (x: Record<StepSize, number[]>) => Object.fromEntries((["S", "M", "L"] as const).map((s) => [s, { ratio: median(x[s], 2), sample: x[s].length, mean: mean(x[s]), p75: quantile(x[s], 0.75) }])) as StepCalibration["sizes"];
   const sizes = rows(all);
   return {
     since, days: CALIBRATION_DAYS, minSample: CALIBRATION_MIN_SAMPLE, sizes,
@@ -151,12 +150,6 @@ function calibratedRatio(c: StepCalibration, size: StepSize): number {
   return r.ratio !== null && r.sample >= c.minSample ? r.ratio : 1;
 }
 
-function median(xs: number[]): number | null {
-  if (!xs.length) return null;
-  const r = [...xs].sort((a, b) => a - b);
-  const m = r.length % 2 ? r[(r.length - 1) / 2]! : (r[r.length / 2 - 1]! + r[r.length / 2]!) / 2;
-  return Math.round(m * 100) / 100;
-}
 /** The mean, to 2 decimals (null: none). A ceiling is a sum of steps, and a sum follows the mean, not the median. */
 function mean(xs: number[]): number | null {
   return xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 100) / 100 : null;
@@ -185,7 +178,7 @@ export function estimateVsActual(e: GrantEstimate | null | undefined, spentToken
   return {
     estimateLow: e.low, estimateHigh: e.high, modelLow: e.model?.low ?? null, modelHigh: e.model?.high ?? null,
     estimateBy: r.by, spentTokens, insideEstimate: inside,
-    estimateLine: `estimated ${fmt(r.low)}–${fmt(r.high)} (${r.by === "model" ? "model" : "similar grants"}), spent ${fmt(spentTokens)}: ${inside ? "inside" : "outside"} the range`,
+    estimateLine: `estimated ${commas(Math.round(r.low))}–${commas(Math.round(r.high))} (${r.by === "model" ? "model" : "similar grants"}), spent ${commas(Math.round(spentTokens))}: ${inside ? "inside" : "outside"} the range`,
   };
 }
 

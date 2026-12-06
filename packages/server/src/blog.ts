@@ -4,11 +4,12 @@
 // them (docs/plugins/blog.plugin.html); so does `write`. Read per request, so a publish shows at once. Root app only
 // (app.ts). How to write one: docs/blog.md.
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { esc, safeMarkdown } from "./markdown.ts";
+import { safeMarkdown } from "./markdown.ts";
 import type { Doc } from "@muster-town/schema";
 import { funnelSource, isAutomatedClient, type World } from "@muster-town/core";
 import { WEB_BASE } from "./context.ts";
 import { SITE_DESCRIPTION } from "./share.ts";
+import { esc } from "@muster-town/schema";
 
 /** The building whose published `blog` articles are muster.town's blog: Outreach. */
 export const BLOG_BUILDING = "bl_6ifesdbah3";

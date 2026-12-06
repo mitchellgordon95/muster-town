@@ -20,6 +20,8 @@
  */
 import { createHash } from "node:crypto";
 import type { World } from "./world.ts";
+import { median, DAY_MS } from "@muster-town/schema";
+import { utcDate } from "./time.ts";
 
 export const FUNNEL_STEPS = ["homeViews", "guestCardViews", "guestVisitors", "signInStarted", "signIns", "asked", "letIn", "declined", "acted", "doorFund", "doorCaptain", "doorAgent", "homePage2", "homePage3", "homeSkip", "homeOpen", "homeTile", "homeCard"] as const;
 export type FunnelStep = (typeof FUNNEL_STEPS)[number];
@@ -42,8 +44,6 @@ export interface HookViewRow { day: string; slug: string; source: string; count:
 export interface JoinFunnel { days: number; from: string; to: string; daily: FunnelDay[]; totals: FunnelCounts; decisions: number; medianDecisionMs: number | null; sources: FunnelSourceRow[]; blogReads: BlogReadRow[]; hookViews: HookViewRow[] }
 
 export const FUNNEL_DAYS = 30;
-const DAY_MS = 86_400_000;
-const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /**
  * Never a stranger: our own checks and scripts (a headless browser, a command-line tool, no user agent at all), or a
@@ -56,7 +56,7 @@ export const isAutomatedClient = (userAgent: string | undefined): boolean =>
 /** Add one to a step's count for today (UTC). */
 export function countFunnel(world: World, step: FunnelStep, now = Date.now()): void {
   if (!FUNNEL_STEPS.includes(step)) throw new Error(`unknown funnel step ${step}`);
-  world.db.prepare(`INSERT INTO join_funnel (day, ${step}) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET ${step} = ${step} + 1`).run(utcDay(now));
+  world.db.prepare(`INSERT INTO join_funnel (day, ${step}) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET ${step} = ${step} + 1`).run(utcDate(now));
 }
 
 /**
@@ -65,11 +65,11 @@ export function countFunnel(world: World, step: FunnelStep, now = Date.now()): v
  */
 export function countVisitor(world: World, step: VisitorStep, visitorId: string, now = Date.now()): boolean {
   if (typeof visitorId !== "string" || visitorId.length < 8 || visitorId.length > 128) return false;
-  const day = utcDay(now);
+  const day = utcDate(now);
   const idHash = createHash("sha256").update(visitorId).digest("hex");
   const r = world.db.prepare("INSERT OR IGNORE INTO join_funnel_visitors (day, step, idHash) VALUES (?, ?, ?)").run(day, step, idHash);
   if (r.changes === 0) return false;
-  world.db.prepare("DELETE FROM join_funnel_visitors WHERE day < ?").run(utcDay(now - FUNNEL_DAYS * DAY_MS));
+  world.db.prepare("DELETE FROM join_funnel_visitors WHERE day < ?").run(utcDate(now - FUNNEL_DAYS * DAY_MS));
   countFunnel(world, step, now);
   return true;
 }
@@ -106,14 +106,14 @@ export function funnelSource(o: { ref?: unknown; referrer?: unknown; ownHost?: s
 
 /** Add one to (today, source, step) in join_funnel_sources; a day past MAX_SOURCES_PER_DAY sources folds new ones into "other". */
 function countSource(world: World, step: string, source: string, now: number): void {
-  const day = utcDay(now);
+  const day = utcDate(now);
   const known = world.db.prepare("SELECT 1 FROM join_funnel_sources WHERE day = ? AND source = ? LIMIT 1").get(day, source);
   if (!known && source !== "direct" && source !== "other") {
     const { n } = world.db.prepare("SELECT COUNT(DISTINCT source) AS n FROM join_funnel_sources WHERE day = ?").get(day) as { n: number };
     if (n >= MAX_SOURCES_PER_DAY) source = "other";
   }
   world.db.prepare("INSERT INTO join_funnel_sources (day, source, step, n) VALUES (?, ?, ?, 1) ON CONFLICT(day, source, step) DO UPDATE SET n = n + 1").run(day, source, step);
-  world.db.prepare("DELETE FROM join_funnel_sources WHERE day < ?").run(utcDay(now - FUNNEL_DAYS * DAY_MS));
+  world.db.prepare("DELETE FROM join_funnel_sources WHERE day < ?").run(utcDate(now - FUNNEL_DAYS * DAY_MS));
 }
 
 /**
@@ -162,32 +162,27 @@ function sumRows<T extends { day: string; source: string; count: number }>(parts
 /** A request was decided after waiting `waitMs`: count it and keep the wait (no id) for the median. */
 export function countFunnelDecision(world: World, granted: boolean, waitMs: number, now = Date.now()): void {
   countFunnel(world, granted ? "letIn" : "declined", now);
-  world.db.prepare("INSERT INTO join_funnel_waits (day, waitMs) VALUES (?, ?)").run(utcDay(now), Math.max(0, Math.round(waitMs)));
+  world.db.prepare("INSERT INTO join_funnel_waits (day, waitMs) VALUES (?, ?)").run(utcDate(now), Math.max(0, Math.round(waitMs)));
 }
 
 /** The last `days` UTC days (today included), one row per day with any count, the totals and the median wait. */
 export function joinFunnel(world: World, days = FUNNEL_DAYS, now = Date.now()): JoinFunnel {
-  const to = utcDay(now), from = utcDay(now - (days - 1) * DAY_MS);
+  const to = utcDate(now), from = utcDate(now - (days - 1) * DAY_MS);
   const daily = world.db.prepare(`SELECT day, ${FUNNEL_STEPS.join(", ")} FROM join_funnel WHERE day >= ? AND day <= ? ORDER BY day`).all(from, to) as FunnelDay[];
   const totals = Object.fromEntries(FUNNEL_STEPS.map((s) => [s, daily.reduce((n, d) => n + d[s], 0)])) as FunnelCounts;
   const waits = (world.db.prepare("SELECT waitMs FROM join_funnel_waits WHERE day >= ? AND day <= ? ORDER BY waitMs").all(from, to) as { waitMs: number }[]).map((w) => w.waitMs);
-  return { days, from, to, daily, totals, decisions: waits.length, medianDecisionMs: median(waits), ...sourceRows(world, from, to) };
+  return { days, from, to, daily, totals, decisions: waits.length, medianDecisionMs: median(waits, 0), ...sourceRows(world, from, to) };
 }
 
 /** Several collectives' funnels as one: summed totals and the median over every wait. */
 export function sumFunnels(worlds: World[], days = FUNNEL_DAYS, now = Date.now()): Omit<JoinFunnel, "daily"> {
   const parts = worlds.map((w) => joinFunnel(w, days, now));
   const totals = Object.fromEntries(FUNNEL_STEPS.map((s) => [s, parts.reduce((n, p) => n + p.totals[s], 0)])) as FunnelCounts;
-  const to = utcDay(now), from = utcDay(now - (days - 1) * DAY_MS);
+  const to = utcDate(now), from = utcDate(now - (days - 1) * DAY_MS);
   const waits = worlds.flatMap((w) => (w.db.prepare("SELECT waitMs FROM join_funnel_waits WHERE day >= ? AND day <= ?").all(from, to) as { waitMs: number }[]).map((r) => r.waitMs)).sort((a, b) => a - b);
   const sources = sumRows(parts.map((p) => p.sources), (r) => r.step);
   const blogReads = sumRows(parts.map((p) => p.blogReads), (r) => r.slug);
   const hookViews = sumRows(parts.map((p) => p.hookViews), (r) => r.slug);
-  return { days, from, to, totals, decisions: waits.length, medianDecisionMs: median(waits), sources, blogReads, hookViews };
+  return { days, from, to, totals, decisions: waits.length, medianDecisionMs: median(waits, 0), sources, blogReads, hookViews };
 }
 
-function median(sorted: number[]): number | null {
-  if (!sorted.length) return null;
-  const m = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[m]! : Math.round((sorted[m - 1]! + sorted[m]!) / 2);
-}

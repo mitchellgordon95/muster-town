@@ -9,7 +9,7 @@
  * never below the drill-down. Prose goes in SpendingAbout (BankFinance), never here.
  */
 import { useState, type ReactNode } from "react";
-import { ROOT_GOAL_ID } from "@muster-town/schema";
+import { ROOT_GOAL_ID, commas } from "@muster-town/schema";
 import { api, type Bank, type BoughtRow, type DirectedBySource, type FinanceBought, type DirectedSourceRow, type FinanceSpend, type LaneKindRow, type LaneKindTable, type ManagerWakeLine, type ManagerWakes, type SpendByLaneKind, type SpendNode, type TokenKind } from "../api";
 import { useTown } from "../state";
 import { BuildingFunding, pickRow } from "./BankFunding";
@@ -17,8 +17,8 @@ import { GrantLine, NOTE_TITLE, dollars, grantLine, grantsCheckLine, noGrantChec
 import { IdLink } from "./Markdown";
 import { SpendByGoal, laneLine } from "./GoalSpend";
 import { ADJ, CheckFold, Loading, Section, fmtTokens, useLoad } from "./ui";
+import { plural } from "../format.ts";
 
-const n = (x: number) => Math.round(x).toLocaleString("en-US");
 
 /** The prefix of a Spending row's picked id. */
 export const SPEND_PICK = "spend:";
@@ -126,12 +126,11 @@ export function BankSpendingTab({ sp, picked, onPick }: { sp: FinanceSpend | nul
 }
 
 const BOUGHT_FOLD = 8;
-const plural = (k: number, one: string, many = `${one}s`) => `${n(k)} ${k === 1 ? one : many}`;
 
 /** The summary line over the bought rows: grants closed, their cost, done vs cut, shipped items, requests done. */
 export function boughtSummary(b: FinanceBought): string {
   const t = b.totals;
-  return `${plural(t.grants, "grant")} closed in the last ${b.days} days used ${n(t.tokens)} ${ADJ}: ${n(t.done.count)} done (${n(t.done.tokens)}), ${n(t.cut.count)} cut or stopped (${n(t.cut.tokens)}). They shipped ${plural(t.shippedItems, "thing")}${b.requests.done ? `; ${plural(b.requests.done, "human request")} also marked done` : ""}.`;
+  return `${plural(t.grants, "grant")} closed in the last ${b.days} days used ${commas(Math.round(t.tokens))} ${ADJ}: ${commas(Math.round(t.done.count))} done (${commas(Math.round(t.done.tokens))}), ${commas(Math.round(t.cut.count))} cut or stopped (${commas(Math.round(t.cut.tokens))}). They shipped ${plural(t.shippedItems, "thing")}${b.requests.done ? `; ${plural(b.requests.done, "human request")} also marked done` : ""}.`;
 }
 
 /** What one closed grant bought, in words: its shipped titles; else its met key results, labelled; else nothing recorded. */
@@ -166,18 +165,18 @@ export function WhatTheTokensBought({ b, initialOpen = false }: { b: FinanceBoug
             {rows.map((r) => (
               <tr key={r.id} className={`bought-row bought-${r.outcomeGroup}`}>
                 <td className="spend-name"><a href={`#/grant/${r.id}`}>{r.title}</a><span className="spend-grant-line muted">{[r.building, `closed ${r.closedAt.slice(0, 10)}`, r.outcomeGroup === "done" ? "done" : r.outcome ?? "cut"].filter(Boolean).join(" · ")}</span></td>
-                <td className="spend-tokens">{n(r.tokens)}</td>
+                <td className="spend-tokens">{commas(Math.round(r.tokens))}</td>
                 <td className="bought-what"><BoughtWhat r={r} /></td>
               </tr>
             ))}
-            {more > 0 ? <tr><td colSpan={3}><button type="button" className="link" aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? `Show the latest ${BOUGHT_FOLD}` : `Show all ${n(b.rows.length)} grants`}</button></td></tr> : null}
+            {more > 0 ? <tr><td colSpan={3}><button type="button" className="link" aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? `Show the latest ${BOUGHT_FOLD}` : `Show all ${commas(Math.round(b.rows.length))} grants`}</button></td></tr> : null}
           </tbody>
-          <tfoot><tr><td>Total, {plural(b.totals.grants, "grant")}</td><td className="spend-tokens"><b>{n(b.totals.tokens)}</b></td><td /></tr></tfoot>
+          <tfoot><tr><td>Total, {plural(b.totals.grants, "grant")}</td><td className="spend-tokens"><b>{commas(Math.round(b.totals.tokens))}</b></td><td /></tr></tfoot>
         </table>
       ) : null}
       <CheckFold checks={[c]}>
         <div className={c.ok ? "finance-check ok bought-check" : "error-line"} role="status">
-          {c.ok ? "✓ " : "✗ "}These rows sum to {n(c.rowsSum)}, the same grants&apos; rows in the spending table below sum to {n(c.spendSum)}{c.ok ? "; done + cut = the total" : ` (differs by ${n(c.diff)}${c.outcomeDiff ? `; done + cut differs by ${n(c.outcomeDiff)}` : ""})`} ({c.identity})
+          {c.ok ? "✓ " : "✗ "}These rows sum to {commas(Math.round(c.rowsSum))}, the same grants&apos; rows in the spending table below sum to {commas(Math.round(c.spendSum))}{c.ok ? "; done + cut = the total" : ` (differs by ${commas(Math.round(c.diff))}${c.outcomeDiff ? `; done + cut differs by ${commas(Math.round(c.outcomeDiff))}` : ""})`} ({c.identity})
         </div>
       </CheckFold>
     </Section>
@@ -220,16 +219,16 @@ function SpendingDrill({ sp, picked, onPick, toggle }: { sp: FinanceSpend; picke
             return (
               <tr key={key} {...pick} className={[pick.className, `spend-${r.kind}`].join(" ")} title={NOTE_TITLE[r.kind] ? "Explained in the sidebar when picked" : r.id ?? undefined}>
                 <td className="spend-name">{r.name}{hasKids(r) ? <span className="muted spend-more" aria-hidden> ›</span> : null}{gl ? <GrantLine g={gl} /> : null}<LaneLine r={r} /><StepLine r={r} /></td>
-                <td>{r.sessions ? n(r.sessions) : "–"}</td>
+                <td>{r.sessions ? commas(Math.round(r.sessions)) : "–"}</td>
                 {top ? <td>{t === undefined ? "–" : fmtTokens(t)}</td> : null}
-                <td className="spend-tokens">{n(r.tokens)}</td>
+                <td className="spend-tokens">{commas(Math.round(r.tokens))}</td>
                 {usd ? <td className="spend-usd muted">{r.usd === undefined ? "–" : dollars(r.usd)}</td> : null}
                 <td className="spend-share muted">{pct(r.share)}</td>
               </tr>
             );
           })}
         </tbody>
-        {!top ? <tfoot><tr><td>Total</td><td /><td className="spend-tokens"><b>{n(sum)}</b></td>{usd ? <td /> : null}<td /></tr></tfoot> : null}
+        {!top ? <tfoot><tr><td>Total</td><td /><td className="spend-tokens"><b>{commas(Math.round(sum))}</b></td>{usd ? <td /> : null}<td /></tr></tfoot> : null}
       </table>
       {tree.loading ? <Loading /> : null}
       <CheckFold className="spend-checks" checks={[top && check, top && usdCheck, top && grantsCheck, (top || inSteps) && stepsCheck, (top || inNoGrant) && laneCheck]}>
@@ -274,27 +273,27 @@ export function DirectedRequests({ d, initialOpen = false }: { d: DirectedBySour
             <tr key={r.id} className="directed-request">
               <td className="spend-name">{requestName(r)}<span className="spend-grant-line muted">{r.at ? `${r.at.slice(0, 10)} · ` : ""}<IdLink id={r.id} />{r.buildings.length ? ` · ${r.buildings.map((b) => b.name).join(", ")}` : ""}</span></td>
               <td>{who(r)}</td>
-              <td>{n(r.assignments)}</td>
-              <td className="spend-tokens">{n(r.tokens)}</td>
+              <td>{commas(Math.round(r.assignments))}</td>
+              <td className="spend-tokens">{commas(Math.round(r.tokens))}</td>
               <td className="spend-usd muted">{dollars(r.usd)}</td>
             </tr>
           ))}
-          {more > 0 ? <tr><td colSpan={5}><button type="button" className="link" aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? `Show the costliest ${REQUEST_FOLD}` : `Show all ${n(d.rows.length)} requests`}</button></td></tr> : null}
+          {more > 0 ? <tr><td colSpan={5}><button type="button" className="link" aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? `Show the costliest ${REQUEST_FOLD}` : `Show all ${commas(Math.round(d.rows.length))} requests`}</button></td></tr> : null}
           {d.untraced.assignments ? (
             <tr className="directed-untraced">
               <td className="spend-name">No request recorded<span className="spend-grant-line muted">a human made the work directly, or no source was saved</span></td>
-              <td>–</td><td>{n(d.untraced.assignments)}</td><td className="spend-tokens">{n(d.untraced.tokens)}</td><td className="spend-usd muted">{dollars(d.untraced.usd)}</td>
+              <td>–</td><td>{commas(Math.round(d.untraced.assignments))}</td><td className="spend-tokens">{commas(Math.round(d.untraced.tokens))}</td><td className="spend-usd muted">{dollars(d.untraced.usd)}</td>
             </tr>
           ) : null}
         </tbody>
-        <tfoot><tr><td>Total, {n(d.total.requests)} request{d.total.requests === 1 ? "" : "s"}</td><td /><td>{n(d.total.assignments)}</td><td className="spend-tokens"><b>{n(d.total.tokens)}</b></td><td className="spend-usd muted">{dollars(d.total.usd)}</td></tr></tfoot>
+        <tfoot><tr><td>Total, {commas(Math.round(d.total.requests))} request{d.total.requests === 1 ? "" : "s"}</td><td /><td>{commas(Math.round(d.total.assignments))}</td><td className="spend-tokens"><b>{commas(Math.round(d.total.tokens))}</b></td><td className="spend-usd muted">{dollars(d.total.usd)}</td></tr></tfoot>
       </table>
       {d.byAsker.length ? (
-        <p className="directed-askers"><span className="muted">By human:</span> {d.byAsker.map((a) => `${who(a)} ${fmtTokens(a.tokens)} ${ADJ} · ${dollars(a.usd)} · ${n(a.requests)} request${a.requests === 1 ? "" : "s"}`).join("; ")}</p>
+        <p className="directed-askers"><span className="muted">By human:</span> {d.byAsker.map((a) => `${who(a)} ${fmtTokens(a.tokens)} ${ADJ} · ${dollars(a.usd)} · ${commas(Math.round(a.requests))} request${a.requests === 1 ? "" : "s"}`).join("; ")}</p>
       ) : null}
       <CheckFold checks={[d.check]}>
         <div className={d.check.ok ? "finance-check ok directed-check" : "error-line"} role="status">
-          {d.check.ok ? "✓ " : "✗ "}Requests {n(d.total.tokens - d.untraced.tokens)} + no request recorded {n(d.untraced.tokens)} = {n(d.total.tokens)}{d.check.ok ? ", the directed lane" : `, the directed lane differs by ${n(d.check.diff)}`} ({d.check.identity})
+          {d.check.ok ? "✓ " : "✗ "}Requests {commas(Math.round(d.total.tokens - d.untraced.tokens))} + no request recorded {commas(Math.round(d.untraced.tokens))} = {commas(Math.round(d.total.tokens))}{d.check.ok ? ", the directed lane" : `, the directed lane differs by ${commas(Math.round(d.check.diff))}`} ({d.check.identity})
         </div>
       </CheckFold>
     </section>
@@ -324,15 +323,15 @@ export function SpendSelected({ sp, picked, bank, rev }: { sp: FinanceSpend; pic
       <b>{node.name}</b>
       <table className="table">
         <tbody>
-          <tr><td>Spent, all time</td><td>{n(node.tokens)} {ADJ}{node.usd !== undefined ? <span className="muted"> · {dollars(node.usd)}</span> : null}</td></tr>
+          <tr><td>Spent, all time</td><td>{commas(Math.round(node.tokens))} {ADJ}{node.usd !== undefined ? <span className="muted"> · {dollars(node.usd)}</span> : null}</td></tr>
           <tr><td>Share of used</td><td>{pct(node.share)}</td></tr>
-          <tr><td>Sessions</td><td>{n(node.sessions)}</td></tr>
+          <tr><td>Sessions</td><td>{commas(Math.round(node.sessions))}</td></tr>
           {today !== undefined ? <tr><td>Spent today</td><td>{fmtTokens(today)}</td></tr> : null}
           {held ? <tr><td>Donated to it, unspent</td><td>{fmtTokens(held)}</td></tr> : null}
-          {node.step ? <tr><td>Price ({node.step.size})</td><td>{n(node.step.price)} {ADJ}</td></tr> : null}
+          {node.step ? <tr><td>Price ({node.step.size})</td><td>{commas(Math.round(node.step.price))} {ADJ}</td></tr> : null}
           {node.step ? <tr><td>Spent ÷ price</td><td className={sl?.over ? "spend-over" : undefined}>{node.step.ratio.toFixed(2)}×</td></tr> : null}
-          {node.kind === "grant" && node.grantTokens !== undefined ? <tr><td>Granted</td><td>{node.grantTokens == null ? "not funded yet" : n(node.grantTokens)}</td></tr> : null}
-          {hasKids(node) ? <tr><td>{node.kind === "building" ? "Grants and other rows" : node.kind === "no-grant" ? "Lanes" : node.kind === "grant" && node.children?.some((c) => c.kind === "step") ? "Steps and other rows" : "Assignments and other rows"}</td><td>{n(node.children?.length ?? node.childCount ?? 0)}</td></tr> : null}
+          {node.kind === "grant" && node.grantTokens !== undefined ? <tr><td>Granted</td><td>{node.grantTokens == null ? "not funded yet" : commas(Math.round(node.grantTokens))}</td></tr> : null}
+          {hasKids(node) ? <tr><td>{node.kind === "building" ? "Grants and other rows" : node.kind === "no-grant" ? "Lanes" : node.kind === "grant" && node.children?.some((c) => c.kind === "step") ? "Steps and other rows" : "Assignments and other rows"}</td><td>{commas(Math.round(node.children?.length ?? node.childCount ?? 0))}</td></tr> : null}
         </tbody>
       </table>
       {node.source || node.proposal !== undefined ? <p><LaneLine r={node} /></p> : null}
@@ -353,7 +352,7 @@ function BuildingLanes({ id }: { id: string }) {
   const r = useLoad(() => api().goalSpend(ROOT_GOAL_ID, 1), []);
   if (!r.data) return r.loading ? <Loading /> : null;
   const b = r.data.byBuilding.find((x) => x.id === id);
-  return <p><span className="muted">Last 24 h by lane:</span> {b ? `${laneLine(b.byLane)} (${n(b.sessions)} session${b.sessions === 1 ? "" : "s"})` : "nothing"}</p>;
+  return <p><span className="muted">Last 24 h by lane:</span> {b ? `${laneLine(b.byLane)} (${commas(Math.round(b.sessions))} session${b.sessions === 1 ? "" : "s"})` : "nothing"}</p>;
 }
 
 /** An assignment's sessions, newest first, from its grant's sessions (GET /api/sessions?grantId=). */
@@ -366,7 +365,7 @@ function AssignmentSessions({ grantId, assignmentId }: { grantId: string; assign
     <table className="table spend-sessions">
       <thead><tr><th>Started (UTC)</th><th>Who</th><th>{ADJ}</th><th>$</th></tr></thead>
       <tbody>{rows.map((s) => (
-        <tr key={s.id} title={`${s.status} · ${s.model}`}><td>{s.startedAt.slice(0, 16).replace("T", " ")}</td><td>{s.agentName}</td><td>{n(s.adjustedOutputTokens)}</td><td>{dollars(s.usd)}</td></tr>
+        <tr key={s.id} title={`${s.status} · ${s.model}`}><td>{s.startedAt.slice(0, 16).replace("T", " ")}</td><td>{s.agentName}</td><td>{commas(Math.round(s.adjustedOutputTokens))}</td><td>{dollars(s.usd)}</td></tr>
       ))}</tbody>
     </table>
   );
@@ -375,7 +374,7 @@ function AssignmentSessions({ grantId, assignmentId }: { grantId: string; assign
 const perDecision = (l: ManagerWakeLine) => (l.perDecision === null ? "no decisions" : `${fmtTokens(l.perDecision)} per decision`);
 /** One manager-wakes line in words: "4 wakes · 160k adj. tokens · $3.20 · 40k per wake · 4 decided, 40k per decision". */
 export function wakeLine(l: ManagerWakeLine): string {
-  return `${n(l.wakes)} wake${l.wakes === 1 ? "" : "s"} · ${fmtTokens(l.tokens)} ${ADJ} · ${dollars(l.usd)} · ${fmtTokens(l.perWake)} per wake · ${n(l.decided)} decided, ${perDecision(l)}`;
+  return `${commas(Math.round(l.wakes))} wake${l.wakes === 1 ? "" : "s"} · ${fmtTokens(l.tokens)} ${ADJ} · ${dollars(l.usd)} · ${fmtTokens(l.perWake)} per wake · ${commas(Math.round(l.decided))} decided, ${perDecision(l)}`;
 }
 const WAKE_FOLD = 7;
 
@@ -409,8 +408,8 @@ export function ManagerWakesLines({ mw, buildingId, initialOpen = false }: { mw?
 function WakeRow({ label, l, bold }: { label: string; l: ManagerWakeLine; bold?: boolean }) {
   return (
     <tr className="manager-wake-day">
-      <td>{bold ? <b>{label}</b> : label}</td><td>{n(l.wakes)}</td><td className="spend-tokens">{fmtTokens(l.tokens)}</td>
-      <td className="spend-usd muted">{dollars(l.usd)}</td><td>{fmtTokens(l.perWake)}</td><td>{n(l.decided)}</td>
+      <td>{bold ? <b>{label}</b> : label}</td><td>{commas(Math.round(l.wakes))}</td><td className="spend-tokens">{fmtTokens(l.tokens)}</td>
+      <td className="spend-usd muted">{dollars(l.usd)}</td><td>{fmtTokens(l.perWake)}</td><td>{commas(Math.round(l.decided))}</td>
       <td>{l.perDecision === null ? "–" : fmtTokens(l.perDecision)}</td>
     </tr>
   );
@@ -484,7 +483,7 @@ export function LaneKind({ today, buildingId, name, initialOpen = false }: { tod
   return (
     <section className="lane-kind" aria-label="Spend by lane and token kind">
       <div className="lane-kind-head">
-        <span><b>By lane × token kind</b>{name ? ` · ${name}` : ""}{lk ? <span className="muted"> · {lk.windowNote}</span> : null}{t ? <>: {n(t.total.tokens)} {ADJ} · {dollars(t.total.usd)} · cache writes {pct(t.total.cacheWriteShare)} of cost</> : week.loading ? <Loading /> : null}</span>
+        <span><b>By lane × token kind</b>{name ? ` · ${name}` : ""}{lk ? <span className="muted"> · {lk.windowNote}</span> : null}{t ? <>: {commas(Math.round(t.total.tokens))} {ADJ} · {dollars(t.total.usd)} · cache writes {pct(t.total.cacheWriteShare)} of cost</> : week.loading ? <Loading /> : null}</span>
         <span className="bank-section-right">{winBtn("today", "Today")}{winBtn("7d", "7 d")}<button type="button" className="btn sm bank-toggle" aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? "Hide the table" : "Show the table"}</button></span>
       </div>
       {open && t ? (
@@ -500,8 +499,8 @@ export function LaneKind({ today, buildingId, name, initialOpen = false }: { tod
         </table>
         </div>
       ) : null}
-      {open && t?.notCounted.sessions ? <p className="muted">Not counted: {n(t.notCounted.sessions)} back-filled session{t.notCounted.sessions === 1 ? "" : "s"} with no real split by kind, {n(t.notCounted.tokens)} {ADJ} ({dollars(t.notCounted.usd)}).</p> : null}
-      {open && lk && !buildingId ? <CheckFold checks={[lk.check]}><div className={lk.check.ok ? "finance-check ok" : "error-line"} role="status">{lk.check.ok ? "✓ " : "✗ "}{lk.check.identity}: {n(lk.total.tokens + lk.notCounted.tokens)} vs {n(lk.sessionsTokens)}</div></CheckFold> : null}
+      {open && t?.notCounted.sessions ? <p className="muted">Not counted: {commas(Math.round(t.notCounted.sessions))} back-filled session{t.notCounted.sessions === 1 ? "" : "s"} with no real split by kind, {commas(Math.round(t.notCounted.tokens))} {ADJ} ({dollars(t.notCounted.usd)}).</p> : null}
+      {open && lk && !buildingId ? <CheckFold checks={[lk.check]}><div className={lk.check.ok ? "finance-check ok" : "error-line"} role="status">{lk.check.ok ? "✓ " : "✗ "}{lk.check.identity}: {commas(Math.round(lk.total.tokens + lk.notCounted.tokens))} vs {commas(Math.round(lk.sessionsTokens))}</div></CheckFold> : null}
     </section>
   );
 }
@@ -510,7 +509,7 @@ function LaneKindLine({ r }: { r: LaneKindRow }) {
   return (
     <tr className={`lane-kind-${r.lane}`} title={LANE_HINT[r.lane]}>
       <td>{r.lane === "total" ? <b>{LANE_LABEL[r.lane]}</b> : LANE_LABEL[r.lane]}</td>
-      <td>{n(r.sessions)}</td>
+      <td>{commas(Math.round(r.sessions))}</td>
       <td className="spend-tokens">{fmtTokens(r.tokens)}</td>
       <td className="spend-usd muted">{dollars(r.usd)}</td>
       <td>{pct(r.cacheWriteShare)}</td>

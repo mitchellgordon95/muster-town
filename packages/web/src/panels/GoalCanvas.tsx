@@ -11,12 +11,13 @@
  * usual − / + for it.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type PointerEvent as RPointerEvent } from "react";
-import { MAX_HEADCOUNT, ROOT_GOAL_ID, type GoalTreeNode } from "@muster-town/schema";
+import { MAX_HEADCOUNT, ROOT_GOAL_ID, type GoalTreeNode, clip } from "@muster-town/schema";
 import { api } from "../api";
 import { store } from "../state";
 import { deskWord, moveTargets, nodeGlance, subtreeDesks } from "./goalTree";
 import { BOX, deskTotal, fitView, layoutTree, openView, revealBox, stepTree, zoomAt, type Placed, type View } from "./goalCanvas";
 import { Act } from "./ui";
+import { today } from "../format.ts";
 
 type Props = {
   root: GoalTreeNode; retired: boolean; collapsed: ReadonlySet<string>; selected: string;
@@ -31,8 +32,6 @@ type Props = {
   onChanged: () => void;
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
-const clip = (s: string, n = 60) => s.length > n ? `${s.slice(0, n - 1)}…` : s;
 type Drag = { id: string; sx: number; sy: number; dx: number; dy: number; on: boolean; over: string | null };
 
 export function GoalCanvas({ root, retired, collapsed, selected, scope, proposals, focusId, canMove, onSelect, onToggle, onOpen, onChanged }: Props) {
@@ -205,7 +204,7 @@ export function GoalCanvas({ root, retired, collapsed, selected, scope, proposal
       </div>
       {asked?.node && asked.to ? (
         <div className="gc-ask" role="alertdialog" aria-label="Move this goal?">
-          <div>Move <b>{clip(asked.node.text)}</b> under <b>{clip(asked.to.text)}</b>? Its key results, goals below and attached buildings move with it.</div>
+          <div>Move <b>{clip(asked.node.text, 60)}</b> under <b>{clip(asked.to.text, 60)}</b>? Its key results, goals below and attached buildings move with it.</div>
           <div className="actions">
             <button className="btn sm" onClick={() => setAsk(null)}>Cancel</button>
             <Act small tone="primary" run={() => api().updateGoal(asked.node!.id, { parentId: asked.to!.id }).then(() => { setAsk(null); onSelect(asked.node!.id); onChanged(); })}>Move</Act>
@@ -229,7 +228,7 @@ function Box({ b, on, dim, now, proposals, desks, onDesks, onBuild, making, drop
       <div className="ge-node-meta">
         {node.status === "retired" ? <span className="ge-tag bad">retired</span> : <span className={`ge-tag desks ${d.desks ? "" : "none"} ${onBuild && !node.buildings.length ? "steps" : ""}`} title={d.desks ? `${deskWord(d.desks)} work this goal (the headcount of every building attached here or below), ${d.inUse} in use now` : "No building is attached here or below: nobody works this goal"}>
           {deskWord(d.desks)}
-          {onBuild && !node.buildings.length ? <button className="gc-step" aria-label={`Add a building here: ${clip(node.text)}`} disabled={making}
+          {onBuild && !node.buildings.length ? <button className="gc-step" aria-label={`Add a building here: ${clip(node.text, 60)}`} disabled={making}
             title="Add a building attached to this goal: a short name picked from the goal, with 1 desk and its manager (the same as the Planning desk's New building); − / + beside it then set its desks"
             onClick={(e) => { e.stopPropagation(); onBuild(node.id); }}>{making ? "…" : "+"}</button> : null}
         </span>}

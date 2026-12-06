@@ -1,13 +1,12 @@
 /** Readable one-liners for tool calls (drive `agent.tool` events and the live bubbles). */
 import type { World } from "@muster-town/core";
+import { oneLine } from "@muster-town/schema";
 
-const clip = (s: unknown, n = 80) => {
-  const t = String(s ?? "").replace(/\s+/g, " ").trim();
-  return t.length > n ? t.slice(0, n - 1) + "…" : t;
-};
+/** Any tool input value as one line (the shared `oneLine` over its text). */
+const lineOf = (s: unknown, n = 80) => oneLine(String(s ?? ""), n);
 
 function hostOf(url: unknown): string {
-  try { return new URL(String(url)).hostname.replace(/^www\./, ""); } catch { return clip(url, 40); }
+  try { return new URL(String(url)).hostname.replace(/^www\./, ""); } catch { return lineOf(url, 40); }
 }
 
 function placeName(world: World, to: string): string {
@@ -26,7 +25,7 @@ const REVIEW: Record<string, string> = {
 
 export function describeTool(world: World, name: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
-  if (name === "WebSearch") return `Searching the web: ${clip(i.query)}`;
+  if (name === "WebSearch") return `Searching the web: ${lineOf(i.query)}`;
   if (name === "WebFetch") return `Reading ${hostOf(i.url)}`;
   const verb = name.startsWith("mcp__town__") ? name.slice("mcp__town__".length) : null;
   if (!verb) return describeBuiltin(name, i);
@@ -34,28 +33,28 @@ export function describeTool(world: World, name: string, input: unknown): string
     case "look": return "Looking around";
     case "town": return "Looking up the town's buildings";
     case "go": return `Walking to ${placeName(world, String(i.to ?? ""))}`;
-    case "say": return `Saying: ${clip(i.text)}`;
+    case "say": return `Saying: ${lineOf(i.text)}`;
     case "tell": return `Messaging ${world.nameOf(String(i.to ?? ""))}`;
     case "inbox": return "Checking inbox";
     case "board": return "Reading the board";
-    case "search": return `Searching the library: ${clip(i.query)}`;
+    case "search": return `Searching the library: ${lineOf(i.query)}`;
     case "read": {
       const d = world.docs.get(String(i.id ?? ""));
-      return d ? `Reading "${clip(d.title, 60)}"` : `Reading doc ${clip(i.id, 20)}`;
+      return d ? `Reading "${lineOf(d.title, 60)}"` : `Reading doc ${lineOf(i.id, 20)}`;
     }
     case "write": {
       if (i.type === "log") return "Writing a log line";
-      if (i.type === "wiki") return `Updating page "${clip(i.title, 60)}"`;
-      return `Writing ${String(i.type ?? "note")} "${clip(i.title, 60)}"`;
+      if (i.type === "wiki") return `Updating page "${lineOf(i.title, 60)}"`;
+      return `Writing ${String(i.type ?? "note")} "${lineOf(i.title, 60)}"`;
     }
-    case "submit_report": return `Submitting report: ${clip(plain(i.title), 60)}`;
-    case "request_human": return `Asking humans for help: ${clip(plain(i.title), 60)}`;
+    case "submit_report": return `Submitting report: ${lineOf(plain(i.title), 60)}`;
+    case "request_human": return `Asking humans for help: ${lineOf(plain(i.title), 60)}`;
     case "withdraw_request": return `Withdrawing the outbox request ${i.docId}`;
     case "assignments": return "Checking assignments";
     case "accept_assignment": return "Accepting an assignment";
     case "meeting": {
       const a = String(i.action ?? "status");
-      if (a === "speak") return `In the meeting: ${clip(i.text)}`;
+      if (a === "speak") return `In the meeting: ${lineOf(i.text)}`;
       if (a === "listen") return "Listening in the meeting";
       if (a === "decide") return "Recording meeting decisions";
       if (a === "end") return "Closing the meeting";
@@ -64,16 +63,16 @@ export function describeTool(world: World, name: string, input: unknown): string
     }
     case "review": return REVIEW[String(i.decision)] ?? "Reviewing a report";
     case "assign": return i.agentId
-      ? `Assigning work to ${world.nameOf(String(i.agentId))}: ${clip(i.title, 60)}`
-      : `Queuing work: ${clip(i.title, 60)}`;
+      ? `Assigning work to ${world.nameOf(String(i.agentId))}: ${lineOf(i.title, 60)}`
+      : `Queuing work: ${lineOf(i.title, 60)}`;
     case "cancel": return i.scheduleId ? "Cancelling a schedule" : "Cancelling a queued assignment";
     case "fork_status": return `Checking on ${world.nameOf(String(i.forkId ?? "")) || "a fork"}`;
     case "stop_fork": return `Asking ${i.forkId ? world.nameOf(String(i.forkId)) : "a fork"} to wrap up and stop`;
-    case "schedule": return `Scheduling: ${clip(plain(i.title), 60)}`;
-    case "propose_grant": return `Proposing a grant: ${clip(plain(i.title ?? i.objective), 60)}`;
+    case "schedule": return `Scheduling: ${lineOf(plain(i.title), 60)}`;
+    case "propose_grant": return `Proposing a grant: ${lineOf(plain(i.title ?? i.objective), 60)}`;
     case "close_grant": return "Closing a grant as done";
     case "withdraw_grant": return "Withdrawing a grant proposal";
-    case "ask": return `Asking the humans: ${clip(plain(i.title), 60)}`;
+    case "ask": return `Asking the humans: ${lineOf(plain(i.title), 60)}`;
     case "act_in_1on1": return `Doing what the human said: ${i.action} ${i.targetId}`;
     case "propose_goal": return `Proposing a goal change (${i.action})`;
     case "promote": return `Promoting a doc to the ${i.state === "library" ? "library" : "board"}`;
@@ -87,17 +86,17 @@ export function describeTool(world: World, name: string, input: unknown): string
 /** Desk sessions use Claude Code's built-in tools; make them read like activity, not tool names. */
 function describeBuiltin(name: string, i: Record<string, unknown>): string {
   // The file's name only: a stranger reads "Editing overlay.ts", not a path.
-  const file = (p: unknown) => clip(String(p ?? "").split("/").filter(Boolean).pop() ?? "a file", 60);
+  const file = (p: unknown) => lineOf(String(p ?? "").split("/").filter(Boolean).pop() ?? "a file", 60);
   switch (name) {
     case "Bash": {
-      if (typeof i.description === "string" && i.description.trim()) return `Running: ${clip(withoutFolders(i.description), 70)}`;
+      if (typeof i.description === "string" && i.description.trim()) return `Running: ${lineOf(withoutFolders(i.description), 70)}`;
       return describeCommand(String(i.command ?? ""));
     }
     case "Read": return `Reading ${file(i.file_path)}`;
     case "Write": return `Writing ${file(i.file_path)}`;
     case "Edit": case "MultiEdit": return `Editing ${file(i.file_path)}`;
     // the pattern's last part only (`packages/core/src/*grant*` → *grant*); a search term is cleaned as in Bash greps
-    case "Glob": { const last = String(i.pattern ?? "").split("/").filter(Boolean).pop(); return last ? `Looking for ${clip(last, 50)}` : "Searching files"; }
+    case "Glob": { const last = String(i.pattern ?? "").split("/").filter(Boolean).pop(); return last ? `Looking for ${lineOf(last, 50)}` : "Searching files"; }
     case "Grep": {
       const term = searchTerm(typeof i.pattern === "string" ? i.pattern : undefined);
       const f = fileName(typeof i.path === "string" ? i.path : undefined);
@@ -205,7 +204,7 @@ function searchTerm(raw: string | undefined): string | null {
     .map((s) => s.replace(/\.[*+]\??/g, " ").replace(/^\^|\$$/g, "").replace(/[([{]+$/, "").replace(/\s+/g, " ").trim())
     .filter((x, k, all) => x && all.indexOf(x) === k).join(", ");
   if (!t || /[/$`]|[A-Za-z_]\w*=\S|\b(gh[pousr]_|sk-|xox[bp]-)\w|[A-Za-z0-9+]{32,}/.test(t)) return null;
-  return clip(t, 40);
+  return lineOf(t, 40);
 }
 
 /** Positional arguments, skipping flags and the values of the flags in `takes` (e.g. `-A 3`, `--glob '*.ts'`). */
