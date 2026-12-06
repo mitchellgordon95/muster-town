@@ -388,6 +388,22 @@ export interface FinanceBought {
   boughtCheck: { ok: boolean; diff: number; rowsSum: number; spendSum: number; outcomeDiff: number; identity: string };
   at: string;
 }
+/** One row of `GET /api/finance/claims` (gr_m0gfmbtvte): a claim behind "spoken for" (core finance-claims.ts ClaimRow). */
+export interface ClaimRow {
+  kind: "funded" | "retainer" | "reserved" | "ask";
+  id: string; title: string; buildingId: string | null; building: string | null; goalId: string; goal: string | null;
+  status: string; at: string; ageDays: number;
+  ceiling: number | null; spent: number | null; left: number;
+  stepsDone: number | null; stepsPlanned: number | null; pastCeiling: boolean; shortTokens: number;
+}
+/** `GET /api/finance/claims` (public, gr_m0gfmbtvte): every claim the free-tokens walk counts; claimsCheck ties each kind's rows to its /api/finance free term. */
+export interface FinanceClaims {
+  rows: ClaimRow[];
+  totals: Record<ClaimRow["kind"] | "all", { count: number; tokens: number }>;
+  free: FreeTokens | null;
+  claimsCheck: { ok: boolean; kinds: Record<ClaimRow["kind"], { rowsSum: number; free: number; diff: number }>; retainerJobs: { rows: number; free: number }; identity: string };
+  at: string;
+}
 /** `GET /api/finance/spend` (public) — core's FinanceSpend: `used` by building → grant → assignment; the top-level rows sum to `used`. */
 export interface FinanceSpend {
   used: number; sessionsTotal: number; unattributed: number;
@@ -952,6 +968,7 @@ export interface Api {
   financeSpendBuilding(buildingId: string): Promise<{ row: SpendNode }>;
   /** public: every grant closed in the last 30 days, its cost and what it shipped (gr_9rd03fus6j) */
   financeBought(): Promise<FinanceBought>;
+  financeClaims(): Promise<FinanceClaims>;
   /** public: where the tokens came from, per input (dated credits) and per donation; sums to /api/finance total */
   financeSources(): Promise<FinanceSources>;
   /** public: the Fly.io hosting estimate per day and per building (desk sessions' wall time at list price + the town Machine) */
@@ -1298,6 +1315,7 @@ class HttpApi implements Api {
   async financeSpendBuilding(buildingId: string) { return this.get<{ row: SpendNode }>(`/api/finance/spend/building/${encodeURIComponent(buildingId)}`); }
   async financeSources() { return this.get<FinanceSources>("/api/finance/sources"); }
   async financeBought() { return this.get<FinanceBought>("/api/finance/bought"); }
+  async financeClaims() { return this.get<FinanceClaims>("/api/finance/claims"); }
   async financeFly() { return this.get<FinanceFly>("/api/finance/fly"); }
   async bankStreams() { return this.get<BankStreams>("/api/bank/streams"); }
   async addBankInput(i: In<typeof AddBankInput>) { return unwrap<BankInput>(await this.post("/api/bank/inputs", i), "input"); }

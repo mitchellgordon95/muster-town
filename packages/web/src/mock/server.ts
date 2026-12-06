@@ -2,11 +2,11 @@
 import type { Tile, AccessRequest, AccessRequestView, CaptainRequest, CaptainRequestView, Agent, Assignment, AssignmentCard, AuthMe, BlockedAssignment, BlockedBy, BuildingStats, ScheduleView, Building, Doc, Event, Meeting, MeetingFocusKind, Membership, MapLayout, RedeployLive, ReviewDeck, ReviewSlide } from "@muster-town/schema";
 import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, funderSlide, parseDeck } from "@muster-town/schema";
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
-import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceBought, BoughtRow, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
+import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceBought, BoughtRow, FinanceClaims, ClaimRow, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
 import type { ClientErrorKindView, ClientErrorsView, GuideLine, GuideVoice, ResearchSessionAdmin } from "../api";
 import type { ClientErrorPost } from "../clientErrors";
-import type { BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
+import type { GrantView, BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
 import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
 import { Sim, newId, spent } from "./sim";
 import { asks as fixtureAsks, explorationSpentToday, legible, memoryDocs, notices as fixtureNotices, stepCalibration } from "./fixture";
@@ -1378,6 +1378,42 @@ export class MockApi implements Api {
       boughtCheck: { ok: true, diff: 0, rowsSum: tokens, spendSum: tokens, outcomeDiff: 0, identity: "Σ bought rows = Σ /api/finance/spend grant rows of the grants closed in the window; done + cut = Σ bought rows" },
       at,
     };
+  }
+  // what is spoken for (gr_m0gfmbtvte): the toy's funded and checkpoint grants, open asks and funded retainers, summing to its free("gl_town") terms
+  async financeClaims(): Promise<FinanceClaims> {
+    await wait();
+    const free = this.free("gl_town"), at = now(), DAY = 86_400_000;
+    const bname = (id: string | null) => (id ? this.sim.buildings.find((b) => b.id === id)?.name ?? id : null);
+    const age = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / DAY));
+    const grants = [...this.sim.grants.values()];
+    const grantRow = (g: GrantView, kind: "funded" | "ask"): ClaimRow => {
+      const since = (kind === "funded" ? g.fundedAt : null) ?? g.createdAt;
+      const ceiling = kind === "funded" ? g.grantTokens ?? null : g.askTokens;
+      return {
+        kind, id: g.id, title: grantName(g), buildingId: g.buildingId, building: bname(g.buildingId), goalId: g.goalId ?? "gl_town", goal: null,
+        status: g.status, at: since, ageDays: age(since), ceiling, spent: kind === "funded" ? g.spentTokens : null,
+        left: kind === "funded" ? Math.max(0, (g.grantTokens ?? 0) - g.spentTokens) : g.askTokens,
+        stepsDone: g.steps.length ? g.checkpointsDone.length : null, stepsPlanned: g.steps.length || null,
+        pastCeiling: kind === "funded" && ceiling != null && g.spentTokens > ceiling, shortTokens: 0,
+      };
+    };
+    const rows: ClaimRow[] = [
+      ...[...this.schedules.values()].filter((x) => x.status === "active" && x.retainer === "funded").map((x): ClaimRow => ({
+        kind: "retainer", id: x.id, title: x.title, buildingId: x.buildingId, building: bname(x.buildingId), goalId: "gl_town", goal: null, status: "funded",
+        at: x.retainerDecidedAt ?? x.createdAt, ageDays: age(x.retainerDecidedAt ?? x.createdAt), ceiling: x.retainerTokens, spent: null, left: x.claimTokens,
+        stepsDone: null, stepsPlanned: null, pastCeiling: false, shortTokens: 0,
+      })),
+      ...grants.filter((g) => g.status === "funded" || g.status === "checkpoint").map((g) => grantRow(g, "funded")),
+      ...grants.filter((g) => g.status === "proposed" || g.status === "countered").map((g) => grantRow(g, "ask")),
+    ];
+    const kinds = ["funded", "retainer", "reserved", "ask"] as const;
+    const term = { funded: free.fundedRemainingTokens, retainer: free.retainerTokens ?? 0, reserved: free.reservedTokens, ask: free.openAsksTokens };
+    const tot = (xs: ClaimRow[]) => ({ count: xs.length, tokens: xs.reduce((t, r) => t + r.left, 0) });
+    const totals = { funded: tot(rows.filter((r) => r.kind === "funded")), retainer: tot(rows.filter((r) => r.kind === "retainer")), reserved: tot([]), ask: tot(rows.filter((r) => r.kind === "ask")), all: tot(rows) };
+    const ck = Object.fromEntries(kinds.map((k) => [k, { rowsSum: totals[k].tokens, free: term[k], diff: totals[k].tokens - term[k] }])) as FinanceClaims["claimsCheck"]["kinds"];
+    const retainerJobs = { rows: totals.retainer.count, free: free.retainerJobs ?? 0 };
+    const ok = kinds.every((k) => ck[k].diff === 0) && retainerJobs.rows === retainerJobs.free;
+    return { rows, totals, free, claimsCheck: { ok, kinds: ck, retainerJobs, identity: "for each kind, Σ rows' left = its /api/finance free term" }, at };
   }
   // the toy runs on no Fly Machine: desks and the town are unpriced, so every Fly line is $0 over an empty 7-day window
   async financeFly(): Promise<FinanceFly> {
