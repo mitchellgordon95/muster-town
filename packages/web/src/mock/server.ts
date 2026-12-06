@@ -4,7 +4,7 @@ import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, 
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
 import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceBought, BoughtRow, FinanceClaims, ClaimRow, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
-import type { ClientErrorKindView, ClientErrorsView, GuideLine, GuideVoice, ResearchEventsPage, ResearchRecording, ResearchSessionAdmin } from "../api";
+import type { ClientErrorKindView, ClientErrorsView, GoalProposalView, GuideLine, GuideVoice, ResearchEventsPage, ResearchRecording, ResearchSessionAdmin } from "../api";
 import { DEMO_ID, demoEvents, demoRecording, demoSession, demoTranscript } from "./researchFixture";
 import type { ClientErrorPost } from "../clientErrors";
 import type { GrantView, BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
@@ -432,11 +432,24 @@ export class MockApi implements Api {
     const b = this.sim.buildings.find((x) => x.id === id);
     return { lanes: b ? [{ buildingId: b.id, buildingName: b.name, desks: b.headcount, exploreBlock: "the last 3 explorers found nothing; next may start at 2026-11-20 05:30 UTC", queued: [], held: [], running: [], done: [] }] : [], at: new Date().toISOString() };
   }
-  async goalProposals() { await wait(); return []; }
+  /** two open proposals the Planner drafted in a 1:1 (no ask in the queue): the Goal tree's "2 proposals waiting" and its list */
+  private proposals: GoalProposalView[] = [
+    { id: "gp_mockadd01", action: "add-goal", targetId: null, parentId: "gl_join", fields: { text: "A new member knows what to do in their first minute" }, why: "Mitchell asked the Planner for a goal on first-minute clarity.", proposedBy: "ag_planner", buildingId: null, reorgId: null, sourceDocIds: [], status: "open", decidedBy: null, decidedAt: null, note: "", resultId: null, createdAt: "2026-12-06T20:00:00Z", proposedByName: "Planner", outsideScope: false },
+    { id: "gp_mockedit1", action: "edit", targetId: "gl_trust_up", parentId: null, fields: { text: "The town stays up and fast as it grows" }, why: "Speed is part of staying up.", proposedBy: "ag_planner", buildingId: null, reorgId: null, sourceDocIds: [], status: "open", decidedBy: null, decidedAt: null, note: "", resultId: null, createdAt: "2026-12-06T21:00:00Z", proposedByName: "Planner", outsideScope: false },
+  ];
+  async goalProposals(status?: string) { await wait(); return clone(this.proposals.filter((p) => !status || p.status === status)); }
   async createGoal(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
   async updateGoal(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
   async retireGoal(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
-  async decideGoalProposal(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
+  /** the mock marks it decided (the tree itself does not change): enough for the waiting count to drop */
+  async decideGoalProposal(id?: string, input?: { action: "accept" | "cut"; note?: string }): Promise<GoalProposalView> {
+    await wait();
+    const p = this.proposals.find((x) => x.id === id && x.status === "open");
+    if (!p) throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501);
+    Object.assign(p, { status: input?.action === "cut" ? "cut" : "accepted", decidedBy: "us_mitchell", decidedAt: now(), note: input?.note ?? "" });
+    this.sim.event("goal.proposal", null, `Goal proposal ${p.status}`, { proposalId: p.id }, null); // the Goal tree and the queue reload on it
+    return clone(p);
+  }
   async changeGoal(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
   async goalChanges() { await wait(); return []; }
   async reviewKeyResult(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
@@ -534,7 +547,7 @@ export class MockApi implements Api {
     else if (act?.kind === "captain") await this.decideCaptain(t, act.action, note);
     else if (act?.kind === "access") await this.decideAccess(t, act.grant);
     else if (act?.kind === "request") await this.request(t, act.action, note);
-    else if (act?.kind === "goal") return this.decideGoalProposal();
+    else if (act?.kind === "goal") await this.decideGoalProposal(t, { action: act.action === "cut" ? "cut" : "accept", note });
     if (a.status !== "open" && a.status !== "deferred") return clone(a);
     Object.assign(a, { status: "decided", decision, decidedBy: "us_mitchell", decidedAt: now(), updatedAt: now(), history: [...a.history, { at: now(), action: "decide", by: "us_mitchell", note: decision }] });
     return clone(a);

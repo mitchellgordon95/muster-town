@@ -17,7 +17,7 @@ import { FUNDED, treeScope } from "./funderFilter";
 import { openDocLink } from "./Markdown";
 import { openPlanner } from "./oneOnOne";
 import { krStatusLabel, krTone } from "./keyResults";
-import { CAPTAIN_DOOR, allBuildings, archivedLine, buildingScope, canEditGoal, deskWord, findGoal, isArchived, krHeading, moveTargets, pastDue, pathTo, producedLine, proposalVerb, retireMoves, retirePlan, shippedLink, subtreeDesks, subtreeIds, treeRows, type TreeKr } from "./goalTree";
+import { CAPTAIN_DOOR, PROPOSALS_VIEW, allBuildings, archivedLine, buildingScope, canEditGoal, deskWord, findGoal, isArchived, krHeading, moveTargets, pastDue, pathTo, producedLine, proposalVerb, retireMoves, retirePlan, shippedLink, subtreeDesks, subtreeIds, treeRows, type TreeKr } from "./goalTree";
 import { Act, Empty, ErrorLine, Field, Loading, Pill, Section, nameOf, timeAgo, useLoad } from "./ui";
 import { FreeTokensLine, desksBuyLine } from "./FreeTokens";
 import { GoalCanvas } from "./GoalCanvas";
@@ -45,7 +45,10 @@ function useMe(): { userId: string | null; townWide: boolean } {
  * the right (a canvas, GoalCanvas.tsx: root at the top, children in rows beneath). It stays open while a link opens the side panel beside it (a grant, a building, the Planner's 1:1), so
  * Mitchell can talk to the Planner while he edits; its × (or Esc with no side panel open) closes it.
  */
-export function GoalTreePanel({ goalId, building, onClose }: { goalId?: string; /** opens filtered to this building's subtree (an ask card's Steer) */ building?: string; onClose: () => void }) {
+export function GoalTreePanel({ goalId: opened, building, onClose }: { goalId?: string; /** opens filtered to this building's subtree (an ask card's Steer) */ building?: string; onClose: () => void }) {
+  // `proposals` (PROPOSALS_VIEW, `#/goals/proposals`) opens on the whole town's open proposals instead of a goal
+  const goalId = opened === PROPOSALS_VIEW ? undefined : opened;
+  const [listAll, setListAll] = useState(opened === PROPOSALS_VIEW);
   // a key result id (a kr_ link in a doc) opens the tree at its goal with that key result highlighted
   const focusKr = goalId?.startsWith("kr_") ? goalId : null;
   const rev = useGoalRev();
@@ -85,22 +88,30 @@ export function GoalTreePanel({ goalId, building, onClose }: { goalId?: string; 
   const toggle = (id: string) => setCollapsed((c) => { const n = new Set(c ?? opening); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const select = (id: string | null) => {
     const to = id ?? ROOT_GOAL_ID;
+    setListAll(false);
     setSelected(to);
     if (root) setCollapsed((c) => { const n = new Set(c ?? opening); for (const g of pathTo(root, to).slice(0, -1)) n.delete(g.id); return n; });
   };
   const scope = !root ? null : filter === FUNDED ? treeScope(root, funder.data) : filter ? buildingScope(root, filter) : null;
   const openDetail = () => { const el = detail.current; if (el) { el.scrollTop = 0; el.focus({ preventScroll: true }); } };
+  const waiting = proposals.data?.length ?? 0;
   const byNode = new Map<string, number>();
   if (root) for (const p of proposals.data ?? []) { const id = proposalNode(root, p).id; byNode.set(id, (byNode.get(id) ?? 0) + 1); }
   return (
     <Sheet label="Goal tree" className="goal-sheet" icon={<Glyph kind="goals" />} title="Goal tree" onClose={onClose}
       sub={anyEdit ? "The town's goals and key results: pick one to edit it, add under it or decide its proposals" : "The town's goals and key results (read-only)"}
-      actions={anyEdit ? <Act tone="primary" className="ge-planner" run={() => openPlanner(node?.id)} title="Open your 1:1 with the Planner beside the tree: it drafts proposals you accept or cut here"><Glyph kind="planning" />Talk to the Planner</Act> : null}
+      actions={anyEdit ? <>
+        {waiting ? <button className={`btn warn ge-waiting ${listAll ? "on" : ""}`} aria-pressed={listAll} onClick={() => setListAll(!listAll)}
+          title={listAll ? "Back to the selected goal" : "Every open proposal in the town, with Accept, Edit and accept, and Cut"}>{waitingLine(waiting)}</button> : null}
+        <Act tone="primary" className="ge-planner" run={() => openPlanner(node?.id)} title="Open your 1:1 with the Planner beside the tree: it drafts proposals you accept or cut here"><Glyph kind="planning" />Talk to the Planner</Act>
+      </> : null}
       status={<ErrorLine error={tree.error ?? proposals.error} />}
       mainClass={root && node ? "ge-canvas" : undefined} mainLabel={root && node ? "Goals" : undefined}
       sideKey={GE_DETAIL_KEY} sideShare={40} dividerLabel="Resize the goal detail" phone="split"
       sideIsMain sideClass="plain" sideRef={detail}
-      side={root && node ? (
+      side={root && node && listAll ? (
+        <AllProposals root={root} list={proposals.data ?? []} loading={!proposals.data && !proposals.error} me={me} back={node.text} onBack={() => setListAll(false)} onDone={reload} />
+      ) : root && node ? (
         <GoalDetail key={node.id} root={root} node={node} me={me} focusKr={focusKr} onSelect={select} onDone={reload}
           proposals={(proposals.data ?? []).filter((p) => node.id === ROOT_GOAL_ID || subtreeIds(node).has(proposalNode(root, p).id))} />
       ) : undefined}>
@@ -526,6 +537,20 @@ function krGoal(root: GoalTreeNode, id: string): GoalTreeNode | null {
 export function proposalNode(root: GoalTreeNode, p: Pick<GoalProposalView, "targetId" | "parentId" | "action">): GoalTreeNode {
   const at = p.targetId ? findGoal(root, p.targetId) ?? krGoal(root, p.targetId) : null;
   return at ?? (p.parentId ? findGoal(root, p.parentId) : null) ?? root;
+}
+
+/** "1 proposal waiting", "3 proposals waiting". */
+export const waitingLine = (n: number) => `${n} proposal${n === 1 ? "" : "s"} waiting`;
+
+/** Every open proposal in the town (not one goal's subtree), each with its Accept / Edit and accept / Cut: the header count opens it. */
+function AllProposals({ root, list, loading, me, back, onBack, onDone }: { root: GoalTreeNode; list: GoalProposalView[]; loading: boolean; me: { userId: string | null; townWide: boolean }; back: string; onBack: () => void; onDone: () => void }) {
+  return (
+    <div className="ge-all-proposals">
+      <button className="link ge-back" onClick={onBack} title="Back to the selected goal">← {clip(back, 40)}</button>
+      {loading ? <Loading /> : list.length ? <Proposals root={root} list={list} me={me} onDone={onDone} here={null} />
+        : <Empty>No proposals waiting.</Empty>}
+    </div>
+  );
 }
 
 function Proposals({ root, list, me, here, onDone }: { root: GoalTreeNode; list: GoalProposalView[]; me: { userId: string | null; townWide: boolean }; here: string | null; onDone: () => void }) {
