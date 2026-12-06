@@ -1,5 +1,5 @@
 import type { World } from "@muster-town/core";
-import { round, DAY_MS } from "@muster-town/schema";
+import { round, DAY_MS, MIN_MS } from "@muster-town/schema";
 
 /**
  * Public uptime (grant gr_hbz0twkfp9): UptimeRobot's free plan measures muster.town (one HTTP(s) monitor on /api/health,
@@ -11,7 +11,6 @@ import { round, DAY_MS } from "@muster-town/schema";
  * UPTIMEROBOT_STATUS_URL (or UPTIME_STATUS_URL, the name it was saved under at Town Hall → Secrets on 2026-11-12) is the
  * public status page the block links. Never log either secret's value.
  */
-const MIN_MS = 60_000;
 const UPTIME_DAYS = 30;
 const CACHE_MS = 5 * MIN_MS;
 /** a failed read is retried sooner than a good one is refreshed */

@@ -1,0 +1,4 @@
+# Deliberate variants of a shared helper (scripts/helper-copies.ts): a top-level function or const in packages/*/src
+# that has a shared helper's name on purpose. One per line: <file> <name> <reason>. The reason is required.
+# Example: packages/web/src/panel.ts round rounds half away from zero for the ledger's displayed cents
+# Empty on 2026-12-06: step 1 of gr_g68zwvw3q1 left no deliberate variant under a shared name.

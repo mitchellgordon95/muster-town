@@ -139,7 +139,7 @@ legacy/                   the first prototype, kept for reference
 
 ## Contributing
 
-Read `AGENTS.md` first. `npm run check` must pass before a commit: it runs the same steps as CI (`check:docs`, `check:deadcode`, typecheck, tests) and prints one timing line per step. After a small change, `npm run check --fast` runs only the affected tests. The tracked pre-push hook (`.githooks/pre-push`) runs `npm run check --push` before every push. Log a change in its own file under `docs/log.d/`.
+Read `AGENTS.md` first. `npm run check` must pass before a commit: it runs the same steps as CI (`check:docs`, `check:css`, `check:helpers`, `check:deadcode`, typecheck, tests) and prints one timing line per step. After a small change, `npm run check --fast` runs only the affected tests. The tracked pre-push hook (`.githooks/pre-push`) runs `npm run check --push` before every push. Log a change in its own file under `docs/log.d/`.
 
 ## License
 
