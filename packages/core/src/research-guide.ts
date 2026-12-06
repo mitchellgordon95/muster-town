@@ -154,7 +154,7 @@ function addLine(world: World, researchId: string, at: string, speaker: Transcri
   return { id: Number(r.lastInsertRowid), researchId, at, speaker, text, screen, voice };
 }
 
-/** A session's transcript, oldest first (the admin's read; the guest reads their own through `/api/research/guide`). */
+/** A session's transcript, oldest first (the admin's and the resident agents' read; the guest reads their own through `/api/research/guide`). */
 export function researchTranscript(world: World, researchId: string): TranscriptLine[] {
   return (world.db.prepare("SELECT * FROM research_transcript WHERE researchId = ? ORDER BY id").all(researchId) as (Omit<TranscriptLine, "voice"> & { voice: number })[])
     .map((r) => ({ ...r, voice: r.voice === 1 }));

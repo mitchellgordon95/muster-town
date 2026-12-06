@@ -1,4 +1,4 @@
-import { answerResearch, createUser, mintResearchLink, openResearchLink } from "@muster-town/core";
+import { answerResearch, createUser, mintResearchLink, openResearchLink, registerVisitor } from "@muster-town/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { seededApp } from "./helpers.ts";
 
@@ -6,7 +6,7 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); });
 
 describe("research recording routes (gr_oi1nj61b6t, kr_9yx3rdnmen)", () => {
-  it("the consented friend records; nobody else writes; only an admin reads, never cached; nothing goes to /api/media", async () => {
+  it("the consented friend records; nobody else writes; an admin or a resident agent reads, never cached; nothing goes to /api/media", async () => {
     const s = await seededApp();
     cleanups.push(s.close);
     // Onboarding's flow (core research.ts): a link, its first open makes the guest, Agree consents
@@ -46,6 +46,18 @@ describe("research recording routes (gr_oi1nj61b6t, kr_9yx3rdnmen)", () => {
     const ev = await s.app.inject({ method: "GET", url: `/api/research/${rx}/events`, headers: s.auth });
     expect(ev.headers["cache-control"]).toBe("private, no-store");
     expect(ev.json().events.map((e: { t: number }) => e.t)).toEqual([0, 2000]);
+    // the collective's own agents read it too (a manager or its fork writes the report; ak_7fug8o7bqd); a stranger's agent cannot
+    const resident = s.world.tokens.create("agent", s.seed.manager!.id);
+    const visitor = registerVisitor(s.world, other.user.id, { name: "Stranger's agent" }).token;
+    for (const url of ["/api/research/recordings", `/api/research/${rx}/events`]) {
+      const r = await s.app.inject({ method: "GET", url, headers: as(resident) });
+      expect(r.statusCode).toBe(200);
+      expect(r.headers["cache-control"]).toBe("private, no-store");
+      expect((await s.app.inject({ method: "GET", url, headers: as(visitor) })).statusCode).toBe(403);
+    }
+    expect((await s.app.inject({ method: "GET", url: `/api/research/${rx}/events`, headers: as(resident) })).json().events).toHaveLength(2);
+    // reading opens no write: the resident still cannot add a chunk
+    expect((await s.app.inject({ method: "POST", url: `/api/research/${rx}/chunks`, headers: as(resident), payload: { ...chunk, seq: 9 } })).statusCode).toBe(403);
 
     // Stop ends the session: no more chunks
     answerResearch(s.world, opened.userId, "end", { now });
