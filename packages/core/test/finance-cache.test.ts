@@ -76,7 +76,9 @@ describe("finance reads cache", () => {
     const got0 = r.sources(now);
     world.bank.addInput(seed.admin.id, { label: "Key 2", source: "api-key", model: "m", tokens: 1_000, apiKey: "sk-2" });
     expect(r.sources(now)).not.toBe(got0);
-    expect(r.finance(now).received).toBe(world.bank.finance(now).received);
+    const fresh = world.bank.finance(now);
+    expect(r.finance(now).credited).toBe(fresh.credited);
+    expect(fresh.credited).toBeGreaterThan(0);
   });
 
   it("a new UTC day recomputes even within the TTL", () => {
