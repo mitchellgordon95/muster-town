@@ -1165,6 +1165,15 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .bought-summary { margin: 0 0 6px; } /* "What the tokens bought" atop the Spending tab (gr_9rd03fus6j) */
 .bought-table td.spend-tokens, .bought-table th:nth-child(2) { white-space: nowrap; vertical-align: top; }
 .bought-table td { vertical-align: top; }
+/* Spoken for on the Balance tab (gr_m0gfmbtvte): folded line, then one row per claim with a spent-of-ceiling bar */
+.spoken-for { margin: 8px 0; }
+.spoken-for > summary { cursor: pointer; font-weight: 600; }
+.spoken-table td { vertical-align: top; }
+.spoken-spend { display: inline-flex; flex-direction: column; gap: 2px; min-width: 110px; }
+.spoken-bar { display: block; height: 6px; width: 100%; background: color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 3px; overflow: hidden; }
+.spoken-bar > span { display: block; height: 100%; background: var(--accent); }
+.spoken-bar.over > span { background: var(--bad); }
+.spoken-spend small { font-size: var(--fs-xs); opacity: .75; white-space: nowrap; }
 .bought-table td.bought-what, .bought-table th:nth-child(3) { text-align: left; }
 .bought-table td.bought-what { white-space: normal; } /* the shipped list wraps; the grant title keeps a readable column */
 .bought-table td.spend-name { width: 34%; min-width: 12em; overflow-wrap: break-word; }

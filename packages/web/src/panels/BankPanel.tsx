@@ -15,6 +15,7 @@ import { BankContributors, BankInputs, BankInputsAbout, BankStreamsSection, Dona
 import { FinanceFooter, FinanceIntro, GlanceRow, InputCredits, FinanceTerms, LedgerCutoffNote, FlyAbout, FlyView, LedgerLinks, ProjectionAbout, ProjectionView, SourcesAbout, SourcesView, SpendingAbout, TokensAbout, TokensView, type FinanceData } from "./BankFinance";
 import { DailyAbout, DailyChart } from "./BankDaily";
 import { FreeTokensSum } from "./FreeTokens";
+import { SpokenForSection } from "./SpokenFor";
 import { UptimeBlock } from "./Uptime";
 import { PlansPaidFor } from "./BankFees";
 import { BankSpendingTab, SPEND_PICK, SpendSelected, SpendingHealth } from "./BankSpending";
@@ -115,7 +116,7 @@ function BankTab({ tab, bank, fin, rev, onChange, onReload, picked, onPick }: Vi
             <tbody>
               <tr><td>Town total (Bank + held by buildings)</td><td><b>{bank.townTokens.toLocaleString("en-US")}</b></td></tr>
               <tr><td>In the Bank (one balance every building draws on)</td><td>{bank.balanceTokens.toLocaleString("en-US")}</td></tr>
-              <tr><td>Claimed (open reservations + open proposals&apos; asks + funded grants&apos; remaining)</td><td>{bank.free ? claimedTokens(bank.free).toLocaleString("en-US") : "…"}</td></tr>
+              <tr title="Open reservations + open proposals' asks + funded grants' remaining + retainers: each claim is listed under Spoken for"><td>Claimed</td><td>{bank.free ? claimedTokens(bank.free).toLocaleString("en-US") : "…"}</td></tr>
               {bank.reserveTokens !== undefined ? <OperatingReserveRow bank={bank} onChange={onReload} /> : null}
               <tr title="What exploration (work no grant covers and no human asked for) or a new grant may still claim; the sum is in the sidebar"><td>Free for exploration</td><td><b>{bank.free ? bank.free.freeTokens.toLocaleString("en-US") : "…"}</b></td></tr>
               {bank.free?.overdraftTokens ? <tr title="Approved claims the usable balance doesn't cover; the sidebar lists them"><td style={{ color: "#c0392b" }}>Overdraft: claimed, not backed by anything usable</td><td style={{ color: "#c0392b" }}>{bank.free.overdraftTokens.toLocaleString("en-US")}</td></tr> : null}
@@ -124,6 +125,7 @@ function BankTab({ tab, bank, fin, rev, onChange, onReload, picked, onPick }: Vi
             </tbody>
           </table>
         )}
+        <SpokenForSection rev={rev} />
         {fin?.f.ledgerCheck ? <LedgerLinks l={fin.f.ledgerCheck} /> : null}
       </Section>
       {fin ? <ProjectionView f={fin.f} /> : null}
