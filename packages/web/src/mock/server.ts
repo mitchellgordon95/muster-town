@@ -414,11 +414,12 @@ export class MockApi implements Api {
   async changeGoal(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
   async goalChanges() { await wait(); return []; }
   async reviewKeyResult(): Promise<never> { throw new ApiError("Editing the goal tree needs the real server.", "unsupported", 501); }
-  /** the mock has no Planner: the first building manager stands in, so the editor's "Talk to the Planner" opens a 1:1 beside it */
+  /** the mock's Planner (fixture ag_planner) takes its own 1:1 at the Town Hall, as core createOneOnOne does */
   async openPlanner() {
-    const b = this.sim.buildings.find((x) => x.managerAgentId);
-    if (!b) throw new ApiError("The Planner needs the real server.", "unsupported", 501);
-    return this.openOneOnOne(b.id);
+    const hall = this.sim.buildings.find((x) => x.kind === "town-hall");
+    const planner = hall ? [...this.sim.agents.values()].find((a) => a.homeBuildingId === hall.id && a.title === "Planner") : undefined;
+    if (!hall || !planner) throw new ApiError("The Planner needs the real server.", "unsupported", 501);
+    return this.openOneOnOne(hall.id, { agentId: planner.id });
   }
   async intray(buildingId: string) {
     await wait();
