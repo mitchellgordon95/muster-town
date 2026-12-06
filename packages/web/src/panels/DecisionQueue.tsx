@@ -29,6 +29,7 @@ import { ClosedLoops, NoticesFeed } from "./NoticesPanel";
 import { canTalkAtTownHall, openOneOnOne, secretaryOf } from "./oneOnOne";
 import { AccessRow, CaptainRow, DailyDigestButton, GrantRow, RetainerRow, mineOnly } from "./Places";
 import { Glyph } from "./PanelShell";
+import { PROPOSALS_VIEW } from "./goalTree";
 import { Sheet } from "./Sheet";
 import { Empty, ErrorLine, Loading, Pill, timeAgo, useLoad } from "./ui";
 
@@ -36,6 +37,12 @@ import { Empty, ErrorLine, Loading, Pill, timeAgo, useLoad } from "./ui";
 export function goToQueue(): void {
   const hall = store.state.buildings.find((b) => b.kind === "town-hall");
   if (!hall || !store.walkTo(`hydrant:${hall.id}`, { kind: "queue" })) store.open({ kind: "queue" });
+}
+
+/** How many open goal proposals have no ask in the queue (a manager's `ask` on a proposal targets its id). */
+export function proposalsWithoutAsk(proposals: readonly { id: string; status?: string }[], asks: readonly { targetId?: string | null; status?: string }[]): number {
+  const asked = new Set(asks.filter((a) => a.status === undefined || a.status === "open" || a.status === "deferred").map((a) => a.targetId).filter(Boolean));
+  return proposals.filter((p) => (p.status ?? "open") === "open" && !asked.has(p.id)).length;
 }
 
 /** The queue sheet over the map: loads the Town Hall's waiting items and opens the Secretary's 1:1 beside it. */
@@ -46,10 +53,13 @@ export function DecisionQueue({ onClose }: { onClose: () => void }) {
   const list = useLoad(() => hall ? api().intray(hall.id) : Promise.resolve(null), [hall?.id, hall?.intray, rev]);
   const funderLoad = useLoad(() => signedIn ? api().funderWeek().catch(() => null) : Promise.resolve(null), [signedIn, hall?.intray]);
   const chat = useSecretaryChat(hall?.id ?? null);
+  // open goal proposals no manager filed an ask on (the Planner's, from a 1:1): they wait in the Goal tree, not here
+  const proposals = useLoad(() => api().goalProposals("open").catch(() => []), [rev, hall?.intray]);
+  const unasked = proposalsWithoutAsk(proposals.data ?? [], list.data?.asks ?? []);
   if (!hall) return <Sheet label="Decision queue" title="Decision queue" onClose={onClose}><Empty>No Town Hall on this map.</Empty></Sheet>;
   return (
     <DecisionQueueView data={list.data} error={list.error} loading={list.loading && !list.data} funder={isFunder(funderLoad.data) ? funderLoad.data : null}
-      onReload={list.reload} onClose={onClose} chatId={chat} />
+      onReload={list.reload} onClose={onClose} chatId={chat} proposalsWaiting={unasked} />
   );
 }
 
@@ -108,8 +118,10 @@ type Mode = "one" | "list";
  * The queue itself, given the Town Hall's waiting-items read (what the tests render). `chatId`: the human's live 1:1
  * with the Secretary, told which item is on screen (an ask's record keeps the focus on the ask).
  */
-export function DecisionQueueView({ data, error = null, loading = false, funder = null, onReload, onClose, chatId = null }: {
+export function DecisionQueueView({ data, error = null, loading = false, funder = null, onReload, onClose, chatId = null, proposalsWaiting = 0 }: {
   data: Intray | null; error?: string | null; loading?: boolean; funder?: Parameters<typeof mineOnly>[3]; onReload: () => void; onClose: () => void; chatId?: string | null;
+  /** open goal proposals with no ask in the queue: one line that opens the Goal tree on their list */
+  proposalsWaiting?: number;
 }) {
   const signedIn = useTown((s) => !!s.me);
   useTown((s) => s.me);
@@ -246,6 +258,11 @@ export function DecisionQueueView({ data, error = null, loading = false, funder 
         <div className="queue-writing muted" role="note" aria-label="Not in the queue yet">
           {writing.map((w) => <div key={w.id}>{w.text}</div>)}
         </div>
+      ) : null}
+      {!loading && proposalsWaiting ? (
+        <button className="link queue-proposals" onClick={() => store.open({ kind: "goals", id: PROPOSALS_VIEW })} title="Goal proposals are decided in the Goal tree: Accept, Edit and accept, or Cut">
+          {proposalsWaiting} goal proposal{proposalsWaiting === 1 ? "" : "s"} wait{proposalsWaiting === 1 ? "s" : ""} in the Goal tree →
+        </button>
       ) : null}
       <div className="queue-foot">
         <button className="link" onClick={() => setSheet("funding")} title="The money asks on proposals as a slate: toggle fund or hold and watch the Bank">Funding{slate ? <> <Pill tone="warn">{slate}</Pill></> : null}</button>

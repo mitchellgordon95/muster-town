@@ -194,3 +194,6 @@ export function shippedLink(refs: string[]): { kind: "grant" | "doc"; id: string
   const doc = refs.find((r) => r.startsWith("dc_"));
   return doc ? { kind: "doc", id: doc } : null;
 }
+
+/** The goal tree's deep link to the whole town's open proposals: `store.open({ kind: "goals", id: PROPOSALS_VIEW })`, hash `#/goals/proposals` (GoalTreePanel). */
+export const PROPOSALS_VIEW = "proposals";
