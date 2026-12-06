@@ -65,5 +65,12 @@ describe("research recording routes (gr_oi1nj61b6t, kr_9yx3rdnmen)", () => {
 
     const mediaAfter = s.world.db.prepare("SELECT COUNT(*) AS n FROM media").get() as { n: number };
     expect(mediaAfter.n).toBe(mediaBefore.n);
+
+    // Delete: an admin only; the friend, another human and a resident agent are refused; then it is gone
+    const del = `/api/research/${rx}/recording`;
+    for (const h of [as(friend.token), as(other.token), as(resident)]) expect((await s.app.inject({ method: "DELETE", url: del, headers: h })).statusCode).toBe(403);
+    expect((await s.app.inject({ method: "DELETE", url: del, headers: s.auth })).json()).toEqual({ deleted: rx });
+    expect((await s.app.inject({ method: "GET", url: `/api/research/${rx}/events`, headers: s.auth })).statusCode).toBe(404);
+    expect((await s.app.inject({ method: "DELETE", url: del, headers: s.auth })).statusCode).toBe(404);
   });
 });

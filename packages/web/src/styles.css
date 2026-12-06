@@ -599,6 +599,7 @@ textarea[data-drop="over"] { outline: 2px dashed var(--accent); outline-offset: 
 .research-bar.ended { border-color: color-mix(in srgb, var(--ok) 40%, var(--bg)); background: color-mix(in srgb, var(--ok) 10%, var(--bg)); }
 /* the research page (gr_oi1nj61b6t step 2, research/ResearchSheet.tsx): replay left, transcript right, one timeline */
 .research-list td { vertical-align: middle; }
+.research-acts { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .sheet-main.research-main { display: flex; flex-direction: column; gap: 8px; overflow: hidden; padding: 10px; }
 .research-stage { position: relative; flex: 1 1 auto; min-height: 280px; overflow: hidden; background: color-mix(in srgb, var(--ink) 85%, var(--bg)); border-radius: var(--r); }
 .research-stage .replayer-wrapper { position: absolute; left: 0; top: 0; }

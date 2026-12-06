@@ -7,7 +7,7 @@
  * `ResearchRecordings` (files). Who may write is the research session's own friend while it is consented; the session
  * itself is Onboarding's (gr_00h0bqmpiv step 1), read here through the `ResearchSessionSource` seam (World wires it to core research.ts `researchSession`).
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -15,6 +15,10 @@ import { AppError } from "./errors.ts";
 
 /** Hard cap per session (kr_f17zyhemtq: a 20-minute session stays under it). */
 export const RESEARCH_MAX_BYTES = 60 * 1024 * 1024;
+/** A recording is deleted this many days after it started (docs/research-mode.md, Retention). */
+export const RESEARCH_KEEP_DAYS = 30;
+/** The retention sweep runs at most this often. */
+const SWEEP_EVERY_MS = 24 * 3_600_000;
 /** One chunk POST, as JSON. */
 export const RESEARCH_CHUNK_MAX_BYTES = 1024 * 1024;
 
@@ -72,6 +76,12 @@ export function acceptChunk(meta: Pick<RecordingMeta, "chunks" | "bytes">, seq: 
   if (meta.chunks.includes(seq)) return { ok: true, duplicate: true };
   if (meta.bytes + size > cap) return { ok: false, reason: "cap" };
   return { ok: true, duplicate: false };
+}
+
+/** The recordings past retention: started more than `keepDays` days before `nowMs` (an unreadable start counts as expired). */
+export function expiredRecordings(metas: readonly Pick<RecordingMeta, "rsId" | "startedAt">[], nowMs: number, keepDays = RESEARCH_KEEP_DAYS): string[] {
+  const cutoff = nowMs - keepDays * 86_400_000;
+  return metas.filter((m) => !(Date.parse(m.startedAt) >= cutoff)).map((m) => m.rsId);
 }
 
 // ---- stateful shell ----
@@ -141,6 +151,26 @@ export class ResearchRecordings {
     if (!existsSync(this.dir)) return [];
     return readdirSync(this.dir).filter((d) => RS_ID.test(d)).map((d) => this.meta(d)).filter((m): m is RecordingMeta => !!m)
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }
+
+  /** Delete a recording's folder (meta and every chunk). False when there was none. */
+  remove(rsId: string): boolean {
+    const dir = this.folder(rsId);
+    if (!existsSync(dir)) return false;
+    rmSync(dir, { recursive: true, force: true });
+    return true;
+  }
+
+  private lastSweepMs = Number.NEGATIVE_INFINITY;
+
+  /** The daily retention pass: delete every recording older than RESEARCH_KEEP_DAYS; at most once a day, else []. */
+  sweep(at: Date = new Date()): string[] {
+    const nowMs = at.getTime();
+    if (nowMs - this.lastSweepMs < SWEEP_EVERY_MS) return [];
+    this.lastSweepMs = nowMs;
+    const gone = expiredRecordings(this.list(), nowMs);
+    for (const id of gone) this.remove(id);
+    return gone;
   }
 
   /** Events from chunk `fromSeq` on, in seq order, at most `maxChunks` chunks; `next` is the seq to ask for next, or null. */

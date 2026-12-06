@@ -822,6 +822,8 @@ export interface Api {
   researchRecordings(): Promise<ResearchRecording[]>;
   /** GET /api/research/:id/events?from= (an admin): up to 20 chunks of events; `next` is the seq to ask for next */
   researchEvents(id: string, from: number): Promise<ResearchEventsPage>;
+  /** DELETE /api/research/:id/recording (an admin): the recording's files go; the session and its transcript stay */
+  deleteResearchRecording(id: string): Promise<void>;
   /** a signed-in person registers their own agent (Claude Code over MCP); the token is returned once */
   registerVisitor(input: In<typeof RegisterVisitorInput>): Promise<{ agent: Agent; token: string }>;
   /** town.ban */
@@ -1195,6 +1197,7 @@ class HttpApi implements Api {
   async researchTranscript(id: string) { return (await this.get<{ transcript?: GuideLine[] }>(`/api/research/${encodeURIComponent(id)}`)).transcript ?? []; }
   async researchRecordings() { return (await this.get<{ recordings?: ResearchRecording[] }>("/api/research/recordings")).recordings ?? []; }
   researchEvents(id: string, from: number) { return this.get<ResearchEventsPage>(`/api/research/${encodeURIComponent(id)}/events?from=${from}`); }
+  async deleteResearchRecording(id: string) { await this.call("DELETE", `/api/research/${encodeURIComponent(id)}/recording`); }
   registerVisitor(i: In<typeof RegisterVisitorInput>) { return this.post<{ agent: Agent; token: string }>("/api/agents/visitors", i); }
   async dismiss(id: string, purge = false) { await this.call("DELETE", `/api/agents/${id}${purge ? "?purge=1" : ""}`); }
   async ban(id: string, reason: string) { return unwrap<Agent>(await this.post(`/api/agents/${id}/ban`, { reason }), "agent"); }

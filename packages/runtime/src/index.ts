@@ -715,6 +715,11 @@ export function startRuntime(opts: RuntimeOptions): Runtime {
     try { offline = world.presence.sweep(at); } catch (e) { log("presence")(e); }
     try { expiredOffers = world.presence.expireOffers(at).map((a) => a.id); } catch (e) { log("offer expiry")(e); }
     try { ghosts = world.presence.retireGhosts(at); } catch (e) { log("ghost visitors")(e); }
+    try {
+      // research recordings are kept RESEARCH_KEEP_DAYS days (docs/research-mode.md); the pass itself runs once a day
+      const gone = world.researchRecordings.sweep(at);
+      if (gone.length) world.events.append({ type: "system", text: `Deleted ${gone.length} research recording${gone.length === 1 ? "" : "s"} older than 30 days`, payload: { researchDeleted: gone } });
+    } catch (e) { log("research retention")(e); }
     return { offline, expiredOffers, ghosts };
   }
 

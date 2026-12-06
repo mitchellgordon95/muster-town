@@ -233,7 +233,13 @@ export class MockApi implements Api {
     const r = this.recording;
     const mine: ResearchRecording[] = r.startedAt ? [{ rsId: "rx_mockfriend", userId: "us_mitchell", userName: "You (this tab)", startedAt: r.startedAt, chunks: [...r.chunks.keys()],
       bytes: [...r.chunks.values()].reduce((a, b) => a + b, 0), events: 0, lastAt: new Date().toISOString() }] : [];
-    return clone([...mine, demoRecording]);
+    return clone([...mine, demoRecording].filter((m) => !this.deletedRecordings.has(m.rsId)));
+  }
+  private deletedRecordings = new Set<string>();
+  async deleteResearchRecording(id: string): Promise<void> {
+    await wait(60);
+    if (!(await this.researchRecordings()).some((m) => m.rsId === id)) throw new ApiError(`No recording for research session ${id}.`, "not_found", 404);
+    this.deletedRecordings.add(id);
   }
   async researchEvents(id: string, _from: number): Promise<ResearchEventsPage> {
     await wait(120);
