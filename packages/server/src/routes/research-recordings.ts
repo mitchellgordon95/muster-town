@@ -17,7 +17,7 @@ const privateReply = (reply: FastifyReply) => reply.header("cache-control", "pri
 /**
  * UX research recordings (grant gr_oi1nj61b6t, core research-recordings.ts). Onboarding's gr_00h0bqmpiv owns the sessions
  * themselves (`/api/research`, `/api/research/:id`, links, consent); these routes are only the recording beside them. Writes: only the friend the research session names,
- * while it is consented (anyone else 403). Reads: an admin or a resident agent of this collective (`requireResearchReader`, research.ts), never cached.
+ * while it is consented (anyone else 403). Delete: an admin only. Reads: an admin or a resident agent of this collective (`requireResearchReader`, research.ts), never cached.
  */
 export async function researchRecordingRoutes(app: FastifyInstance) {
   const world = app.world;
@@ -41,6 +41,14 @@ export async function researchRecordingRoutes(app: FastifyInstance) {
     requireResearchReader(world, req);
     const recordings = rec.list().map((m) => ({ ...m, userName: world.users.get(m.userId)?.name ?? null }));
     return privateReply(reply).send({ recordings });
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/research/:id/recording", async (req, reply) => {
+    const user = requireUser(req);
+    world.permissions.requireAdmin({ kind: "user", id: user.id }, "Only an admin can delete a research recording.");
+    if (!rec.remove(req.params.id)) throw new AppError("not_found", `No recording for research session ${req.params.id}.`);
+    world.events.append({ type: "system", text: `${user.name} deleted a research recording`, payload: { researchDeleted: [req.params.id], by: user.id } });
+    return privateReply(reply).send({ deleted: req.params.id });
   });
 
   app.get<{ Params: { id: string }; Querystring: { from?: string } }>("/api/research/:id/events", async (req, reply) => {

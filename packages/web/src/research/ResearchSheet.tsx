@@ -48,9 +48,15 @@ function SessionList() {
     const counts = await Promise.all(ids.map((id) => api().researchTranscript(id).then((t) => [id, t.length] as const, () => [id, 0] as const)));
     return rows(sessions, recs, Object.fromEntries(counts));
   }, []);
+  const [delErr, setDelErr] = useState<string | null>(null);
+  const remove = async (r: Row) => {
+    if (!confirm(`Delete ${r.friend}'s recording? The replay is gone for good. The transcript stays.`)) return;
+    setDelErr(null);
+    try { await api().deleteResearchRecording(r.id); data.reload(); } catch (e) { setDelErr(e instanceof Error ? e.message : String(e)); }
+  };
   return (
-    <Sheet label="Research sessions" title="Research sessions" sub="Friends who tried the town while it was recorded. Only admins see this page." onClose={close} maxWidth={900}
-      status={<ErrorLine error={data.error} />}>
+    <Sheet label="Research sessions" title="Research sessions" sub="Friends who tried the town while it was recorded. Only admins see this page. Recordings are deleted 30 days after they start." onClose={close} maxWidth={900}
+      status={<ErrorLine error={data.error ?? delErr} />}>
       {data.loading && !data.data ? <Loading /> : !data.data?.length ? <div className="empty">No research sessions yet. Make a friend link on the Town Hall stats stand.</div> : (
         <table className="table research-list">
           <thead><tr><th>Friend</th><th>Date</th><th>Length</th><th>Size</th><th>Transcript</th><th /></tr></thead>
@@ -61,7 +67,10 @@ function SessionList() {
               <td>{r.lengthMs !== null ? clock(r.lengthMs) : "–"}</td>
               <td>{r.bytes !== null ? megabytes(r.bytes) : "–"}</td>
               <td>{r.lines ? `yes, ${r.lines} lines` : "no"}</td>
-              <td>{r.recorded ? <button type="button" className="btn sm primary" onClick={() => store.open({ kind: "research", id: r.id })}>Replay</button> : <span className="muted">not recorded</span>}</td>
+              <td>{r.recorded ? <span className="research-acts">
+                <button type="button" className="btn sm primary" onClick={() => store.open({ kind: "research", id: r.id })}>Replay</button>
+                <button type="button" className="btn sm bad" aria-label={`Delete ${r.friend}'s recording`} onClick={() => void remove(r)}>Delete</button>
+              </span> : <span className="muted">not recorded</span>}</td>
             </tr>
           ))}</tbody>
         </table>

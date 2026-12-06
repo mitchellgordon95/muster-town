@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { acceptChunk, offsetOf, placeEvents, RESEARCH_MAX_BYTES, ResearchRecordings, type ResearchSession } from "../src/research-recordings.ts";
+import { acceptChunk, expiredRecordings, offsetOf, placeEvents, RESEARCH_KEEP_DAYS, RESEARCH_MAX_BYTES, ResearchRecordings, type ResearchSession } from "../src/research-recordings.ts";
 
 const NOW = new Date("2026-12-02T20:40:00.000Z");
 const friend: ResearchSession = { id: "rx_friend01", userId: "us_friend", status: "consented", consentedAt: NOW.toISOString() };
@@ -63,5 +63,39 @@ describe("research recordings: the private store", () => {
     expect(r.events(friend.id, 0, 1).next).toBe(1);
     expect(r.list().map((x) => x.rsId)).toEqual([friend.id]);
     expect(() => r.events("../../etc")).toThrow(/Not a research session id/);
+  });
+});
+
+describe("research recordings: retention (gr_oi1nj61b6t step 3)", () => {
+  const DAY = 86_400_000;
+  it("expiredRecordings: exactly those started more than 30 days ago (an unreadable start counts as expired)", () => {
+    fc.assert(fc.property(fc.array(fc.integer({ min: 0, max: 60 * DAY })), (ages) => {
+      const metas = ages.map((a, i) => ({ rsId: `rx_age${i}xx`, startedAt: new Date(NOW.getTime() - a).toISOString() }));
+      expect(expiredRecordings(metas, NOW.getTime())).toEqual(metas.filter((_, i) => ages[i]! > RESEARCH_KEEP_DAYS * DAY).map((m) => m.rsId));
+    }));
+    expect(expiredRecordings([{ rsId: "rx_badxx", startedAt: "nope" }], NOW.getTime())).toEqual(["rx_badxx"]);
+  });
+
+  it("sweep deletes old recordings once a day; remove deletes one; nothing else is touched", () => {
+    const old: ResearchSession = { ...friend, id: "rx_old0001" };
+    const r = store([friend, old]);
+    r.start(old.id, friend.userId, new Date(NOW.getTime() - 31 * DAY));
+    r.put(old.id, friend.userId, { seq: 0, clientStartMs: 0, events: [{ timestamp: 1 }] }, NOW);
+    r.start(friend.id, friend.userId, NOW);
+    expect(r.sweep(NOW)).toEqual([old.id]);
+    expect(r.meta(old.id)).toBeNull();
+    expect(r.list().map((m) => m.rsId)).toEqual([friend.id]);
+    expect(r.remove(friend.id)).toBe(true);
+    expect(r.remove(friend.id)).toBe(false);
+    expect(r.list()).toEqual([]);
+  });
+
+  it("sweep runs at most once a day: a recording that expires between passes goes at the next pass", () => {
+    const r = store();
+    r.start(friend.id, friend.userId, new Date(NOW.getTime() - 30 * DAY + 6 * 3_600_000));
+    expect(r.sweep(NOW)).toEqual([]);
+    expect(r.sweep(new Date(NOW.getTime() + 12 * 3_600_000))).toEqual([]);
+    expect(r.meta(friend.id)).not.toBeNull();
+    expect(r.sweep(new Date(NOW.getTime() + 25 * 3_600_000))).toEqual([friend.id]);
   });
 });
