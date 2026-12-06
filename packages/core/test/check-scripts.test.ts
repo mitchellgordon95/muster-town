@@ -10,6 +10,7 @@ import { LOG, LOG_DIR, LOG_LINES, logProblems } from "../../../scripts/log-rule.
 import { PUSH_TESTS_CAP, TESTED, changedTests, testSources, testsReading } from "../../../scripts/fast-tests.ts";
 import { docRefProblems, docsIn } from "../../../scripts/doc-refs.ts";
 import { stalePackages } from "../../../scripts/stale-modules.ts";
+import { ALLOW, helperCopyProblems, sharedHelpers } from "../../../scripts/helper-copies.ts";
 import { REPO_ROOT } from "./helpers.ts";
 
 function logRepo(): string {
@@ -200,4 +201,43 @@ describe("check:docs: every doc in docs/", () => {
   });
 
   it("the repo's own docs pass", () => expect(docRefProblems(REPO_ROOT)).toEqual([]));
+});
+
+describe("helper copies (gr_g68zwvw3q1 step 2)", () => {
+  function helperRepo(): string {
+    const root = mkdtempSync(join(tmpdir(), "helper-copies-"));
+    const schema = join(root, "packages/schema/src");
+    mkdirSync(schema, { recursive: true });
+    writeFileSync(join(schema, "helpers.ts"), readFileSync(join(REPO_ROOT, "packages/schema/src/helpers.ts"), "utf8"));
+    mkdirSync(join(root, "packages/core/src"), { recursive: true });
+    writeFileSync(join(root, "packages/core/src/a.ts"), `import { oneLine } from "@muster-town/schema";\nexport const says = (s: string) => oneLine(s);\n`);
+    return root;
+  }
+
+  it("guards every export of schema helpers.ts and the helpers kept elsewhere", () => {
+    const names = sharedHelpers(REPO_ROOT).map((s) => s.name);
+    for (const n of ["oneLine", "clip", "median", "esc", "DAY_MS", "isOpenKr", "utcDate", "utcDay"]) expect(names).toContain(n);
+  });
+
+  it("refuses a planted oneLine copy, naming the file, the line and the import to use", () => {
+    const root = helperRepo();
+    expect(helperCopyProblems(root)).toEqual([]);
+    appendFileSync(join(root, "packages/core/src/a.ts"), "\nconst oneLine = (s: string) => s;\nexport async function median() {}\n");
+    expect(helperCopyProblems(root)).toEqual([
+      expect.stringMatching(/^packages\/core\/src\/a\.ts:4: `oneLine` is a copy of the shared helper in packages\/schema\/src\/helpers\.ts\. Use it instead: import \{ oneLine \} from "@muster-town\/schema"/),
+      expect.stringMatching(/^packages\/core\/src\/a\.ts:5: `median`/),
+    ]);
+  });
+
+  it("an allowlisted variant passes only with a reason", () => {
+    const root = helperRepo();
+    appendFileSync(join(root, "packages/core/src/a.ts"), "const clip = (s: string) => s;\n");
+    mkdirSync(join(root, "scripts"));
+    writeFileSync(join(root, ALLOW), "# variants\npackages/core/src/a.ts clip\n");
+    expect(helperCopyProblems(root)).toEqual([expect.stringContaining("say why"), expect.stringContaining("`clip` is a copy")]);
+    writeFileSync(join(root, ALLOW), "packages/core/src/a.ts clip keeps the whole string for the ledger\n");
+    expect(helperCopyProblems(root)).toEqual([]);
+  });
+
+  it("the repo has no copy of a shared helper", () => expect(helperCopyProblems(REPO_ROOT)).toEqual([]));
 });

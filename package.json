@@ -11,6 +11,7 @@
     "typecheck": "tsx scripts/check.ts typecheck",
     "check": "tsx scripts/check.ts",
     "check:docs": "tsx scripts/check-doc-refs.ts",
+    "check:helpers": "tsx scripts/check-helper-copies.ts",
     "check:finance": "tsx scripts/finance-check.ts",
     "check:css": "node scripts/check-css.mjs",
     "check:deadcode": "knip --include files,dependencies,unlisted,binaries,exports,types --no-progress",
