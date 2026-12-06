@@ -44,6 +44,7 @@ export { financeUtilization, utilizationAgainstDaily, UTILIZATION_IDENTITY, type
 export { financeSources, townSources, DELETED_INPUT, SOURCES_IDENTITY, type FinanceSources, type SourceCredit, type SourceDonation, type SourceInput, type SourcesInputs } from "./finance-sources.ts";
 export { cashCheck, financeCash, CASH_FLY_DAYS, CASH_IDENTITY, CASH_WINDOW_DAYS, type CashCheck, type CashInputs, type FinanceCash } from "./finance-cash.ts";
 export { financeFly, flyRate, townFly, DESK_MACHINE_DEFAULTS, FLY_IDENTITY, FLY_NOT_COUNTED, FLY_PRICES, TOWN_MACHINE, type FinanceFly, type FlyBuilding, type FlyDay, type FlyDayBuilding, type FlyInputs, type FlyOptions, type FlyRate } from "./finance-fly.ts";
+export { townClaims, claimsTotals, CLAIM_KINDS, CLAIMS_IDENTITY, type ClaimKind, type ClaimRow, type FinanceClaims } from "./finance-claims.ts";
 export { financeBought, spendTokensByGrant, BOUGHT_DAYS, BOUGHT_IDENTITY, type BoughtBy, type BoughtInputs, type BoughtRow, type FinanceBought } from "./finance-bought.ts";
 export { csvCell, ledgerCheck, ledgerCreditRows, ledgerSessionRows, toCsv, townLedgerInputs, CREDIT_COLUMNS, LEDGER_AGENTS_LISTED, LEDGER_DIFF_IDENTITY, LEDGER_EXACT_FROM, LEDGER_IDENTITY, SESSION_COLUMNS, type LedgerAgentDiff, type LedgerCheck, type LedgerInputs, type LedgerRow, type LedgerSession } from "./finance-ledger.ts";
 export { deskPreset, deskSizeFor, DESK_FALLBACK_SIZE, type DeskBill, type DeskSize } from "./desk-bill.ts";

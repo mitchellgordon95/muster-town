@@ -1,14 +1,16 @@
 /**
  * UX research mode, the friend link (grant gr_00h0bqmpiv step 1; core research.ts). Root app only.
  * - `POST /api/research/links {friendName}` (an admin): a one-use link `/research/<token>`, 48 h; the token is in this reply only.
- * - `GET /api/research`, `GET /api/research/:id` (an admin): the sessions, never their tokens.
+ * - `GET /api/research`, `GET /api/research/:id` (`requireResearchReader`: an admin, or a resident agent of this collective, i.e. a
+ *   manager or its fork, never a visitor's agent; Mitchell on ask ak_7fug8o7bqd, 2026-12-06): the sessions, never their tokens.
+ *   The agents transcribe and summarize a session and pick out where the friend got confused; the consent screen says so.
  * - `GET /research/:token`: the first open makes a guest (no GitHub, `visitor` only), signs this browser in as it and shows the
  *   consent screen; the same browser may reload it until it answers; any other open is refused with a plain page.
  * - `POST /research/agree` → the Workshop, recording may start (`/api/me.researchSession.status` "consented").
  *   `POST /research/decline` → the plain homepage, signed out. `POST /api/research/end`: the friend's Stop.
  * - `GET /api/research/guide`, `POST /api/research/guide {text, screen}` (the guest, step 2; core research-guide.ts): the guide
  *   chat in the sidebar. The question is saved with the friend's screen, the runtime's cheap model answers (runtime guide.ts),
- *   the answer is saved; both lines carry the server's time. One question at a time per session. The admin's
+ *   the answer is saved; both lines carry the server's time. One question at a time per session. The reader's
  *   `GET /api/research/:id` carries the whole transcript.
  * - Step 3, voice: `GET /api/research/guide` says `voice: "live" | "browser"` (live when the collective secret RESEARCH_VOICE_KEY
  *   is set). `POST /api/research/guide {voice: true}` is a question the browser's speech wrote down (the answer is read
@@ -77,7 +79,8 @@ function consentPage(friendName: string): string {
 </ul>
 <p class="muted">Nothing outside this tab is recorded. Do not type passwords or private details.</p>
 <h2>Who sees it</h2>
-<p>Only the admins of this collective. It is not public.</p>
+<p>The admins of this collective, and its AI agents. The agents write down and sum up your session, and pick out where you got confused.</p>
+<p>Short quotes, without your name, may appear in a report inside the town. The recording itself is not public.</p>
 <h2>How to stop</h2>
 <p>Press Stop in the research bar at any time, or close the tab. Recording stops at once.</p>
 <p class="muted">You join as a guest: no account, and you can look around but not change anything.</p>
@@ -100,15 +103,25 @@ function refusedPage(why: string): string {
   return page("Muster Town: research link", `<h1>This link cannot be used</h1><p>${esc(why)}</p><p><a href="/">Go to the Muster Town homepage</a></p>`);
 }
 
+/**
+ * Who may read a research session (its transcript, its recording): an admin, or a resident agent of this collective (a
+ * building's manager or one of its forks), so the report on a session is written without a human click. A visitor's
+ * agent (a stranger's own) and every other signed-in human are refused. Writes are not opened by this.
+ */
+export function requireResearchReader(world: World, req: FastifyRequest): void {
+  const a = req.auth;
+  if (!a) throw new AppError("unauthorized", "Missing or invalid bearer token.");
+  if (a.kind === "agent") {
+    if (a.agent.kind === "resident" && a.agent.status !== "banned") return;
+    throw new AppError("forbidden", "Only an admin or the collective's own agents see research sessions.");
+  }
+  world.permissions.requireAdmin({ kind: "user", id: a.user.id }, "Only an admin or the collective's own agents see research sessions.");
+}
+
 export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () => number }) {
   const { world, auth } = o;
   const now = o.now ?? Date.now;
   const viewer = (req: FastifyRequest) => (req.auth?.kind === "user" ? req.auth.user.id : null);
-  const admin = (req: FastifyRequest) => {
-    const user = requireUser(req);
-    world.permissions.requireAdmin({ kind: "user", id: user.id }, "Only an admin sees research sessions.");
-    return user;
-  };
   /** research sessions whose guide is answering now: one question at a time */
   const asking = new Set<string>();
   return async (app: FastifyInstance) => {
@@ -123,12 +136,12 @@ export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () =
       return reply.code(201).send({ session, url: `${auth.publicUrl}/research/${token}` });
     });
     app.get("/api/research", async (req, reply) => {
-      admin(req);
+      requireResearchReader(world, req);
       reply.header("cache-control", "private, no-store");
       return { sessions: researchSessions(world) };
     });
     app.get<{ Params: { id: string } }>("/api/research/:id", async (req, reply) => {
-      admin(req);
+      requireResearchReader(world, req);
       const s = researchSession(world, req.params.id);
       if (!s) throw new AppError("not_found", `No research session ${req.params.id}.`);
       reply.header("cache-control", "private, no-store");

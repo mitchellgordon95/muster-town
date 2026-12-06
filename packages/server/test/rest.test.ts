@@ -459,6 +459,11 @@ describe("meetings, roles, budget, events, human moves", () => {
     expect(bought.body).toMatchObject({ days: 30, rows: expect.any(Array), totals: { grants: bought.body.rows.length }, requests: { done: expect.any(Number) }, boughtCheck: { ok: true, diff: 0, outcomeDiff: 0 } });
     expect((await json(app, "GET", "/api/finance/bought?days=7")).body.days).toBe(7);
     expect((await json(app, "GET", "/api/finance/bought?days=0")).status).toBe(400);
+    // what is spoken for (gr_m0gfmbtvte step 1): public, each kind's rows close on /api/finance free
+    const claims = await json(app, "GET", "/api/finance/claims");
+    expect(claims.status).toBe(200);
+    expect(claims.body).toMatchObject({ rows: expect.any(Array), claimsCheck: { ok: true }, free: { fundedRemainingTokens: finance.body.free.fundedRemainingTokens } });
+    expect(claims.body.totals.funded.tokens).toBe(finance.body.free.fundedRemainingTokens);
     const sources = await json(app, "GET", "/api/finance/sources");
     expect(sources.status).toBe(200);
     expect(sources.body).toMatchObject({ creditedTokens: 2000, totalReceived: finance.body.total, financeTotal: finance.body.total, matchesFinance: true, sumCheck: { ok: true, diff: 0 } });

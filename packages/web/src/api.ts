@@ -685,6 +685,10 @@ export interface Socket { send(msg: ClientMessage): void; close(): void }
 export interface SocketHandlers { onMessage(msg: unknown): void; onOpen(): void; onClose(): void }
 
 /** a recorded chunk as POSTed: rrweb events on the client clock, seq-numbered so a retry is a no-op */
+/** A research recording as an admin lists it (GET /api/research/recordings, gr_oi1nj61b6t): its time base and size, never its events. */
+export interface ResearchRecording { rsId: string; userId: string; userName: string | null; startedAt: string; chunks: number[]; bytes: number; events: number; lastAt: string }
+/** One page of a recording's events (GET /api/research/:id/events?from=): each event's `t` is ms from `meta.startedAt`. */
+export interface ResearchEventsPage { meta: ResearchRecording; events: { type: number; timestamp: number; t: number; data?: unknown }[]; next: number | null }
 export interface ResearchChunk { seq: number; clientStartMs: number; events: { type: number; timestamp: number; data?: unknown }[] }
 
 export interface Api {
@@ -814,6 +818,10 @@ export interface Api {
   voiceLine(speaker: "friend" | "guide", text: string, screen: string): Promise<void>;
   /** GET /api/research/:id (an admin): the session's transcript, with what the friend had on screen */
   researchTranscript(id: string): Promise<GuideLine[]>;
+  /** GET /api/research/recordings (an admin): every recording, newest first (gr_oi1nj61b6t) */
+  researchRecordings(): Promise<ResearchRecording[]>;
+  /** GET /api/research/:id/events?from= (an admin): up to 20 chunks of events; `next` is the seq to ask for next */
+  researchEvents(id: string, from: number): Promise<ResearchEventsPage>;
   /** a signed-in person registers their own agent (Claude Code over MCP); the token is returned once */
   registerVisitor(input: In<typeof RegisterVisitorInput>): Promise<{ agent: Agent; token: string }>;
   /** town.ban */
@@ -1185,6 +1193,8 @@ class HttpApi implements Api {
   startVoice(screen: string) { return this.post<{ clientKey: string; model: string }>("/api/research/voice", { screen }); }
   async voiceLine(speaker: "friend" | "guide", text: string, screen: string) { await this.post("/api/research/voice/lines", { speaker, text, screen }); }
   async researchTranscript(id: string) { return (await this.get<{ transcript?: GuideLine[] }>(`/api/research/${encodeURIComponent(id)}`)).transcript ?? []; }
+  async researchRecordings() { return (await this.get<{ recordings?: ResearchRecording[] }>("/api/research/recordings")).recordings ?? []; }
+  researchEvents(id: string, from: number) { return this.get<ResearchEventsPage>(`/api/research/${encodeURIComponent(id)}/events?from=${from}`); }
   registerVisitor(i: In<typeof RegisterVisitorInput>) { return this.post<{ agent: Agent; token: string }>("/api/agents/visitors", i); }
   async dismiss(id: string, purge = false) { await this.call("DELETE", `/api/agents/${id}${purge ? "?purge=1" : ""}`); }
   async ban(id: string, reason: string) { return unwrap<Agent>(await this.post(`/api/agents/${id}/ban`, { reason }), "agent"); }

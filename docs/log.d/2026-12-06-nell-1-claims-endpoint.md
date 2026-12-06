@@ -1,0 +1,1 @@
+- 2026-12-06: GET /api/finance/claims lists every claim behind "spoken for" (funded grants, retainers, reservations, asks) with building, ceiling, spent, left, steps and past-ceiling; claimsCheck re-adds each kind to /api/finance free; check:finance checks it (gr_m0gfmbtvte step 1).

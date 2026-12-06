@@ -4,7 +4,8 @@ import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, 
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
 import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceBought, BoughtRow, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
-import type { ClientErrorKindView, ClientErrorsView, GuideLine, GuideVoice, ResearchSessionAdmin } from "../api";
+import type { ClientErrorKindView, ClientErrorsView, GuideLine, GuideVoice, ResearchEventsPage, ResearchRecording, ResearchSessionAdmin } from "../api";
+import { DEMO_ID, demoEvents, demoRecording, demoSession, demoTranscript } from "./researchFixture";
 import type { ClientErrorPost } from "../clientErrors";
 import type { BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
 import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
@@ -204,7 +205,7 @@ export class MockApi implements Api {
     await wait(120);
     this.direct = this.direct.filter((d) => !(d.userId === userId && d.goalId === goalId));
   }
-  private research: ResearchSessionAdmin[] = [];
+  private research: ResearchSessionAdmin[] = [demoSession];
   async researchSessions(): Promise<ResearchSessionAdmin[]> { await wait(60); return clone(this.research); }
   async makeResearchLink(friendName: string) {
     await wait(120);
@@ -225,7 +226,27 @@ export class MockApi implements Api {
     this.guide.push(...lines);
     return clone(lines);
   }
-  async researchTranscript(): Promise<GuideLine[]> { await wait(60); return clone(this.guide); }
+  async researchTranscript(id: string): Promise<GuideLine[]> { await wait(60); return clone(id === DEMO_ID ? demoTranscript() : this.guide); }
+  /** the research page (gr_oi1nj61b6t step 2): the hand-built demo session, plus this tab's own recording when `?research=1` made one */
+  async researchRecordings(): Promise<ResearchRecording[]> {
+    await wait(60);
+    const r = this.recording;
+    const mine: ResearchRecording[] = r.startedAt ? [{ rsId: "rx_mockfriend", userId: "us_mitchell", userName: "You (this tab)", startedAt: r.startedAt, chunks: [...r.chunks.keys()],
+      bytes: [...r.chunks.values()].reduce((a, b) => a + b, 0), events: 0, lastAt: new Date().toISOString() }] : [];
+    return clone([...mine, demoRecording]);
+  }
+  async researchEvents(id: string, _from: number): Promise<ResearchEventsPage> {
+    await wait(120);
+    const all = await this.researchRecordings();
+    const meta = all.find((m) => m.rsId === id);
+    if (!meta) throw new ApiError(`No recording for research session ${id}.`, "not_found", 404);
+    if (id === DEMO_ID) return { meta, events: clone(demoEvents()), next: null };
+    const events = this.recording.raw.flatMap((raw) => {
+      const c = JSON.parse(raw) as ResearchChunk;
+      return c.events.map((e) => ({ ...e, t: Math.max(0, Math.round(e.timestamp - c.clientStartMs)) }));
+    });
+    return { meta, events, next: null };
+  }
   /** the mock town has no speech key: the mic uses the browser's speech */
   async startVoice(): Promise<{ clientKey: string; model: string }> { await wait(60); throw new Error("Live voice is not set up in this town."); }
   async voiceLine(speaker: "friend" | "guide", text: string, screen: string) { await wait(30); this.guide.push({ at: new Date().toISOString(), speaker, text, screen, voice: true }); }
