@@ -74,7 +74,7 @@ export function byDay(f: JoinFunnelView): ({ day: string } & JoinFunnelCounts)[]
 
 /** A UTC day "2026-10-31" as "Oct 31" (the year is in the range line above). */
 const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const median = (ms: number | null) => ms == null ? "none yet" : waitLabel(ms);
+const medianWait = (ms: number | null) => ms == null ? "none yet" : waitLabel(ms);
 const n = (x: number | undefined) => (x ?? 0).toLocaleString("en-US");
 
 type Column<K extends string> = { key: K; label: string; what: string };
@@ -106,7 +106,7 @@ export function StatsView({ f }: { f: JoinFunnelView }) {
           {COLUMNS.map((c) => (
             <div key={c.key} className="stats-total" title={c.what}><b>{n(f.totals[c.key])}</b><span>{c.label}</span></div>
           ))}
-          <div className="stats-total" title="Median wait from asking to an admin's decision, over the decided requests"><b>{median(f.medianDecisionMs)}</b><span>Typical wait</span></div>
+          <div className="stats-total" title="Median wait from asking to an admin's decision, over the decided requests"><b>{medianWait(f.medianDecisionMs)}</b><span>Typical wait</span></div>
         </div>
         <div className="muted">
           {f.from} to {f.to} (UTC days), {API_BASE ? "this collective" : many ? "every collective on this server" : "this collective"}. {f.decisions} {f.decisions === 1 ? "request" : "requests"} decided.
@@ -141,7 +141,7 @@ export function EngagementView({ e }: { e: Engagement }) {
           {ENGAGEMENT_COLUMNS.map((c) => (
             <div key={c.key} className="stats-total" title={c.what}><b>{n(e.totals[c.key])}</b><span>{c.label}</span></div>
           ))}
-          <div className="stats-total" title="Median wait from asking to join to an admin's decision"><b>{median(e.medianDecisionMs)}</b><span>Typical wait</span></div>
+          <div className="stats-total" title="Median wait from asking to join to an admin's decision"><b>{medianWait(e.medianDecisionMs)}</b><span>Typical wait</span></div>
         </div>
         <div className="muted">{e.from} to {e.to} (UTC days), in this collective only.</div>
       </Section>

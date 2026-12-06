@@ -4,6 +4,7 @@ import type { Actor } from "./ops.ts";
 import { holderOf } from "./permissions.ts";
 import { nowIso } from "./util.ts";
 import type { World } from "./world.ts";
+import { clip } from "@muster-town/schema";
 
 /**
  * Postmortems on missed key results (docs/goals.md "Postmortems on missed KRs", build step 6). A human marking a key
@@ -14,7 +15,6 @@ import type { World } from "./world.ts";
 
 /** The note's tag that ties it (and so its assignment and report) to the key result. */
 export const postmortemTag = (krId: string) => `postmortem-of:${krId}`;
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** The postmortem note already filed for this key result, if any (two are never queued for one key result). */
 export function postmortemNote(world: World, krId: string): Doc | undefined {

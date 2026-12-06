@@ -13,7 +13,7 @@
 import type { Agent, Assignment, RetainerDecisionInput, Schedule, ScheduleView } from "@muster-town/schema";
 import { askForRetainer, retireAsks } from "./asks.ts";
 import { sessionTokens } from "./bank.ts";
-import { managerAgentOf, sendMessage } from "./domain.ts";
+import { managerAgentOf, sendMessage, emitTownHall } from "./domain.ts";
 import { AppError, badRequest, forbidden } from "./errors.ts";
 import { claimShort, freeTokens } from "./free-tokens.ts";
 import { holderOf } from "./permissions.ts";
@@ -22,8 +22,8 @@ import { stamp } from "./time.ts";
 import { truncate } from "./util.ts";
 import { interruptNow } from "./wakes.ts";
 import type { World } from "./world.ts";
+import { commas } from "@muster-town/schema";
 
-const fmt = (n: number) => n.toLocaleString("en-US");
 /** Counting a long daily repeat stops here (90 days × 24 times a day fits). */
 const MAX_COUNT = 5_000;
 
@@ -97,7 +97,7 @@ export function retainerMissReason(world: World, s: Schedule, at = new Date()): 
   const cred = world.budget.credentialHold(b.id, at, { model: s.model ?? b.model });
   if (cred) return cred;
   const short = claimShort(world, s.id, at);
-  if (short && short.shortTokens >= short.tokens) return `overdrafted: the Bank's usable balance doesn't cover this run (${fmt(short.shortTokens)} tokens short)`;
+  if (short && short.shortTokens >= short.tokens) return `overdrafted: the Bank's usable balance doesn't cover this run (${commas(short.shortTokens)} tokens short)`;
   return null;
 }
 
@@ -148,7 +148,7 @@ export function canDecideRetainer(world: World, actor: Agent | undefined, s: Pic
 /** The in-tray line: "Workshop asks for a retainer: <title>, N tokens × M runs to <date> = T". */
 export function retainerLine(world: World, v: ScheduleView): string {
   const to = v.endsAt ? ` to ${stamp(v.endsAt)}` : "";
-  return `${world.buildings.get(v.buildingId)?.name ?? v.buildingId} asks for a retainer: ${v.title}, ${fmt(v.tokensPerRun)} tokens × ${v.runsLeft} run${v.runsLeft === 1 ? "" : "s"}${to} = ${fmt(v.askTokens)}`;
+  return `${world.buildings.get(v.buildingId)?.name ?? v.buildingId} asks for a retainer: ${v.title}, ${commas(v.tokensPerRun)} tokens × ${v.runsLeft} run${v.runsLeft === 1 ? "" : "s"}${to} = ${commas(v.askTokens)}`;
 }
 
 /** Ask (or ask again): the retainer goes to the decision queue; the humans who can decide it hear in their inbox. */
@@ -168,7 +168,7 @@ export function releaseRetainer(world: World, s: Schedule, reason: string, at = 
   if (s.retainer === "none" || s.retainer === "ended") return s;
   const released = s.retainer === "funded" ? Math.max(0, (s.retainerTokens ?? 0) - retainerDrawn(world, s.id)) : 0;
   const e = world.schedules.upsert({ ...s, retainer: "ended", updatedAt: at.toISOString() });
-  const ended = world.events.append({ type: "retainer.released", buildingId: s.buildingId, text: `Retainer for "${truncate(s.title, 80)}" ended (${reason})${released ? `: ${fmt(released)} unspent tokens back to the Bank` : ""}`, payload: { scheduleId: s.id, reason, releasedTokens: released, was: s.retainer } });
+  const ended = world.events.append({ type: "retainer.released", buildingId: s.buildingId, text: `Retainer for "${truncate(s.title, 80)}" ended (${reason})${released ? `: ${commas(released)} unspent tokens back to the Bank` : ""}`, payload: { scheduleId: s.id, reason, releasedTokens: released, was: s.retainer } });
   retireAsks(world, "retainer", s.id, ended.text, false, "money");
   if (s.retainer === "asked" || s.retainer === "countered") emitTownHall(world);
   return e;
@@ -194,10 +194,10 @@ export function decideRetainer(world: World, actor: Agent, id: string, input: Re
     if (ask <= 0) throw badRequest("This retainer asks for nothing (tokensPerRun 0 or no runs left): the manager sets tokensPerRun first.");
     // no Bank gate (2026-11-02, as for grants): what the usable balance can't cover is overdrawn and the run is missed
     next = world.schedules.upsert({ ...s, ...base, retainer: "funded", retainerTokens: drawn + ask, retainerNote: note || null });
-    said = `Approved: ${fmt(ask)} tokens (${fmt(s.tokensPerRun)} × ${runsLeft(s, now)} runs)`;
+    said = `Approved: ${commas(ask)} tokens (${commas(s.tokensPerRun)} × ${runsLeft(s, now)} runs)`;
   } else if (input.action === "counter") {
     if (!note && !input.tokensPerRun && !input.until) throw badRequest("A counter says what to change: a note, a per-run amount (tokensPerRun) and/or an end date (until).");
-    const wants = [input.tokensPerRun ? `${fmt(input.tokensPerRun)} tokens per run` : "", input.until ? `ending ${stamp(input.until)}` : ""].filter(Boolean).join(", ");
+    const wants = [input.tokensPerRun ? `${commas(input.tokensPerRun)} tokens per run` : "", input.until ? `ending ${stamp(input.until)}` : ""].filter(Boolean).join(", ");
     next = world.schedules.upsert({ ...s, ...base, retainer: "countered", retainerNote: [wants && `Counter: ${wants}.`, note].filter(Boolean).join(" ") });
     said = `Countered${wants ? ` (${wants})` : ""}`;
   } else {
@@ -209,7 +209,7 @@ export function decideRetainer(world: World, actor: Agent, id: string, input: Re
   retireAsks(world, "retainer", s.id, decided.text, actor.ownerUserId ?? true, "money");
   const manager = world.buildings.get(s.buildingId) ? managerAgentOf(world, world.buildings.get(s.buildingId)!) : undefined;
   if (manager) {
-    const what = input.action === "approve" ? `approved the retainer for your schedule "${s.title}" (${s.id}): ${fmt(next.retainerTokens! - drawn)} tokens, ${fmt(s.tokensPerRun)} per run; its runs start`
+    const what = input.action === "approve" ? `approved the retainer for your schedule "${s.title}" (${s.id}): ${commas(next.retainerTokens! - drawn)} tokens, ${commas(s.tokensPerRun)} per run; its runs start`
       : input.action === "counter" ? `countered the retainer for your schedule "${s.title}" (${s.id}): ${next.retainerNote} Answer with \`schedule\` scheduleId ${s.id} (tokensPerRun and/or repeat), which asks again`
       : `rejected the retainer for your schedule "${s.title}" (${s.id})${note ? `: ${note}` : ""}. Its runs stay held; cancel it or change it to ask again`;
     sendMessage(world, { kind: "system", fromId: by, fromKind: "user", toId: manager.id, body: `${world.nameOf(actor.id)} ${what}.` });
@@ -243,7 +243,7 @@ export function retainerHold(world: World, a: Pick<Assignment, "sourceId" | "id"
   const own = runSpent(world, a.id);
   // a run already under way (a parked continuation) only needs what is left of its own run
   const need = Math.max(0, s.tokensPerRun - own);
-  if (drawn + need > (s.retainerTokens ?? 0)) return `held: retainer spent (${fmt(drawn)} of ${fmt(s.retainerTokens ?? 0)} tokens drawn; one more run needs ${fmt(need)})`;
+  if (drawn + need > (s.retainerTokens ?? 0)) return `held: retainer spent (${commas(drawn)} of ${commas(s.retainerTokens ?? 0)} tokens drawn; one more run needs ${commas(need)})`;
   return null;
 }
 
@@ -267,7 +267,7 @@ export function watchRunCaps(world: World): void {
     const spent = runSpent(world, a.id);
     if (spent < cap) continue;
     if (world.db.prepare("SELECT 1 FROM events WHERE type = 'system' AND json_extract(payload, '$.retainerCeiling') = ? LIMIT 1").get(a.id)) continue;
-    const what = s && a.runCapTokens === null ? `This run of the schedule "${s.title}" has used ${fmt(spent)} of its ${fmt(cap)}-token retainer per run.` : `This run ("${truncate(a.title, 80)}") has used ${fmt(spent)} of its ${fmt(cap)}-token cap per run.`;
+    const what = s && a.runCapTokens === null ? `This run of the schedule "${s.title}" has used ${commas(spent)} of its ${commas(cap)}-token retainer per run.` : `This run ("${truncate(a.title, 80)}") has used ${commas(spent)} of its ${commas(cap)}-token cap per run.`;
     interruptNow(world, a.agentId, `${what} Don't start anything new: write your pages and \`submit_report\` now.`, s && a.runCapTokens === null ? "The schedule's retainer" : "The run's cap");
     world.events.append({ type: "system", agentId: a.agentId, buildingId: a.buildingId, text: `${world.nameOf(a.agentId)} reached the cap per run of "${truncate(s?.title ?? a.title, 80)}" and was asked to file`, payload: { retainerCeiling: a.id, scheduleId: s?.id ?? null, spentTokens: spent, tokensPerRun: cap } });
   }
@@ -283,8 +283,3 @@ export function retainerClaims(world: World, now = new Date()): { goalId: string
   return out;
 }
 
-/** The Town Hall badge counts pending items: resend the building with its count. */
-function emitTownHall(world: World): void {
-  const th = world.buildings.first("kind = 'town-hall'");
-  if (th) world.changes.emit({ type: "building", building: { ...th, intray: world.ops.intrayCount(th.id) } });
-}

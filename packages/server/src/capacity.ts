@@ -2,6 +2,7 @@ import { statfsSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import type { World } from "@muster-town/core";
 import type { TickStat } from "./context.ts";
+import { DAY_MS } from "@muster-town/schema";
 
 /**
  * GET /api/health `capacity` (gr_n0p3ast5pp step 3, kr_mbuhs8agz7): live headroom against the ceilings and triggers in
@@ -11,7 +12,6 @@ import type { TickStat } from "./context.ts";
 const WS_CEILING = 1200;
 const SLOW_TICK_MS = 500;
 const TICK_WINDOW = 100;
-const DAY_MS = 24 * 3600_000;
 
 interface Capacity {
   at: string;

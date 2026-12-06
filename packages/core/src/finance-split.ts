@@ -2,6 +2,7 @@ import type { Assignment, Session, TokenCounts } from "@muster-town/schema";
 import { sessionTokens } from "./bank.ts";
 import { cents, sessionListUsd } from "./finance.ts";
 import { laneKindRow } from "./finance-lane-kind.ts";
+import { DAY_MS } from "@muster-town/schema";
 
 /**
  * GET /api/finance `split` and the daily rows' `byLane` (gr_3ougmyubdm step 1, kr_6fwxvjormh, kr_sw61dw3a04): what share
@@ -55,7 +56,6 @@ interface FinanceSplitInputs {
   assignments: Pick<Assignment, "id" | "lane">[];
 }
 
-const DAY = 86_400_000;
 const IDENTITY = "work + coordination + other = Σ sessions in the window = Σ the window's daily rows (sessionsTokens)";
 const dayOf = (t: number): string => new Date(t).toISOString().slice(0, 10);
 const zeroLanes = (): Record<SplitLane, number> => ({ grant: 0, exploration: 0, directed: 0, retainer: 0, manager: 0, other: 0 });
@@ -66,9 +66,9 @@ export function financeSplit(inp: FinanceSplitInputs, now = new Date(), days = 3
   const lanes = new Map(inp.assignments.map((a) => [a.id, a.lane]));
   // per day per lane: raw tokens, dollars and sessions
   const raw = new Map<string, { tokens: Record<SplitLane, number>; usd: Record<SplitLane, number>; sessions: Record<SplitLane, number> }>();
-  for (let i = days - 1; i >= 0; i--) raw.set(dayOf(midnight - i * DAY), { tokens: zeroLanes(), usd: zeroLanes(), sessions: zeroLanes() });
+  for (let i = days - 1; i >= 0; i--) raw.set(dayOf(midnight - i * DAY_MS), { tokens: zeroLanes(), usd: zeroLanes(), sessions: zeroLanes() });
   // each window's straight sum over its sessions, for the check
-  const windows = [7, 30].map((n) => ({ n, from: dayOf(midnight - (n - 1) * DAY), tokens: 0, count: 0 }));
+  const windows = [7, 30].map((n) => ({ n, from: dayOf(midnight - (n - 1) * DAY_MS), tokens: 0, count: 0 }));
   for (const s of inp.sessions) {
     const at = Date.parse(s.endedAt ?? s.startedAt);
     if (!(at <= now.getTime())) continue;

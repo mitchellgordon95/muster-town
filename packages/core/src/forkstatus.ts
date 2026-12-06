@@ -9,22 +9,18 @@ import { sessionView } from "./bank.ts";
 import { homeOf } from "./domain.ts";
 import { AppError, badRequest, forbidden } from "./errors.ts";
 import type { World } from "./world.ts";
+import { firstLineOf } from "@muster-town/schema";
 
 const LINE_CHARS = 160;
 /** results kept per session (newest), and sessions kept at all */
 const PER_SESSION = 100;
 const SESSIONS = 200;
 
-/** First non-empty line of `s`, clipped. */
-function firstLine(s: string, n = LINE_CHARS): string {
-  const line = s.split("\n").map((l) => l.trim()).find(Boolean) ?? "";
-  return line.length > n ? line.slice(0, n - 1) + "…" : line;
-}
 
 /** A tool_result block's content (string or text blocks) as one line. */
 export function resultLine(content: unknown): string {
-  if (typeof content === "string") return firstLine(content);
-  if (Array.isArray(content)) return firstLine(content.map((c) => (c && typeof c === "object" && typeof (c as { text?: unknown }).text === "string" ? (c as { text: string }).text : "")).join("\n"));
+  if (typeof content === "string") return firstLineOf(content, LINE_CHARS);
+  if (Array.isArray(content)) return firstLineOf(content.map((c) => (c && typeof c === "object" && typeof (c as { text?: unknown }).text === "string" ? (c as { text: string }).text : "")).join("\n"), LINE_CHARS);
   return "";
 }
 
@@ -40,7 +36,7 @@ export class ToolResults {
       this.bySession.set(sessionId, m);
       if (this.bySession.size > SESSIONS) this.bySession.delete(this.bySession.keys().next().value!);
     }
-    m.set(toolUseId, { line: firstLine(line), isError });
+    m.set(toolUseId, { line: firstLineOf(line, LINE_CHARS), isError });
     if (m.size > PER_SESSION) m.delete(m.keys().next().value!);
   }
   get(sessionId: string, toolUseId: string | null | undefined): ToolResult | null {
@@ -51,14 +47,14 @@ export class ToolResults {
 /** The input's first line: the main field of a tool's input (command, query, file path, title …), else the JSON. */
 export function inputLine(raw: unknown): string {
   let v = raw;
-  if (typeof raw === "string") { try { v = JSON.parse(raw); } catch { return firstLine(raw); } }
+  if (typeof raw === "string") { try { v = JSON.parse(raw); } catch { return firstLineOf(raw, LINE_CHARS); } }
   if (v && typeof v === "object" && !Array.isArray(v)) {
     const o = v as Record<string, unknown>;
     for (const k of ["command", "query", "file_path", "pattern", "url", "title", "id", "to", "text", "action", "prompt", "description"]) {
-      if (typeof o[k] === "string" && o[k]) return firstLine(`${k}: ${o[k] as string}`);
+      if (typeof o[k] === "string" && o[k]) return firstLineOf(`${k}: ${o[k] as string}`, LINE_CHARS);
     }
   }
-  return firstLine(typeof raw === "string" ? raw : JSON.stringify(v ?? ""));
+  return firstLineOf(typeof raw === "string" ? raw : JSON.stringify(v ?? ""), LINE_CHARS);
 }
 
 export interface ForkStatusCall { at: string; tool: string; what: string; input: string; result: string | null; isError: boolean }

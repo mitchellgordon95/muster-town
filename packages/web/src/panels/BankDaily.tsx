@@ -7,13 +7,14 @@
 import { useState } from "react";
 import { CheckFold } from "./ui";
 import type { DayLimits, Finance, FinanceDaily, SplitWindow, UtilizationWindow, WindowLimits } from "../api";
+import { plural } from "../format.ts";
+import { commas } from "@muster-town/schema";
 
 /** Fixed categorical order (dark steps of the dataviz palette); "Other" is neutral gray. Colour follows the building's slot, not its day's rank. */
 const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500"];
 const OTHER = "#7d8197";
 const CREDIT = "#e8e9f0";
 const DAILY_TOP = 4;
-const n = (x: number) => x.toLocaleString("en-US");
 
 interface DailyStack { key: string; name: string; color: string }
 
@@ -54,7 +55,7 @@ const pct = (share: number) => `${Math.round(share * 100)}%`;
 
 /** The sentence under the chart (kr_6fwxvjormh): "Last 7 days: X adj. tokens; A% bought work (…), B% went to managers and the Secretary coordinating". */
 export function splitSentence(w: SplitWindow): string {
-  const head = `Last ${w.days} days: ${n(Math.round(w.total.tokens))} adj. tokens; ${pct(w.work.share)} bought work (grants, requests, exploration, retainers), ${pct(w.coordination.share)} went to managers and the Secretary coordinating`;
+  const head = `Last ${w.days} days: ${commas(Math.round(w.total.tokens))} adj. tokens; ${pct(w.work.share)} bought work (grants, requests, exploration, retainers), ${pct(w.coordination.share)} went to managers and the Secretary coordinating`;
   return w.other.tokens > 0 ? `${head}; ${pct(w.other.share)} other (reviews, meetings, summaries).` : `${head}.`;
 }
 
@@ -62,9 +63,9 @@ export function splitSentence(w: SplitWindow): string {
 export function splitCheckLine(f: Pick<Finance, "split">): { ok: boolean; text: string } | null {
   const s = f.split;
   if (!s) return null;
-  const sum = (w: SplitWindow) => `${n(Math.round(w.work.tokens))} + ${n(Math.round(w.coordination.tokens))} + ${n(Math.round(w.other.tokens))} = ${n(Math.round(w.total.tokens))}`;
+  const sum = (w: SplitWindow) => `${commas(Math.round(w.work.tokens))} + ${commas(Math.round(w.coordination.tokens))} + ${commas(Math.round(w.other.tokens))} = ${commas(Math.round(w.total.tokens))}`;
   const text = `7 days: ${sum(s.d7)}; 30 days: ${sum(s.d30)}. Work + coordination + other = the sessions' total, which equals the chart's daily session spend`;
-  return s.check.ok ? { ok: true, text } : { ok: false, text: `${text}: off by ${n(s.check.diff)} (sessions), ${n(s.check.dailyDiff)} (daily rows)` };
+  return s.check.ok ? { ok: true, text } : { ok: false, text: `${text}: off by ${commas(s.check.diff)} (sessions), ${commas(s.check.dailyDiff)} (daily rows)` };
 }
 
 /** The two sentences and their ✓ line, under the chart. */
@@ -87,19 +88,19 @@ const pct1 = (share: number) => `${(Math.round(share * 1000) / 10).toFixed(1)}%`
  */
 export function utilizationSentence(w: UtilizationWindow): string {
   if (w.credited === 0 && w.durable === 0) return `Last ${w.days} days: no tokens came in.`;
-  const parts = [`${n(w.used)} were used (${pct1(w.usedShare)})`, `${n(w.expired)} expired undrawn (${pct1(w.expiredShare)})`];
-  const left = w.left > 0 ? ` and ${n(w.left)} are still left until renewal` : "";
-  const head = `Last ${w.days} days: ${n(w.credited)} subscription tokens came in; ${parts.join(left ? ", " : " and ")}${left}`;
-  return w.durable > 0 ? `${head}. Plus ${n(w.durable)} API-key tokens, which never expire.` : `${head}.`;
+  const parts = [`${commas(w.used)} were used (${pct1(w.usedShare)})`, `${commas(w.expired)} expired undrawn (${pct1(w.expiredShare)})`];
+  const left = w.left > 0 ? ` and ${commas(w.left)} are still left until renewal` : "";
+  const head = `Last ${w.days} days: ${commas(w.credited)} subscription tokens came in; ${parts.join(left ? ", " : " and ")}${left}`;
+  return w.durable > 0 ? `${head}. Plus ${commas(w.durable)} API-key tokens, which never expire.` : `${head}.`;
 }
 
 /** The ✓ line under the two sentences: `utilization.check`. */
 export function utilizationCheckLine(f: Pick<Finance, "utilization">): { ok: boolean; text: string } | null {
   const u = f.utilization;
   if (!u) return null;
-  const sum = (w: UtilizationWindow) => `${n(w.used)} + ${n(w.expired)} + ${n(w.left)} = ${n(w.credited)}`;
+  const sum = (w: UtilizationWindow) => `${commas(w.used)} + ${commas(w.expired)} + ${commas(w.left)} = ${commas(w.credited)}`;
   const text = `7 days: ${sum(u.d7)}; 30 days: ${sum(u.d30)}. Used + expired + left = credited, credit by credit, and the credits match the chart's credited line`;
-  return u.check.ok ? { ok: true, text } : { ok: false, text: `${text}: off by ${n(u.check.diff)} (credits), ${n(u.check.dailyDiff)} (daily rows)` };
+  return u.check.ok ? { ok: true, text } : { ok: false, text: `${text}: off by ${commas(u.check.diff)} (credits), ${commas(u.check.dailyDiff)} (daily rows)` };
 }
 
 /** The two used-share sentences and their ✓ line, under the chart. */
@@ -118,7 +119,6 @@ function UtilizationSummary({ f }: { f: Finance }) {
 export function deskPct(share: number): string {
   return share > 0 && share < 0.005 ? "under 1%" : `${Math.round(share * 100)}%`;
 }
-const plural = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
 
 /**
  * What held spending back over a window (gr_6c24p5uy01, kr_k9eiapj5ka): "Desks were busy 1% of the time. Exploration
@@ -126,7 +126,7 @@ const plural = (k: number, one: string) => `${k} ${one}${k === 1 ? "" : "s"}`;
  */
 export function limitsSentence(w: WindowLimits, cap: number | null): string {
   const desk = w.deskHours > 0 ? `Desks were busy ${deskPct(w.deskShare)} of the time.` : "No desks were counted.";
-  const explore = cap === null ? "Exploration had no daily cap." : `Exploration reached its ${n(cap)}-a-day cap on ${w.capDays} of ${w.days} days.`;
+  const explore = cap === null ? "Exploration had no daily cap." : `Exploration reached its ${commas(cap)}-a-day cap on ${w.capDays} of ${w.days} days.`;
   const grant = w.grantDays === 0 ? "No grant work ran." : `Grant work ran on ${plural(w.grantDays, "day")}.`;
   return `${desk} ${explore} ${grant}`;
 }
@@ -140,12 +140,12 @@ const hhmm = (iso: string) => iso.slice(11, 16);
  */
 export function dayLimitParts(l: DayLimits): string[] {
   const share = l.deskHours > 0 ? l.deskHoursBusy / l.deskHours : 0;
-  const parts = [`desks busy ${deskPct(share)} (${l.deskHoursBusy.toFixed(1)} of ${n(Math.round(l.deskHours))} desk-hours)`];
+  const parts = [`desks busy ${deskPct(share)} (${l.deskHoursBusy.toFixed(1)} of ${commas(Math.round(l.deskHours))} desk-hours)`];
   const e = l.exploration;
-  parts.push(e.cap === null ? `exploration ${n(e.tokens)}, no cap`
+  parts.push(e.cap === null ? `exploration ${commas(e.tokens)}, no cap`
     : e.reachedAt ? `exploration cap reached at ${hhmm(e.reachedAt)} UTC`
-    : `exploration ${n(e.tokens)} of its ${n(e.cap)} cap`);
-  parts.push(l.grantTokens > 0 ? `grant work ${n(l.grantTokens)}` : "no grant work");
+    : `exploration ${commas(e.tokens)} of its ${commas(e.cap)} cap`);
+  parts.push(l.grantTokens > 0 ? `grant work ${commas(l.grantTokens)}` : "no grant work");
   if (l.held !== null && l.held > 0) parts.push(`${plural(l.held, "assignment")} held now`);
   return parts;
 }
@@ -156,7 +156,7 @@ export function limitsCheckLine(f: Pick<Finance, "limitsCheck">): { ok: boolean;
   if (!c) return null;
   const text = "Each day's exploration and grant tokens equal its session spend in those lanes, and no day's busy desk-hours exceed the available ones";
   if (c.ok) return { ok: true, text };
-  const off = [c.diff ? `tokens off by ${n(c.diff)}` : "", c.overDays ? `${plural(c.overDays, "day")} over the desk-hours` : ""].filter(Boolean).join(", ");
+  const off = [c.diff ? `tokens off by ${commas(c.diff)}` : "", c.overDays ? `${plural(c.overDays, "day")} over the desk-hours` : ""].filter(Boolean).join(", ");
   return { ok: false, text: `${text}: ${off}` };
 }
 
@@ -180,10 +180,10 @@ function LimitsSummary({ f }: { f: Finance }) {
 export function dailyCheckLine(f: Pick<Finance, "daily" | "dailyCheck">): { ok: boolean; text: string } | null {
   const c = f.dailyCheck, d = f.daily;
   if (!c || !d) return null;
-  const head = `Σ daily used ${n(c.rowsUsed)} = Bank used since ${d.from} ${n(c.usedSinceStart)}`;
-  const exp = c.rowsExpired !== undefined ? `; Σ daily expired ${n(c.rowsExpired)} = Bank expired since ${d.from}` : "";
+  const head = `Σ daily used ${commas(c.rowsUsed)} = Bank used since ${d.from} ${commas(c.usedSinceStart)}`;
+  const exp = c.rowsExpired !== undefined ? `; Σ daily expired ${commas(c.rowsExpired)} = Bank expired since ${d.from}` : "";
   return c.ok ? { ok: true, text: `${head}${exp}; each day's buildings add up to its used` }
-    : { ok: false, text: `${head}: off by ${n(c.diff)}${c.buildingDiff ? `, buildings off by ${n(c.buildingDiff)}` : ""}${c.expiredDiff ? `, expired off by ${n(c.expiredDiff)}` : ""}` };
+    : { ok: false, text: `${head}: off by ${commas(c.diff)}${c.buildingDiff ? `, buildings off by ${commas(c.buildingDiff)}` : ""}${c.expiredDiff ? `, expired off by ${commas(c.expiredDiff)}` : ""}` };
 }
 
 /** A round axis top ≥ max: 1, 2, 2.5 or 5 × 10^k. */
@@ -257,19 +257,19 @@ export function DailyChart({ f }: { f: Finance }) {
           <polyline points={line} fill="none" stroke={CREDIT} strokeWidth={2} strokeLinejoin="round" />
           {d.rows.map((r, i) => r.credited > 0 && hover === i ? <circle key={r.day} cx={x(i)} cy={y(r.credited)} r={4} fill={CREDIT} stroke="var(--panel)" strokeWidth={2} /> : null)}
           {d.rows.map((r, i) => <rect key={r.day} x={L + i * slot} y={T} width={slot} height={ph} fill="transparent" tabIndex={0}
-            aria-label={`${r.day}: used ${n(r.used)}, credited ${n(r.credited)}${r.expired !== undefined ? `, expired ${n(r.expired)}` : ""}${r.limits ? `; ${dayLimitParts(r.limits).join(", ")}` : ""}`}
+            aria-label={`${r.day}: used ${commas(r.used)}, credited ${commas(r.credited)}${r.expired !== undefined ? `, expired ${commas(r.expired)}` : ""}${r.limits ? `; ${dayLimitParts(r.limits).join(", ")}` : ""}`}
             onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onBlur={() => setHover(null)} />)}
         </svg>
         {h ? (
           <div className="daily-tip" role="status" style={{ position: "absolute", top: 0, [hover! < d.rows.length / 2 ? "left" : "right"]: 8, background: "var(--panel-2)", border: "1px solid var(--line-2)", borderRadius: 6, padding: "6px 8px", fontSize: "var(--fs-sm)", pointerEvents: "none", minWidth: 180 }}>
             <b>{h.day}</b> (UTC)
-            <div>Used: <b>{n(h.used)}</b></div>
-            <div>Credited: <b>{n(h.credited)}</b></div>
-            {hasExpired ? <div>Expired (undrawn): <b>{n(h.expired ?? 0)}</b></div> : null}
+            <div>Used: <b>{commas(h.used)}</b></div>
+            <div>Credited: <b>{commas(h.credited)}</b></div>
+            {hasExpired ? <div>Expired (undrawn): <b>{commas(h.expired ?? 0)}</b></div> : null}
             {h.limits ? <div className="daily-tip-limit">Limit: {dayLimitParts(h.limits).join("; ")}</div> : null}
             {segsOf(h).filter((s) => s.tokens > 0).map((s) => {
               const st = stacks.find((x2) => x2.key === s.key)!;
-              return <div key={s.key} className="muted"><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: st.color, marginRight: 4 }} />{st.name}: {n(s.tokens)}</div>;
+              return <div key={s.key} className="muted"><i style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: st.color, marginRight: 4 }} />{st.name}: {commas(s.tokens)}</div>;
             })}
           </div>
         ) : null}
@@ -280,12 +280,12 @@ export function DailyChart({ f }: { f: Finance }) {
       <CheckFold checks={checks} className="daily-checks">
         {checks.map((c, i) => c ? <div key={i} className={c.ok ? "muted" : "error-line"} style={{ fontSize: "var(--fs-sm)" }}>{c.ok ? "✓" : "✗"} {c.text}</div> : null)}
       </CheckFold>
-      {d.undatedUsed > 0 ? <div className="muted" style={{ fontSize: "var(--fs-sm)" }}>Not in the bars: {n(d.undatedUsed)} spent from donations straight to buildings, which carry no date.</div> : null}
+      {d.undatedUsed > 0 ? <div className="muted" style={{ fontSize: "var(--fs-sm)" }}>Not in the bars: {commas(d.undatedUsed)} spent from donations straight to buildings, which carry no date.</div> : null}
       <details>
         <summary className="muted" style={{ fontSize: "var(--fs-sm)" }}>The numbers as a table</summary>
         <table className="table">
           <thead><tr><th>Day (UTC)</th><th>Used</th><th>Credited</th>{hasExpired ? <th>Expired</th> : null}{hasLimits ? <th>Limit</th> : null}{stacks.map((s) => <th key={s.key}>{s.name}</th>)}</tr></thead>
-          <tbody>{[...d.rows].reverse().map((r) => <tr key={r.day}><td>{r.day}</td><td>{n(r.used)}</td><td>{n(r.credited)}</td>{hasExpired ? <td>{n(r.expired ?? 0)}</td> : null}{hasLimits ? <td>{r.limits ? dayLimitParts(r.limits).join("; ") : ""}</td> : null}{segsOf(r).map((s) => <td key={s.key}>{n(s.tokens)}</td>)}</tr>)}</tbody>
+          <tbody>{[...d.rows].reverse().map((r) => <tr key={r.day}><td>{r.day}</td><td>{commas(r.used)}</td><td>{commas(r.credited)}</td>{hasExpired ? <td>{commas(r.expired ?? 0)}</td> : null}{hasLimits ? <td>{r.limits ? dayLimitParts(r.limits).join("; ") : ""}</td> : null}{segsOf(r).map((s) => <td key={s.key}>{commas(s.tokens)}</td>)}</tr>)}</tbody>
         </table>
       </details>
     </div>

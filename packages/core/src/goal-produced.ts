@@ -1,9 +1,8 @@
-import { grantName, type GoalProduced } from "@muster-town/schema";
+import { grantName, type GoalProduced, DAY_MS } from "@muster-town/schema";
 import { worldGoalSpend } from "./goal-spend.ts";
 import { goalNoticeWhere } from "./notices.ts";
 import type { World } from "./world.ts";
 
-const DAY = 86_400_000;
 
 /**
  * GET /api/goals/:id/produced (grant gr_6kangldj4t step 1): what the goal and every goal under it produced in the last
@@ -14,7 +13,7 @@ const DAY = 86_400_000;
 export function goalProduced(world: World, goalId: string, days = 30, now = new Date(), limit = 10): GoalProduced {
   const spend = worldGoalSpend(world, goalId, days, now);
   const subtree = world.goalTree.subtreeIds(goalId);
-  const from = new Date(now.getTime() - days * DAY).toISOString(), to = now.toISOString();
+  const from = new Date(now.getTime() - days * DAY_MS).toISOString(), to = now.toISOString();
   const g = goalNoticeWhere(world, goalId);
   const window = "createdAt > ? AND createdAt <= ?";
   const shipped = world.notices.where(`kind = 'shipped' AND ${window} AND ${g.sql}`, [from, to, ...g.args], "ORDER BY createdAt DESC, rowid DESC");

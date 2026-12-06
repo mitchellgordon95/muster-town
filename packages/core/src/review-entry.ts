@@ -11,7 +11,7 @@
  * Each writes one answer entry on the thread. Passing up is `passUpWithAsk`.
  */
 import type { Agent, Ask, Assignment, LaneFields, ReviewDecision, AskCardInput, WaitFor } from "@muster-town/schema";
-import { askStructure, askWarnings } from "@muster-town/schema";
+import { askStructure, askWarnings, firstLineOf } from "@muster-town/schema";
 import { dictionaryPairs } from "./dictionary.ts";
 import { cardShown, cardText, openNeedsOn } from "./needs.ts";
 import { createAssignment, managerAgentOf } from "./domain.ts";
@@ -21,7 +21,6 @@ import { answerEntry, appendEntry, entryOf, isAnswered, jobThread, setEntryLevel
 import { DIRECTED, type Lane } from "./lanes.ts";
 import type { World } from "./world.ts";
 
-const firstLine = (s: string, n = 120) => { const f = s.trim().split("\n")[0]!.trim(); return f.length > n ? `${f.slice(0, n - 1)}…` : f; };
 
 /** The entry `id` names, when it still waits for the manager; refused with the reason otherwise. */
 export function requireOpenEntry(world: World, id: string): Entry & { buildingId: string } {
@@ -86,7 +85,7 @@ export function reviewEntry(world: World, entryId: string, decision: ReviewDecis
     const agentId = old?.agentId ?? manager?.id;
     if (!agentId) throw badRequest(`${building.name} has no manager agent to queue the work to: approve the entry and \`assign\` the work yourself.`);
     assignment = createAssignment(world, {
-      agentId, buildingId: e.buildingId, title: firstLine(note), createdBy: decider, fromAssignmentId: old?.id ?? null, waitFor: opts.waitFor,
+      agentId, buildingId: e.buildingId, title: firstLineOf(note, 120), createdBy: decider, fromAssignmentId: old?.id ?? null, waitFor: opts.waitFor,
       ...(opts.lane ? { lane: opts.lane } : old ? { laneOverride: laneOfAssignment(old) } : followLane(world, e)),
       description: dead ? `Your manager redirected this work after its session ended without a report:\n\n${note}\n\nThe work was "${old?.title ?? e.note}".${keepsStep(old, opts.lane) ? ` It is still step ${old!.grantStep! + 1} of its grant's plan: your report queues the plan's next step by itself, unless your verdict is pivot.` : ""}${left}` : `${note}\n\nIt follows entry ${e.id} on job ${e.jobId}: ${e.note}${e.body.trim() ? `\n\n${e.body.trim().slice(0, 4000)}` : ""}`,
     });
@@ -115,7 +114,7 @@ export function askDecidedOnThread(world: World, ask: Pick<Ask, "id" | "title" |
     if (!raised) continue;
     // the manager (or its fork's report) that raised it moves on the answer; anyone else's is a record
     const level = raised.authorKind === "manager" || raised.authorKind === "fork" ? "manager" : "none";
-    const e = answerEntry(world, id, { kind: "user", id: by }, "ask-decided", `${world.nameOf(by)} decided your ask "${firstLine(ask.title, 100)}" (${ask.id}): ${said.slice(0, 1500)}`, { level, moved: { card, said }, body: cardText(card) });
+    const e = answerEntry(world, id, { kind: "user", id: by }, "ask-decided", `${world.nameOf(by)} decided your ask "${firstLineOf(ask.title, 100)}" (${ask.id}): ${said.slice(0, 1500)}`, { level, moved: { card, said }, body: cardText(card) });
     if (e) out.push(e);
   }
   return out;

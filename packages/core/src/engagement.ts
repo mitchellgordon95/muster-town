@@ -12,6 +12,8 @@
  */
 import { FUNNEL_DAYS, joinFunnel } from "./join-funnel.ts";
 import type { World } from "./world.ts";
+import { utcDate } from "./time.ts";
+import { DAY_MS } from "@muster-town/schema";
 
 const ENGAGEMENT_STEPS = ["humans", "spoke", "oneOnOnes", "flags", "decisions", "asked", "letIn", "declined", "acted"] as const;
 type EngagementStep = (typeof ENGAGEMENT_STEPS)[number];
@@ -19,15 +21,13 @@ type EngagementCounts = Record<EngagementStep, number>;
 interface EngagementDay extends EngagementCounts { day: string }
 interface Engagement { days: number; from: string; to: string; daily: EngagementDay[]; totals: EngagementCounts; medianDecisionMs: number | null }
 
-const DAY_MS = 86_400_000;
-const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** The event types a human's own avatar posts when it decides something. */
 const DECISION_TYPES = ["grant.funded", "grant.countered", "grant.rejected", "grant.closed", "retainer.decided", "goal.proposal"];
 const zero = (): EngagementCounts => Object.fromEntries(ENGAGEMENT_STEPS.map((s) => [s, 0])) as EngagementCounts;
 
 /** The last `days` UTC days (today included): one row per day with any count, newest last, and the totals. */
 export function engagement(world: World, days = FUNNEL_DAYS, now = Date.now()): Engagement {
-  const to = utcDay(now), from = utcDay(now - (days - 1) * DAY_MS);
+  const to = utcDate(now), from = utcDate(now - (days - 1) * DAY_MS);
   const since = `${from}T00:00:00.000Z`;
   const db = world.db;
   const rows = new Map<string, EngagementDay>();

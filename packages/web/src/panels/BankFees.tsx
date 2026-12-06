@@ -12,8 +12,8 @@ import { api } from "../api";
 import { useTown } from "../state";
 import { useHosted } from "./BankFunding";
 import { Act, Empty, Loading, Section, useLoad } from "./ui";
+import { today } from "../format.ts";
 
-const today = () => new Date().toISOString().slice(0, 10);
 const usd = (n: number) => `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
 export function PlansPaidFor() {

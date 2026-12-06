@@ -1,7 +1,7 @@
 import type { BankCredit, BankDebit } from "@muster-town/schema";
 import type { WindowLimits } from "./finance-limits.ts";
+import { DAY_MS } from "@muster-town/schema";
 
-const DAY_MS = 86_400_000;
 const dayOf = (t: number): string => new Date(t).toISOString().slice(0, 10);
 
 /**

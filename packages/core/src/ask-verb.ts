@@ -11,7 +11,7 @@
  * `createAsk` (the asks table insert) is private to this path: test/ask-entry-point.test.ts fails any other source file
  * that names it or inserts a new ask row (docs/invariants/asks.md 18). Tests seed asks through test/helpers.ts `seedAsk`.
  */
-import { askStructure, askWarnings, clipWords, Ask, type Agent, type AskBranch, type AskCardInput, type AskClaim, type AskTargetKind, type AskType, type CalibrationProposal } from "@muster-town/schema";
+import { askStructure, askWarnings, clipWords, Ask, type Agent, type AskBranch, type AskCardInput, type AskClaim, type AskTargetKind, type AskType, type CalibrationProposal, oneLine } from "@muster-town/schema";
 import { AppError, badRequest } from "./errors.ts";
 import { queueClaimChecks } from "./ask-checks.ts";
 import { checkAskCards, LINT_FAILED, liveAskOn, rankOnFiling, refuseMissingStructure, vetted } from "./asks.ts";
@@ -21,7 +21,6 @@ import { fileNeed, liveAskForNeed, openNeedsOn, type NewNeed, type Need } from "
 import { newId, nowIso } from "./util.ts";
 import type { World } from "./world.ts";
 
-const oneLine = (s: string, max = 160) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 
 /** What a source files: the ask's fields, plus the source line it brings (the record's own words) and who filed it. */
 export interface NewAsk {

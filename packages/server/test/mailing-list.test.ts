@@ -114,7 +114,7 @@ describe("mailing list", () => {
 
       const c = await t.app.inject({ url: confirmUrl });
       expect(c.statusCode).toBe(200);
-      expect(c.body).toContain("You're in");
+      expect(c.body).toContain("You&#39;re in"); // the shared esc escapes the apostrophe too
       expect((await t.app.inject({ url: confirmUrl })).statusCode).toBe(404);
       expect((await t.app.inject({ url: "/api/blog/confirm?token=nope" })).statusCode).toBe(404);
       list = (await json(t.app, "GET", "/api/blog/subscribers", { headers: t.auth })).body;

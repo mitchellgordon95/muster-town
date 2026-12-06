@@ -7,6 +7,7 @@ import { claimShort } from "./free-tokens.ts";
 import { jobOf } from "./jobs.ts";
 import { retainerHold } from "./retainers.ts";
 import type { World } from "./world.ts";
+import { commas } from "@muster-town/schema";
 
 /** The lane part of an assignment. */
 export type Lane = Pick<Assignment, "lane" | "grantId" | "gap" | "sourceId">;
@@ -119,7 +120,7 @@ export function ruleBlock(world: World, a: Assignment): { kind: "grant" | "reser
   // (the Bank's general balance, which every session draws first; a building's own legacy allocations don't lift the hold)
   const reserve = world.town.get().operatingReserveTokens;
   if (reserve > 0 && world.bank.remaining(a.buildingId) <= reserve) {
-    return { kind: "reserve", reason: `held: the Bank's balance is within the operating reserve (${fmt(reserve)} tokens kept for manager sessions: deciding reports, 1:1s and meetings)` };
+    return { kind: "reserve", reason: `held: the Bank's balance is within the operating reserve (${commas(reserve)} tokens kept for manager sessions: deciding reports, 1:1s and meetings)` };
   }
   // a grant-lane assignment that lost its grant id has no ceiling job to charge: held like a missing grant
   if (a.lane === "grant" && !a.grantId) return { kind: "grant", reason: "held: its grant doesn't exist" };
@@ -133,7 +134,7 @@ export function ruleBlock(world: World, a: Assignment): { kind: "grant" | "reser
       // straddling the line runs. Claimed, not backed: a broken key or a late reset took the money it was promised.
       const short = claimShort(world, g.id);
       if (short && short.shortTokens >= short.tokens) {
-        return { kind: "overdraft", grantId, reason: `held: overdrafted, the Bank's usable balance doesn't cover grant ${g.id} (${fmt(short.shortTokens)} tokens short)` };
+        return { kind: "overdraft", grantId, reason: `held: overdrafted, the Bank's usable balance doesn't cover grant ${g.id} (${commas(short.shortTokens)} tokens short)` };
       }
       return null;
     }
@@ -155,7 +156,7 @@ export function ruleBlock(world: World, a: Assignment): { kind: "grant" | "reser
     const e = world.grantDesk.exploration(a.buildingId);
     if (e.freeTokens <= 0) return { kind: "exploration", reason: "held: no free tokens under its goal (funded grants, open proposals and reservations claim the whole balance)" };
     if (e.cap && e.cap.spentTodayTokens >= e.cap.tokensPerDay) {
-      return { kind: "exploration", used: e.cap.spentTodayTokens, cap: e.cap.tokensPerDay, reason: `held: exploration cap reached today (${fmt(e.cap.spentTodayTokens)} / ${fmt(e.cap.tokensPerDay)} tokens, the cap from the desks of goal ${e.cap.goalId})` };
+      return { kind: "exploration", used: e.cap.spentTodayTokens, cap: e.cap.tokensPerDay, reason: `held: exploration cap reached today (${commas(e.cap.spentTodayTokens)} / ${commas(e.cap.tokensPerDay)} tokens, the cap from the desks of goal ${e.cap.goalId})` };
     }
     return null;
   }
@@ -181,4 +182,3 @@ function reservedTokens(world: World, buildingId: string): number {
     .reduce((s, g) => s + Math.max(0, (g.grantTokens ?? 0) - world.grantDesk.spent(g.id)), 0);
 }
 
-const fmt = (n: number) => n.toLocaleString("en-US");

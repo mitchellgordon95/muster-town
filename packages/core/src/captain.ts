@@ -8,7 +8,7 @@
  * a non-member's request also lets them in as `member` (Mitchell, dc_n6z1gg5d62), closing their pending join request.
  * One pending request per (goal, user). Modeled on access.ts.
  */
-import { type Agent, type CaptainRequest, type CaptainRequestView } from "@muster-town/schema";
+import { type Agent, type CaptainRequest, type CaptainRequestView, clip } from "@muster-town/schema";
 import { accessRequestOf, canInteract } from "./access.ts";
 import { countFunnelDecision } from "./join-funnel.ts";
 import { askForCaptain, retireAsks } from "./asks.ts";
@@ -16,8 +16,8 @@ import { AppError, badRequest, forbidden } from "./errors.ts";
 import { holderOf, townRoleId } from "./permissions.ts";
 import { newId, nowIso } from "./util.ts";
 import type { World } from "./world.ts";
+import { emitTownHall } from "./domain.ts";
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** Any signed-in user asks to captain a goal. A pending request by the same user for the same goal is refused (409). */
 export function requestCaptain(world: World, userId: string, goalId: string, note = ""): CaptainRequest {
@@ -111,8 +111,3 @@ function nameOf(world: World, userId: string, fallback?: string): string {
   return u?.githubLogin ? `@${u.githubLogin}` : u?.name ?? fallback ?? userId;
 }
 
-/** The Town Hall badge counts pending requests: resend the building with its count. */
-function emitTownHall(world: World): void {
-  const th = world.buildings.first("kind = 'town-hall'");
-  if (th) world.changes.emit({ type: "building", building: { ...th, intray: world.ops.intrayCount(th.id) } });
-}

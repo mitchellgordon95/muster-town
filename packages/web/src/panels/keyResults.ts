@@ -5,6 +5,7 @@
 import { krStatusWords, type GrantView, type KeyResult, type KeyResultStatus } from "@muster-town/schema";
 import type { SpendNode } from "../api";
 import { ADJ, fmtTokens, fmtTokensExact } from "../format";
+import { plural } from "../format.ts";
 
 /** Share of `total` spent, 0..1 (0 when there's no total). */
 export function spentShare(spent: number, total: number): number {
@@ -61,7 +62,6 @@ export const onTree = (g: Pick<GrantView, "status">) => g.status !== "draft" && 
 const LIVE = new Set<GrantView["status"]>(["funded", "checkpoint"]);
 const OPEN_PROPOSAL = new Set<GrantView["status"]>(["proposed", "countered"]);
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** A goal and every goal under it, the node itself first. */
 export function subtreeGoals<N extends { children: N[] }>(node: N): N[] {

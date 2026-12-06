@@ -16,6 +16,7 @@ import type { Ask, AskBranch, AskTargetKind, AskType, GoalProposal } from "@must
 import { answerEntry, appendEntry, entryOf, type Entry } from "./jobs.ts";
 import { TOWN_HALL_ID } from "./world/layout.ts";
 import type { World } from "./world.ts";
+import { oneLine } from "@muster-town/schema";
 
 export type NeedKind = "proposal" | "gate" | "request" | "retainer" | "captain" | "access" | "rule" | "goal";
 
@@ -125,7 +126,6 @@ export function fileGoalProposal(world: World, p: GoalProposal, w: GoalProposalW
   return { entry, need };
 }
 
-const oneLine = (s: string, max: number) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 
 /** An entry as a need, when it is one: a `need` entry, or an outbox request's entry written before needs (`kind: do`). */
 function needOf(world: World, e: Entry, buildingId: string): Need | null {

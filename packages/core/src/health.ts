@@ -1,8 +1,9 @@
-import { countsOf, isBackfilled, type Assignment, type Session, type TokenCounts } from "@muster-town/schema";
+import { countsOf, isBackfilled, type Assignment, type Session, type TokenCounts, median, DAY_MS } from "@muster-town/schema";
 import { sessionTokens } from "./bank.ts";
 import { laneKindRow } from "./finance-lane-kind.ts";
 import { quietGrants } from "./quiet-grants.ts";
 import type { World } from "./world.ts";
+import { utcDate } from "./time.ts";
 
 /**
  * Town health (grant gr_8bxoy2heif; 1:1 mt_o0exccdv8g decision 3): the before-baseline for the job refactor, read-only
@@ -26,7 +27,6 @@ export const PAPERWORK_MAX = 0.15;
 export const HIT_MIN = 0.7;
 const HEALTH_DAYS = 14;
 const HEALTH_WEEKS = 4;
-const DAY = 86_400_000;
 const KICKOFF = /^Grant .+ funded: assign its first step/;
 const CHECKPOINT = /^Write the checkpoint for /;
 
@@ -86,11 +86,6 @@ export interface QuietLine { count: number; tokensHeld: number; grants: { grantI
 interface Acc { sessions: number; tokens: number; paperwork: number; grantOrPaper: number; read: number; write: number; writes: number[]; overrun: number; lanes: Map<string, { tokens: number; reports: number }> }
 const newAcc = (): Acc => ({ sessions: 0, tokens: 0, paperwork: 0, grantOrPaper: 0, read: 0, write: 0, writes: [], overrun: 0, lanes: new Map() });
 const ratio = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1e4) / 1e4 : null);
-function median(xs: number[]): number | null {
-  if (!xs.length) return null;
-  const s = [...xs].sort((a, b) => a - b), m = s.length >> 1;
-  return s.length % 2 ? s[m]! : Math.round((s[m - 1]! + s[m]!) / 2);
-}
 
 function lineOut(a: Acc): HealthLine {
   const byLane: Record<string, LaneReport> = {};
@@ -101,16 +96,15 @@ function lineOut(a: Acc): HealthLine {
   }
   return {
     sessions: a.sessions, tokens: Math.round(a.tokens), paperworkTokens: Math.round(a.paperwork), paperworkShare: ratio(a.paperwork, a.grantOrPaper),
-    cacheRead: a.read, cacheWrite: a.write, hitRatio: ratio(a.read, a.read + a.write), medianCacheWrite: median(a.writes),
+    cacheRead: a.read, cacheWrite: a.write, hitRatio: ratio(a.read, a.read + a.write), medianCacheWrite: median(a.writes, 0),
     overrunTokens: Math.round(a.overrun), reports, perReport: reports ? Math.round(a.tokens / reports) : null, byLane,
   };
 }
 
-const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** The Monday (UTC) of the ISO week holding `ms`, as YYYY-MM-DD. */
 export function isoWeekStart(ms: number): string {
   const d = new Date(ms), dow = (d.getUTCDay() + 6) % 7;
-  return utcDay(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - dow * DAY);
+  return utcDate(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - dow * DAY_MS);
 }
 
 /** Whether a session falls in a grant's hold: same grant, started at or after the hold, before its release. */
@@ -123,15 +117,15 @@ function inHold(s: HealthSession, holds: Map<string, GrantHold[]>): boolean {
 /** The pure aggregation behind `townHealth`. */
 export function healthOf(inp: HealthInputs, now = new Date()): TownHealth {
   const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const dayFrom = midnight - (HEALTH_DAYS - 1) * DAY;
-  const weekFrom = Date.parse(isoWeekStart(now.getTime())) - (HEALTH_WEEKS - 1) * 7 * DAY;
-  const from = Math.min(dayFrom, weekFrom), to = now.getTime(), since24 = to - DAY;
+  const dayFrom = midnight - (HEALTH_DAYS - 1) * DAY_MS;
+  const weekFrom = Date.parse(isoWeekStart(now.getTime())) - (HEALTH_WEEKS - 1) * 7 * DAY_MS;
+  const from = Math.min(dayFrom, weekFrom), to = now.getTime(), since24 = to - DAY_MS;
   const titles = new Map(inp.assignments.map((a) => [a.id, a]));
   const holds = new Map<string, GrantHold[]>();
   for (const h of inp.holds) { const l = holds.get(h.grantId) ?? []; l.push(h); holds.set(h.grantId, l); }
   const days = new Map<string, Acc>(), weeks = new Map<string, Acc>(), last = newAcc();
-  for (let t = dayFrom; t <= midnight; t += DAY) days.set(utcDay(t), newAcc());
-  for (let t = weekFrom; t <= midnight; t += 7 * DAY) weeks.set(utcDay(t), newAcc());
+  for (let t = dayFrom; t <= midnight; t += DAY_MS) days.set(utcDate(t), newAcc());
+  for (let t = weekFrom; t <= midnight; t += 7 * DAY_MS) weeks.set(utcDate(t), newAcc());
   const notCounted = { sessions: 0, tokens: 0 };
   for (const s of inp.sessions) {
     const at = Date.parse(s.endedAt ?? s.startedAt);
@@ -144,7 +138,7 @@ export function healthOf(inp: HealthInputs, now = new Date()): TownHealth {
     const paper = s.purpose === "manage" || s.purpose === "review" || (s.purpose === "work" && !!a && (KICKOFF.test(a.title) || CHECKPOINT.test(a.title)));
     const write = k.cacheWrite5m + k.cacheWrite1h;
     const overrun = inHold(s, holds);
-    const accs = [days.get(utcDay(at)), weeks.get(isoWeekStart(at)), at > since24 ? last : undefined].filter((x): x is Acc => !!x);
+    const accs = [days.get(utcDate(at)), weeks.get(isoWeekStart(at)), at > since24 ? last : undefined].filter((x): x is Acc => !!x);
     for (const acc of accs) {
       acc.sessions++; acc.tokens += tokens;
       if (paper) acc.paperwork += tokens;
@@ -185,10 +179,10 @@ export function grantHolds(world: World): GrantHold[] {
 
 /** This collective's town health now (see `healthOf`). */
 export function townHealth(world: World, now = new Date()): TownHealth {
-  const since = new Date(now.getTime() - 40 * DAY).toISOString();
+  const since = new Date(now.getTime() - 40 * DAY_MS).toISOString();
   const sessions = world.sessions.where("COALESCE(endedAt, startedAt) >= ?", [since]);
   const ids = new Set(sessions.map((s) => s.assignmentId).filter(Boolean));
-  const assignments = world.assignments.where("createdAt >= ?", [new Date(now.getTime() - 120 * DAY).toISOString()]).filter((a) => ids.has(a.id));
+  const assignments = world.assignments.where("createdAt >= ?", [new Date(now.getTime() - 120 * DAY_MS).toISOString()]).filter((a) => ids.has(a.id));
   const quiet = quietGrants(world, now);
   return {
     ...healthOf({ sessions, assignments, holds: grantHolds(world) }, now),

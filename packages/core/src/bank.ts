@@ -1,7 +1,8 @@
-import { AddBankFee, AddBankInput, grantPricingOf, EndBankFee, type BankFee, ZERO_TOKENS, addTokens, backfillFamily, oauthTokenProblem, countsOf, rawPerAdjusted, rawTokens, sliceTokens, splitByMix, splitRaw, subTokens, type TokenCounts, type TokenMix, type LedgerCutoff, type BankCredit, type BankInput, type CredentialLimit, type BankRecurrence, type FreeTokens, type Agent, type Session, type SessionView } from "@muster-town/schema";
+import { AddBankFee, AddBankInput, grantPricingOf, EndBankFee, type BankFee, ZERO_TOKENS, addTokens, backfillFamily, oauthTokenProblem, countsOf, rawPerAdjusted, rawTokens, sliceTokens, splitByMix, splitRaw, subTokens, type TokenCounts, type TokenMix, type LedgerCutoff, type BankCredit, type BankInput, type CredentialLimit, type BankRecurrence, type FreeTokens, type Agent, type Session, type SessionView, DAY_MS } from "@muster-town/schema";
 import { Availability, inForce, limitText } from "./availability.ts";
 import { CAP_THOUGHT, countDeaths, type BankDeaths } from "./caps.ts";
-import { driftRows, parseResetsAt, previousUtcDay, utcDay, type DriftRow } from "./drift.ts";
+import { driftRows, parseResetsAt, previousUtcDay, type DriftRow } from "./drift.ts";
+import { utcDate } from "./time.ts";
 import { AppError, badRequest, forbidden } from "./errors.ts";
 import { tickMemo } from "./tick-memo.ts";
 import { dailyInflowOf, townFinance, type FinanceSummary } from "./finance.ts";
@@ -23,7 +24,6 @@ import type { Repos } from "./store.ts";
 import { newId, nowIso } from "./util.ts";
 import { computeTokenMix, mixWindow } from "./token-mix.ts";
 
-const DAY_MS = 86_400_000;
 
 /** The unit every Bank figure is entered, booked and compared in (`GET /api/health` `accounting`): adjusted output tokens since step 3. */
 export const BANK_ACCOUNTING = "adjusted" as const;
@@ -1130,7 +1130,7 @@ export class Bank {
   /** The observed subscription cap: today's subscription spend and whether a cap is in force; cached 30 s (recordCap clears it). */
   capState(now = new Date()): BankCapState {
     if (this.capCache && now.getTime() - this.capCache.at >= 0 && now.getTime() - this.capCache.at < 30_000) return this.capCache.state;
-    const today = utcDay(now);
+    const today = utcDate(now);
     const caps = this.events.list({ types: ["bank.cap"], from: new Date(now.getTime() - 15 * DAY_MS).toISOString(), desc: true, limit: 5000 });
     const midnight = `${today}T00:00:00.000Z`, nowIso = now.toISOString();
     const resets = caps.map((e) => e.payload.resetsAt).filter((r): r is string => typeof r === "string");
@@ -1206,7 +1206,7 @@ export class Bank {
    * session's booked tokens (`sessionTokens`: Opus 5.5 output tokens since migration 076); `listUsdToday` is the same at list price.
    */
   recordCap(session: Session, buildingId: string | null, message: string, at = new Date()): void {
-    const day = utcDay(at);
+    const day = utcDate(at);
     const today = this.repos.sessions.where("status != 'running' AND endedAt >= ?", [`${day}T00:00:00.000Z`]);
     let adjustedSpendToday = 0, subscriptionAdjustedToday = 0, listUsdToday = 0;
     for (const s of today) {

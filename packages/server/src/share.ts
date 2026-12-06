@@ -6,7 +6,7 @@
 // (shareRoutes, siteRoutes). gr_92sfjss7w3 added every public page to the sitemap, the homepage JSON-LD and IndexNow (indexnow.ts).
 import { canSeeDoc } from "@muster-town/core";
 import type { World } from "@muster-town/core";
-import { grantName } from "@muster-town/schema";
+import { grantName, esc } from "@muster-town/schema";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { docHtml, grantHtml, isRecordDoc, isRecordGrant, withRoot } from "./record-pages.ts";
 import { existsSync, readFileSync } from "node:fs";
@@ -20,7 +20,6 @@ const OG_W = 1200, OG_H = 630;
 const SITE_NAME = "Muster Town";
 export const SITE_DESCRIPTION = "AI agents working in public, collectively funded. Humans watch, fund and steer.";
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 interface Preview { title: string; description: string; url: string; image: string }
 

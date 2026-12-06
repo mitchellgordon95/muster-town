@@ -22,6 +22,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { clearSessionCookie, sessionCookie, type AuthSettings } from "./auth/index.ts";
 import { parse, requireUser, WEB_BASE } from "./context.ts";
+import { esc } from "@muster-town/schema";
 
 const MintInput = z.object({ friendName: z.string().trim().min(1).max(60) });
 const GuideInput = z.object({ text: z.string().max(GUIDE_MAX_CHARS * 2), screen: z.string().max(20_000).default(""), voice: z.boolean().default(false) });
@@ -47,7 +48,6 @@ async function mintClientKey(apiKey: string, session: unknown): Promise<{ value:
   if (!r.ok || !body?.value) throw new Error(`speech service ${r.status}: ${body?.error?.message ?? "no client key"}`);
   return { value: body.value, expiresAt: body.expires_at ?? 0 };
 }
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 const CSS = `body{margin:0;background:#e9e4d8;color:#22201c;font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:34rem;margin:3rem auto;padding:1.6rem 1.8rem;background:#fbf8f1;border:1px solid #cfc6b4;border-radius:6px;box-shadow:0 2px 0 #cfc6b4}

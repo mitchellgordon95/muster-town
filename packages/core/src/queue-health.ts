@@ -16,6 +16,7 @@
  * view in the queue says nothing about time on card), so each median carries its own sample.
  */
 import type { AskType } from "@muster-town/schema";
+import { median, round } from "@muster-town/schema";
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 /** Read over this many days, like the other legible measures. */
@@ -70,12 +71,8 @@ export interface QueueHealth {
 
 const t = (iso: string) => Date.parse(iso);
 const isHuman = (by: string | null | undefined) => !!by && by.startsWith("us_");
-const round = (x: number, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
-function median(xs: number[]): Median {
-  if (!xs.length) return { median: null, sample: 0 };
-  const r = [...xs].sort((a, b) => a - b), n = r.length;
-  return { median: round(n % 2 ? r[(n - 1) / 2]! : (r[n / 2 - 1]! + r[n / 2]!) / 2), sample: n };
-}
+/** The median to 2 decimals with its sample size. */
+const medianOf = (xs: number[]): Median => ({ median: median(xs, 2), sample: xs.length });
 
 /** When and by whom a human decided the ask (a decide, or a retire by the deciding human); null when no human did. */
 function humanDecision(a: QueueAsk): { at: number; by: string } | null {
@@ -136,7 +133,7 @@ export function queueHealth(input: QueueHealthInput, now: Date): QueueHealth {
   }
   const byType: QueueHealth["byType"] = {};
   for (const [type, r] of [...per].sort(([x], [y]) => x.localeCompare(y))) {
-    byType[type] = { decisionHours: median(r.dec), minutesOnCard: median(r.card), firstSeenMinutes: median(r.first), lines: median(r.lines), questions: median(r.q) };
+    byType[type] = { decisionHours: medianOf(r.dec), minutesOnCard: medianOf(r.card), firstSeenMinutes: medianOf(r.first), lines: medianOf(r.lines), questions: medianOf(r.q) };
   }
 
   const inWindow = (iso: string) => t(iso) >= since && t(iso) <= end;
@@ -151,13 +148,13 @@ export function queueHealth(input: QueueHealthInput, now: Date): QueueHealth {
   const spent = funded.reduce((n, g) => n + Math.max(0, g.spent), 0);
   const live = input.grants.filter((g) => g.status === "funded" || g.status === "checkpoint");
   const heldNow = live.filter((g) => g.status === "checkpoint").length;
-  const perGrant = funded.length ? round(gates / funded.length) : null;
-  const budgetUsed = granted ? round(spent / granted) : null;
+  const perGrant = funded.length ? round(gates / funded.length, 2) : null;
+  const budgetUsed = granted ? round(spent / granted, 2) : null;
   return {
     at: now.toISOString(), windowDays: QUEUE_WINDOW_DAYS, byType,
     gates: {
       funded: funded.length, gates, perGrant,
-      heldNow, live: live.length, holdShareToday: live.length ? round(heldNow / live.length) : null,
+      heldNow, live: live.length, holdShareToday: live.length ? round(heldNow / live.length, 2) : null,
       granted, spent, budgetUsed,
       warning: perGrant !== null && budgetUsed !== null && perGrant < FEW_GATES_PER_GRANT && budgetUsed > HIGH_BUDGET_USED,
       thresholds: { fewGatesPerGrant: FEW_GATES_PER_GRANT, highBudgetUsed: HIGH_BUDGET_USED },

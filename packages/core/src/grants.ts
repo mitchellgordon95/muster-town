@@ -1,7 +1,7 @@
 import {
   type GrantEstimate, CloseGrantInput, CreateGrantInput, DecideGrantInput,
   StepSize, StopGrantInput, UpdateGrantInput, grantPricingOf, UpdateKeyResultInput, type GrantKeyResultInput, type CheckpointEvidence, type ReportKrEvidence, type ReportTopUp, krVerdict,
-  type Assignment, type Building, type Event, type Grant, type GrantHistoryEntry, type GrantStep, type GrantStepState, type GrantStatus, type GrantView, type KeyResult, type Session, type Stoplight, type TokenCounts, ZERO_TOKENS, addTokens, isJudgedKr, stoplightOf, GrantKeyResultInput as GrantKrInput, grantName, grantTitleOf,
+  type Assignment, type Building, type Event, type Grant, type GrantHistoryEntry, type GrantStep, type GrantStepState, type GrantStatus, type GrantView, type KeyResult, type Session, type Stoplight, type TokenCounts, ZERO_TOKENS, addTokens, isJudgedKr, stoplightOf, GrantKeyResultInput as GrantKrInput, grantName, grantTitleOf, commas, isOpenKr,
 } from "@muster-town/schema";
 import { needAtCheckpoint, onGrantEvent, retireAsks } from "./asks.ts";
 import { appendEntry, syncJob } from "./jobs.ts";
@@ -40,7 +40,6 @@ function holdAtTokens(g: Pick<Grant, "grantTokens" | "checkpointsDone">): number
 
 const LIVE: GrantStatus[] = ["funded", "checkpoint"];
 const TERMINAL: GrantStatus[] = ["closed", "rejected"];
-const isOpenKr = (k: KeyResult) => !k.archivedAt && !isJudgedKr(k.status);
 
 /** Why a goal-directed building is blocked (shown on GET /api/buildings/:id, the board and the decision queue). */
 
@@ -530,15 +529,15 @@ export class Grants {
     const sum = this.askOf(g.steps);
     const countered = counteredTokens(g);
     const priced = { ...g, askTokens: countered ?? sum };
-    const pricedAt = countered !== null && countered !== sum ? `; priced at ${fmt(sum)}` : "";
+    const pricedAt = countered !== null && countered !== sum ? `; priced at ${commas(sum)}` : "";
     // grants in flight (gr_bre43gflz9 step 3): a manager may still propose at the limit; the note says so (a countered one already counts)
     const inFlight = grantsInFlightAt(this.world, grantGoalOf(this.world, g));
     const atLimit = inFlight && inFlight.open - (g.status === "countered" ? 1 : 0) >= inFlight.limit
       ? `(goal ${inFlight.goalId} is at its grants-in-flight limit: ${inFlight.open} open of ${inFlight.limit}, ${inFlight.desks} desks × the town's grants in flight per desk)` : "";
     const noteNow = [note, atLimit].filter(Boolean).join(" ");
-    const next = this.save(priced, actor, { status: "proposed", estimate: this.estimateFor(priced) }, "propose", priced.askTokens, countered !== null ? `${noteNow ? `${noteNow} ` : ""}(the counter's ${fmt(countered)} tokens${pricedAt})`.trim() : noteNow);
-    this.event("grant.proposed", next, actor, `Proposal: ${grantName(next)} (${fmt(next.askTokens)} tokens${countered !== null ? `, the counter's${pricedAt}` : ""})`);
-    this.notifyFunders(next, actor, `${this.world.nameOf(next.proposedBy)} proposed "${grantName(next)}" for ${fmt(next.askTokens)} tokens${countered !== null ? ` (your counter${pricedAt})` : ""}. Fund, counter or reject it on the board.`);
+    const next = this.save(priced, actor, { status: "proposed", estimate: this.estimateFor(priced) }, "propose", priced.askTokens, countered !== null ? `${noteNow ? `${noteNow} ` : ""}(the counter's ${commas(countered)} tokens${pricedAt})`.trim() : noteNow);
+    this.event("grant.proposed", next, actor, `Proposal: ${grantName(next)} (${commas(next.askTokens)} tokens${countered !== null ? `, the counter's${pricedAt}` : ""})`);
+    this.notifyFunders(next, actor, `${this.world.nameOf(next.proposedBy)} proposed "${grantName(next)}" for ${commas(next.askTokens)} tokens${countered !== null ? ` (your counter${pricedAt})` : ""}. Fund, counter or reject it on the board.`);
     return this.view(next);
   }
 
@@ -570,7 +569,7 @@ export class Grants {
         // balance can't cover today is overdrawn and the grant's work waits its turn in the overdraft walk (free-tokens.ts)
         next = this.save(g, actor, { ...edits, status: "funded", grantTokens: tokens, checkpointsDone: passed(spent, tokens), fundedBy: actor ? holderOf(actor).id : "system", fundedWith, fundedAt: nowIso() }, "fund", tokens, inp.note, via);
         const from = fundedWith ? ` funded from ${this.world.bank.input(fundedWith)?.label ?? fundedWith}` : "";
-        this.event("grant.funded", next, actor, `Funded: ${grantName(next)} (${fmt(tokens)} tokens${from})${this.overdraftNote(next)}`, deck);
+        this.event("grant.funded", next, actor, `Funded: ${grantName(next)} (${commas(tokens)} tokens${from})${this.overdraftNote(next)}`, deck);
         // grant B (gr_b5fyqibfx2): funding runs the plan, step 1 straight onto the building queue; no manager kickoff session
         this.queueStep(next, 0, actor, undefined, inp.note);
         break;
@@ -603,12 +602,12 @@ export class Grants {
         // a running grant is adjusted too: its forecast's money ask arrives before the hold (docs/legible-delegation.md §7.3 point 4)
         this.requireStatus(g, ["checkpoint", "funded"], "adjusted");
         const tokens = inp.tokens ?? g.grantTokens ?? 0;
-        if (tokens <= spent) throw badRequest(`The grant has spent ${fmt(spent)} tokens: an adjusted grant must be more than that.`);
+        if (tokens <= spent) throw badRequest(`The grant has spent ${commas(spent)} tokens: an adjusted grant must be more than that.`);
         const checkpointsDone = tokens === g.grantTokens ? g.checkpointsDone : passed(spent, tokens);
         // the forecast stays, measured against the new ceiling
         const forecast = g.forecast ? { ...g.forecast, ceiling: tokens, overCeiling: g.forecast.projected > tokens, shortfall: Math.max(0, g.forecast.projected - tokens) } : g.forecast;
         next = this.save(g, actor, { ...edits, status: "funded", grantTokens: tokens, checkpointsDone, topUpTokens: null, whatTopUpBuys: "", forecast, needsTopUp: !!forecast?.overCeiling }, "adjust", tokens, inp.note, via);
-        this.event("grant.funded", next, actor, `Adjusted: ${grantName(next)} (${fmt(tokens)} tokens)${this.overdraftNote(next)}`, deck);
+        this.event("grant.funded", next, actor, `Adjusted: ${grantName(next)} (${commas(tokens)} tokens)${this.overdraftNote(next)}`, deck);
         break;
       }
       case "cut":
@@ -630,7 +629,7 @@ export class Grants {
   private overdraftNote(g: Grant): string {
     const o = freeTokens(this.world, grantGoalOf(this.world, g)).overdrafted?.find((x) => x.id === g.id);
     if (!o) return "";
-    return `; ${fmt(o.shortTokens)} tokens overdrawn, ${o.shortTokens >= o.tokens ? "its work waits" : "partly covered, it runs"} until the Bank can cover it`;
+    return `; ${commas(o.shortTokens)} tokens overdrawn, ${o.shortTokens >= o.tokens ? "its work waits" : "partly covered, it runs"} until the Bank can cover it`;
   }
 
   /**
@@ -648,7 +647,7 @@ export class Grants {
       .reduce((s, x) => s + Math.max(0, (x.grantTokens ?? 0) - this.spent(x.id)), 0);
     const can = this.world.bank.inputBalance(inputId) - owed;
     if (can < tokens) {
-      throw badRequest(`${inp.label} can pay ${fmt(Math.max(0, can))} more tokens${owed ? ` (after ${fmt(owed)} it owes other grants)` : ""}; this grant needs ${fmt(tokens)}. Fund fewer tokens or use another input.`);
+      throw badRequest(`${inp.label} can pay ${commas(Math.max(0, can))} more tokens${owed ? ` (after ${commas(owed)} it owes other grants)` : ""}; this grant needs ${commas(tokens)}. Fund fewer tokens or use another input.`);
     }
   }
 
@@ -696,7 +695,7 @@ export class Grants {
       const next = this.save(g, actor, { status: "closed", outcome: "stopped", closedAt: nowIso() }, "withdraw", null, why);
       for (const k of this.keyResultsOf(g.id).filter(isOpenKr)) this.world.keyResults.upsert({ ...k, archivedAt: nowIso(), statusNote: `grant ${g.id} withdrawn: ${why}`.slice(0, 2000), updatedAt: nowIso() });
       this.event("grant.closed", next, actor, `Withdrawn: ${grantName(next)}: ${why}`, { outcome: "stopped", withdrawn: true, note: why });
-      if (g.status !== "draft") this.notifyFunders(next, actor, `${actor ? this.world.nameOf(actor.id) : "The manager"} withdrew the proposal "${grantName(next)}" (${next.id}, ${fmt(next.askTokens)} tokens asked): ${why}`);
+      if (g.status !== "draft") this.notifyFunders(next, actor, `${actor ? this.world.nameOf(actor.id) : "The manager"} withdrew the proposal "${grantName(next)}" (${next.id}, ${commas(next.askTokens)} tokens asked): ${why}`);
       return this.view(next);
     });
   }
@@ -758,10 +757,10 @@ export class Grants {
       const unspentTokens = Math.max(0, grantTokens - spentTokens);
       const input = g.fundedWith ? this.world.bank.input(g.fundedWith) : undefined;
       const returnedTo = g.fundedWith ? "input" : "pool";
-      const returned = g.fundedWith ? `the unspent ${fmt(unspentTokens)} tokens stay on ${input?.label ?? g.fundedWith}` : `returned ${fmt(unspentTokens)} unspent tokens to the Bank as free tokens`;
+      const returned = g.fundedWith ? `the unspent ${commas(unspentTokens)} tokens stay on ${input?.label ?? g.fundedWith}` : `returned ${commas(unspentTokens)} unspent tokens to the Bank as free tokens`;
       this.world.transaction(() => {
         this.cancelQueued(g.id, reason);
-        const next = this.save(g, null, { status: "closed", outcome: "stopped", closedAt: nowIso() }, "close", unspentTokens, `Stopped: ${reason} (spent ${fmt(spentTokens)} of ${fmt(grantTokens)}; ${returned})`);
+        const next = this.save(g, null, { status: "closed", outcome: "stopped", closedAt: nowIso() }, "close", unspentTokens, `Stopped: ${reason} (spent ${commas(spentTokens)} of ${commas(grantTokens)}; ${returned})`);
         this.event("grant.closed", next, by ?? null, `Stopped: ${grantName(next)}: ${reason}; ${returned}`, { outcome: "stopped", reason, spentTokens, grantTokens, unspentTokens, returnedTo, fundedWith: g.fundedWith, ...this.estimateVsActual(next) });
         closed.push(next);
       });
@@ -814,10 +813,10 @@ export class Grants {
     const grantTokens = g.grantTokens ?? 0;
     const spentTokens = this.spent(g.id);
     const unspentTokens = Math.max(0, grantTokens - spentTokens);
-    const returned = `returned ${fmt(unspentTokens)} unspent tokens to the Bank`;
+    const returned = `returned ${commas(unspentTokens)} unspent tokens to the Bank`;
     return this.world.transaction(() => {
       const next = this.save(g, actor, { status: "closed", outcome: "done", closedAt: nowIso(), ...(input.reportId && { checkpointDocId: input.reportId }) }, "close", unspentTokens,
-        `${note} (spent ${fmt(spentTokens)} of ${fmt(grantTokens)}; ${returned})`);
+        `${note} (spent ${commas(spentTokens)} of ${commas(grantTokens)}; ${returned})`);
       // work still queued on it has no grant to run on: cancelled with the reason (a running session finishes and books)
       this.cancelQueued(g.id, "closed as done", "Grant closed");
       // decision 9 (1:1 mt_msnjkpgwdb): met when the evidence names a live check, else "met, unverified" (kr-evidence.ts)
@@ -834,7 +833,7 @@ export class Grants {
       // (docs/legible-delegation.md §8): funded on, for, closed at, what it bought
       shippedAtClose(this.world, next, input.shipped ?? []);
       closedLoopNotice(this.world, next, spentTokens);
-      this.notifyFunders(next, actor, `${human ? this.world.nameOf(actor.id) : "The manager"} closed the grant "${grantName(next)}" as done: ${note} It spent ${fmt(spentTokens)} of ${fmt(grantTokens)} tokens and ${returned}. Its key results are marked met; flip one to missed from the grant if it did not ship.`);
+      this.notifyFunders(next, actor, `${human ? this.world.nameOf(actor.id) : "The manager"} closed the grant "${grantName(next)}" as done: ${note} It spent ${commas(spentTokens)} of ${commas(grantTokens)} tokens and ${returned}. Its key results are marked met; flip one to missed from the grant if it did not ship.`);
       return this.view(next);
     });
   }
@@ -857,10 +856,10 @@ export class Grants {
       const pct = Math.round((spent / tokens) * 100);
       // the top-up line the forks filed since the last continue stays: it is what the card asks about (continue/adjust clear it)
       const next = this.save(g, null, { status: "checkpoint", checkpointsDone: [...g.checkpointsDone, ...crossed].sort() }, "checkpoint", spent,
-        `Spend reached its ceiling: ${fmt(spent)} of ${fmt(tokens)} tokens (${pct}%). New sessions on it are held until a human decides.`);
-      const hold = this.world.events.append({ type: "grant.checkpoint", buildingId, text: `Checkpoint at ${fmt(at)} tokens: ${grantName(g)} (${fmt(spent)} / ${fmt(tokens)} tokens)`, payload: { grantId: g.id, status: next.status, holdAtTokens: at, fraction: 1, spentTokens: spent, grantTokens: tokens } });
+        `Spend reached its ceiling: ${commas(spent)} of ${commas(tokens)} tokens (${pct}%). New sessions on it are held until a human decides.`);
+      const hold = this.world.events.append({ type: "grant.checkpoint", buildingId, text: `Checkpoint at ${commas(at)} tokens: ${grantName(g)} (${commas(spent)} / ${commas(tokens)} tokens)`, payload: { grantId: g.id, status: next.status, holdAtTokens: at, fraction: 1, spentTokens: spent, grantTokens: tokens } });
       needAtCheckpoint(this.world, next, spent);
-      this.notifyFunders(next, null, `"${grantName(g)}" reached its ceiling (${fmt(spent)} of ${fmt(tokens)} tokens spent): new sessions on it are held. Its checkpoint card shows its reports and key-result evidence; adjust or cut it in the decision queue.`);
+      this.notifyFunders(next, null, `"${grantName(g)}" reached its ceiling (${commas(spent)} of ${commas(tokens)} tokens spent): new sessions on it are held. Its checkpoint card shows its reports and key-result evidence; adjust or cut it in the decision queue.`);
       held.push(next);
     }
     return held;
@@ -1033,7 +1032,6 @@ function passed(spent: number, tokens: number): number[] {
   return spent >= tokens ? [HOLD_FULL] : [];
 }
 
-const fmt = (n: number) => n.toLocaleString("en-US");
 
 /**
  * The tokens a human's counter named, while the grant is countered and that counter is the latest decision since it was

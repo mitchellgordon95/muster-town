@@ -1,6 +1,6 @@
 import { isJudgedKr,
   CreateGoalInput, DecideGoalProposalInput, ProposeGoalInput, ROOT_GOAL_ID, RetireGoalInput, UpdateGoalInput,
-  Event, type Agent, type Building, type Goal, type GoalFunding, type GoalProposal, type KeyResult,
+  Event, type Agent, type Building, type Goal, type GoalFunding, type GoalProposal, type KeyResult, clip, isOpenKr,
 } from "@muster-town/schema";
 import { answererOf } from "./chain-of-command.ts";
 import { retireAsks } from "./asks.ts";
@@ -32,7 +32,6 @@ export interface GoalNode extends Goal {
 /** A proposal as the API returns it: flagged when it reaches outside the proposing building's subtree. */
 export type GoalProposalView = GoalProposal & { proposedByName: string; outsideScope: boolean };
 
-const isOpenKr = (k: KeyResult) => !k.archivedAt && !isJudgedKr(k.status);
 
 /**
  * The town goal tree (docs/goals.md, build step 1): one root (the town goal), any goal may have child goals, key results
@@ -738,4 +737,3 @@ export class Goals {
   }
 }
 
-const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);

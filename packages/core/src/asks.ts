@@ -12,7 +12,7 @@
  */
 import {
   askStructure, askWarnings, clipWords, grantName, grantPricingOf, kTokens, nameWithin, vetAsk, withoutEllipsis, Ask, AskCardInput, type AccessRequest, type Agent, type AskBranch, type AskClaim, type AskTargetKind,
-  type AskType, type CalibrationProposal, type CaptainRequest, type Doc, type Event, type Grant, type Schedule, type StepSize,
+  type AskType, type CalibrationProposal, type CaptainRequest, type Doc, type Event, type Grant, type Schedule, type StepSize, oneLine, commas,
 } from "@muster-town/schema";
 import { AppError, badRequest, forbidden } from "./errors.ts";
 import { queueClaimChecks } from "./ask-checks.ts";
@@ -32,8 +32,6 @@ import { stamp, utcDate } from "./time.ts";
 import { newId, nowIso } from "./util.ts";
 import type { World } from "./world.ts";
 
-const fmt = (n: number) => n.toLocaleString("en-US");
-const oneLine = (s: string, max = 160) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 const LIVE_ASK = "status IN ('open', 'deferred')";
 
 /** The human behind an act, for `retireAsks`: the user id of a human's avatar; false for an agent or the system. */
@@ -386,7 +384,7 @@ function needForProposal(world: World, g: Grant): Need | null {
   const e = fileNeed(world, {
     need: "proposal", targetKind: "grant", targetId: g.id, type: "money", branches: PROPOSAL_BRANCHES,
     id: `en_${g.id}_need${g.history.length}`, jobId: `jb_${g.id}`, authorKind: "code", authorId: g.proposedBy,
-    note: `Grant ${g.id} "${grantName(g)}" wants funding: ${fmt(g.askTokens)} tokens, ${g.steps.length} step${g.steps.length === 1 ? "" : "s"}.`,
+    note: `Grant ${g.id} "${grantName(g)}" wants funding: ${commas(g.askTokens)} tokens, ${g.steps.length} step${g.steps.length === 1 ? "" : "s"}.`,
     body: [
       countered ? `The human countered it at ${stamp(countered)}; this is the revised plan.` : "A new proposal: no human has decided on it before.",
       `Objective: ${g.objective}`,
@@ -698,8 +696,8 @@ function gateFacts(world: World, g: Grant, o: { spent: number; report?: Doc | nu
   const funded = g.history.find((h) => h.action === "fund");
   const since = [...g.history].reverse().find((h) => h.action === "adjust" || h.action === "continue");
   const prior = [
-    `You funded this at ${fmt(funded?.tokens ?? g.askTokens)} tokens on ${utcDate(funded?.at ?? g.fundedAt ?? g.createdAt)}.`,
-    since ? (since.action === "adjust" ? `You last adjusted it to ${fmt(since.tokens ?? ceiling)} tokens on ${utcDate(since.at)}.` : `You last continued it on ${utcDate(since.at)}.`) : "",
+    `You funded this at ${commas(funded?.tokens ?? g.askTokens)} tokens on ${utcDate(funded?.at ?? g.fundedAt ?? g.createdAt)}.`,
+    since ? (since.action === "adjust" ? `You last adjusted it to ${commas(since.tokens ?? ceiling)} tokens on ${utcDate(since.at)}.` : `You last continued it on ${utcDate(since.at)}.`) : "",
   ];
   // steps done and left, by size
   const states = world.grantDesk.stepStates(g);
@@ -718,30 +716,30 @@ function gateFacts(world: World, g: Grant, o: { spent: number; report?: Doc | nu
   const flightReport = flight ? stepReport(world, g, flight.index) : null;
   const flightLine = flight ? [
     `Step ${flight.index + 1} is in flight${flightReport ? `: "${withoutEllipsis(flightReport.title)}"` : ""}.`,
-    `It has spent ${fmt(flight.spent)} tokens against its ${fmt(flight.price)}-token size, so it is priced at what is left of it, not its full size.`,
+    `It has spent ${commas(flight.spent)} tokens against its ${commas(flight.price)}-token size, so it is priced at what is left of it, not its full size.`,
   ].join(" ") : "";
   const need = leftExpected !== null ? Math.max(0, Math.round(o.spent + leftExpected - ceiling)) : g.topUpTokens ?? 0;
   const raise = need ? roundUpToStep(need, table) : 0;
   const projection = f && leftExpected !== null ? [
-    `At what its steps have left, it is projected to spend ${fmt(Math.round(o.spent + leftExpected))} tokens in all.`,
-    need ? `That is ${fmt(need)} tokens past the ceiling.` : "That is within the ceiling.",
+    `At what its steps have left, it is projected to spend ${commas(Math.round(o.spent + leftExpected))} tokens in all.`,
+    need ? `That is ${commas(need)} tokens past the ceiling.` : "That is within the ceiling.",
   ] : [];
   const verdict = report?.verdict ?? null;
   const who = managerAgentOf(world, world.buildings.get(g.buildingId))?.name ?? "The town";
   const recommendation = verdict === "stop" || verdict === "pivot" ? `${who} recommends cut: the latest step report says ${verdict}.`
-    : raise ? `${who} recommends adjust by ${fmt(raise)} tokens.`
+    : raise ? `${who} recommends adjust by ${commas(raise)} tokens.`
     : f && !leftSizes.length ? `${who} recommends cut: every step is done.`
     : "";
   const body = [
     ...prior,
-    `It has spent ${fmt(o.spent)} of its ${fmt(ceiling)}-token ceiling. New sessions on it wait for you.`,
+    `It has spent ${commas(o.spent)} of its ${commas(ceiling)}-token ceiling. New sessions on it wait for you.`,
     ...steps, flightLine, ...projection,
-    raise ? `If you adjust by ${fmt(raise)}: the ceiling becomes ${fmt(ceiling + raise)} tokens, and the work runs on.` : "If you adjust: the ceiling rises by what you give, and the work runs on.",
+    raise ? `If you adjust by ${commas(raise)}: the ceiling becomes ${commas(ceiling + raise)} tokens, and the work runs on.` : "If you adjust: the ceiling rises by what you give, and the work runs on.",
     "If you cut: the grant closes at what it spent, and nothing more runs on it.",
   ].filter(Boolean).join("\n");
   const reportLine = report ? `The latest step report is ${report.id}, "${withoutEllipsis(report.title)}". ${verdict ? `Its verdict is ${verdict}.` : "It gave no verdict."}` : "";
-  const topUp = g.topUpTokens && g.whatTopUpBuys.trim() ? `The forks say ${fmt(g.topUpTokens)} more tokens finish it: ${oneLine(g.whatTopUpBuys, 300)}` : "";
-  const note = `Grant ${g.id} ${quotedGrantName(g)} reached its gate: it is held at its ${fmt(ceiling)}-token ceiling.`;
+  const topUp = g.topUpTokens && g.whatTopUpBuys.trim() ? `The forks say ${commas(g.topUpTokens)} more tokens finish it: ${oneLine(g.whatTopUpBuys, 300)}` : "";
+  const note = `Grant ${g.id} ${quotedGrantName(g)} reached its gate: it is held at its ${commas(ceiling)}-token ceiling.`;
   return { note, body: [body, recommendation ? `Suggested: ${recommendation}` : "", reportLine, topUp].filter(Boolean).join("\n") };
 }
 

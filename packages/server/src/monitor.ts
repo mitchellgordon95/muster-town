@@ -16,6 +16,7 @@ import { monitorEventLoopDelay, type IntervalHistogram } from "node:perf_hooks";
 import { FRESH_TOWN, type BackupView } from "./backup/index.ts";
 import { readLastBoot, type LastBoot } from "./capacity.ts";
 import type { DeployView } from "./deploy-watch.ts";
+import { HOUR_MS } from "@muster-town/schema";
 
 type Level = "yellow" | "red";
 
@@ -59,7 +60,6 @@ const SAMPLE_MS = 60_000;
 export const CLEAR_AFTER = 5;
 /** a key that stays red re-alerts (event + FYI update) at most this often (6 h: hourly texts about one stuck alert were spam, Mitchell 10-30) */
 export const REALERT_MS = 6 * 60 * 60_000;
-const HOUR_MS = 60 * 60_000;
 /** a gap between samples longer than this writes a "monitor gap" event when sampling resumes */
 const GAP_MS = 5 * 60_000;
 const MIN = 60_000;

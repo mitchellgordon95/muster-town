@@ -3,7 +3,7 @@
  * including TOWN_HALL_FIXTURES, copied here because the web bundle can't import core); lots are packed
  * side by side around the Town Hall so the mock map stays compact. Core owns the real layout.
  */
-import { BANK_FIXTURES, BANK_LOT, BULLETIN_PLACE, TILE, WALKABLE, bankPlaces } from "@muster-town/schema";
+import { BANK_FIXTURES, BANK_LOT, BULLETIN_PLACE, TILE, WALKABLE, bankPlaces, labSize } from "@muster-town/schema";
 import type { Agent, Building, Place } from "@muster-town/schema";
 import type { Grid } from "../api";
 
@@ -28,11 +28,6 @@ const F = {
   plant: { x: 15, y: 1 },
 };
 const HALL = { w: 17, h: 11 }, GAP = 4, MARGIN = 3;
-function labSize(headcount: number) {
-  const n = Math.max(1, headcount);
-  const cols = Math.min(3, n), rows = Math.ceil(n / cols);
-  return { w: Math.max(cols * 4 + 3, 13), h: rows * 3 + 6 };
-}
 
 export function computeLayout(buildings: Building[], agents: Agent[]): Layout {
   const hall = buildings.find((b) => b.kind === "town-hall");

@@ -2,7 +2,7 @@
  * Persona, world rules, and task prompts for every kind of session. Keep them tight.
  * Lives in core so the server can brief desks (`composeWorkBrief`) and the runtime can brief in-process sessions.
  */
-import { grantName, ASK_CONTRACT_LINES, ASK_LINT_RULES, grantPricingOf, type Agent, type Assignment, type Building, type DeskBrief, type DeskWorkspace, type Doc, type Event, type GrantView, type KeyResult, type Meeting, type RepoMode, type Town, type Workspace } from "@muster-town/schema";
+import { grantName, ASK_CONTRACT_LINES, ASK_LINT_RULES, grantPricingOf, type Agent, type Assignment, type Building, type DeskBrief, type DeskWorkspace, type Doc, type Event, type GrantView, type KeyResult, type Meeting, type RepoMode, type Town, type Workspace, commas } from "@muster-town/schema";
 import { intrayCounts, intrayOf, isEntry, managerQueue, type QueueItem } from "./domain.ts";
 import { mainRedLine } from "./main-fix.ts";
 import { currentSlide, decisionOutcomes, decisionTarget, previousMeeting, type DecisionOutcome } from "./meetings.ts";
@@ -219,9 +219,8 @@ export function townBoardBlock(world: World, limit = 10): string {
   return `Town-wide FYIs (the Town Hall board; they apply in every building):\n${docs.map((d) => `### ${d.title} (${d.id})\n${trunc(d.body.trim(), each)}`).join("\n\n")}`;
 }
 
-const tok = (n: number) => n.toLocaleString("en-US");
 /** The step-size table as one line for a prompt: "S 50,000, M 150,000, L 400,000". */
-const sizesLine = (world: World) => { const t = grantPricingOf(world.town.get()).stepSizes; return `S ${tok(t.S)}, M ${tok(t.M)}, L ${tok(t.L)}`; };
+const sizesLine = (world: World) => { const t = grantPricingOf(world.town.get()).stepSizes; return `S ${commas(t.S)}, M ${commas(t.M)}, L ${commas(t.L)}`; };
 
 /** The ideas an explorer may turn into a grant: open key results dropped when key results merged into grants (migration 069). */
 const DROPPED_KR_NOTE = "dropped when key results merged into grants";
@@ -239,7 +238,7 @@ export function keyResultsBlock(world: World, building: Building, assignment?: A
   const at = tree.attachmentOf(building);
   const krLine = (k: KeyResult, indent: string) => `${indent}- ${k.id} [${k.status}${k.due ? `, due ${k.due}` : ""}${k.underReviewSince ? ", under review" : ""}] ${oneLine(k.text, 160)} (how to check: ${oneLine(k.howToCheck, 160)})`;
   const grantLines = (g: GrantView, indent: string) => [
-    `${indent}- grant ${g.id} "${grantName(g)}" (${g.status === "checkpoint" ? "at checkpoint: its sessions are held" : g.status === "funded" ? "funded" : `${g.status}: a human decides it in the decision queue`}; ${g.grantTokens ? `${tok(g.spentTokens)} / ${tok(g.grantTokens)} tokens` : `asks ${tok(g.askTokens)} tokens`}). Its key results:`,
+    `${indent}- grant ${g.id} "${grantName(g)}" (${g.status === "checkpoint" ? "at checkpoint: its sessions are held" : g.status === "funded" ? "funded" : `${g.status}: a human decides it in the decision queue`}; ${g.grantTokens ? `${commas(g.spentTokens)} / ${commas(g.grantTokens)} tokens` : `asks ${commas(g.askTokens)} tokens`}). Its key results:`,
     ...g.keyResults.filter((k) => !k.archivedAt).map((k) => krLine(k, `${indent}    `)),
   ];
   const all = [...board.grants, ...board.proposals];
@@ -269,7 +268,7 @@ export function keyResultsBlock(world: World, building: Building, assignment?: A
   return `Goals and grants (this building is goal-directed: every session runs in a lane, grant, exploration or directed):
 ${attached}
 ${lines.join("\n")}${ideas.length ? `\nIdeas left from the old goal key results (dropped when key results merged into grants; a grant proposal can take one up): ${ideas.map((k) => `"${oneLine(k.text, 120)}"`).join("; ")}` : ""}
-Exploration today: ${tok(board.exploration.spentTodayTokens)} tokens (no allowance: held only when no tokens are free under the goal${board.exploration.cap ? ` or the cap of ${tok(board.exploration.cap.tokensPerDay)} / day from the desks of goal ${board.exploration.cap.goalId} is reached, ${tok(board.exploration.cap.spentTodayTokens)} used` : ""}). Free tokens under the goal: ${tok(board.exploration.freeTokens)}. Directed today: ${tok(board.directed.spentTodayTokens)} tokens (a human asked; never held for money).${lane ? `\n${lane}` : ""}`;
+Exploration today: ${commas(board.exploration.spentTodayTokens)} tokens (no allowance: held only when no tokens are free under the goal${board.exploration.cap ? ` or the cap of ${commas(board.exploration.cap.tokensPerDay)} / day from the desks of goal ${board.exploration.cap.goalId} is reached, ${commas(board.exploration.cap.spentTodayTokens)} used` : ""}). Free tokens under the goal: ${commas(board.exploration.freeTokens)}. Directed today: ${commas(board.directed.spentTodayTokens)} tokens (a human asked; never held for money).${lane ? `\n${lane}` : ""}`;
 }
 
 /**
@@ -286,10 +285,10 @@ export function explorerBrief(world: World, building: Building, assignment: Assi
   const day = new Date(Date.now() - 24 * 3600_000).toISOString();
   const recent = world.events.list({ buildingId: building.id, from: day, types: ["doc.decision", "assignment.status", "exploration.proposed", "exploration.closed"], desc: true, limit: 12 });
   return [
-    `This session: exploration. The town's explore tick reserved ${tok(r?.tokens ?? 0)} tokens (${assignment.reservationId}) under goal ${at} because a desk here was idle and tokens were free. Your sessions draw on that chunk; you are asked to wrap up at ${Math.round(EXPLORE_CEILING_SHARE * 100)}% of it, and what you don't spend returns.`,
+    `This session: exploration. The town's explore tick reserved ${commas(r?.tokens ?? 0)} tokens (${assignment.reservationId}) under goal ${at} because a desk here was idle and tokens were free. Your sessions draw on that chunk; you are asked to wrap up at ${Math.round(EXPLORE_CEILING_SHARE * 100)}% of it, and what you don't spend returns.`,
     `Pick ONE direction under the goal (the goal, its grants and their key results above, and the ideas left from the old goal key results; don't duplicate an open proposal), investigate it this session (the live town, the code, the web), and end with ONE grant proposal: \`propose_grant\` with goalId (this goal or one under it), keyResults (1-5, each text, howToCheck and a due date: what a human checks in the live town to call the work done), steps (1-5, each title, size S, M or L (${sizesLine(world)} adjusted tokens; no XL: split a bigger step) and description: one session of work; funding queues step 1 and each step's report the next), title (3-8 words: the name every card and row uses), objective, approach and stopCondition (the ask is the sum of the sizes, computed by the town); your findings doc in findingsDocIds. It goes straight to the decision queue and credits ${building.name}. If nothing is worth a grant, propose nothing and say why in a short report. Then \`submit_report\` (verdict stop).`,
     shipped.length ? `What the building shipped lately: ${shipped.map((n) => `"${oneLine(n.title, 100)}" (${n.createdAt.slice(0, 10)})`).join("; ")}.` : "The building has shipped nothing yet.",
-    open.length ? `Open proposals under this goal: ${open.map((g) => `${g.id} "${grantName(g)}" (${g.status}, asks ${tok(g.askTokens)})`).join("; ")}.` : "No proposal is open under this goal.",
+    open.length ? `Open proposals under this goal: ${open.map((g) => `${g.id} "${grantName(g)}" (${g.status}, asks ${commas(g.askTokens)})`).join("; ")}.` : "No proposal is open under this goal.",
     recent.length ? `The building's last day: ${recent.map((e) => `${stamp(e.ts)} ${oneLine(e.text, 120)}`).join(" · ")}` : "",
   ].filter(Boolean).join("\n");
 }
@@ -393,7 +392,7 @@ function managerIntrayRows(world: World, building: Building, managerId: string, 
   return `## Your in-tray (you work it; ${world.captainName()} doesn't see these reports)
 ${rows.length ? rows.join("\n") : "(empty)"}
 
-${world.repoMode() === "muster" ? `${liveLine(world, now)}. ` : ""}Spend today by lane: exploration ${tok(lanes.exploration.spentTodayTokens)} tokens (free under your goal: ${tok(lanes.exploration.freeTokens)}), directed ${tok(lanes.directed.spentTodayTokens)} tokens.`;
+${world.repoMode() === "muster" ? `${liveLine(world, now)}. ` : ""}Spend today by lane: exploration ${commas(lanes.exploration.spentTodayTokens)} tokens (free under your goal: ${commas(lanes.exploration.freeTokens)}), directed ${commas(lanes.directed.spentTodayTokens)} tokens.`;
 }
 
 /**

@@ -10,6 +10,7 @@
 import type { DeskSize } from "@muster-town/core";
 import type { LineSink } from "./backend.ts";
 import { shq, type SandboxApi, type SandboxInfo } from "./sandbox.ts";
+import { sleep } from "@muster-town/schema";
 
 interface FlyOptions {
   app: string;
@@ -38,7 +39,6 @@ interface ExecResult { stdout: string; stderr: string; exit_code: number; exit_s
 export const flyMachineName = (name: string) => name.toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 60);
 export const flyVolumeName = (name: string) => name.toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(-30);
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 /** Most log bytes one poll reads (Fly caps exec output; the exit marker must never be what gets cut off). */
 export const POLL_CHUNK = 64 * 1024;

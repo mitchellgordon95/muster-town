@@ -17,6 +17,7 @@ import { appendEntry, hasJob, jobOf, type Entry } from "./jobs.ts";
 import { DIRECTED } from "./lanes.ts";
 import { nowIso } from "./util.ts";
 import type { World } from "./world.ts";
+import { firstLineOf } from "@muster-town/schema";
 
 /**
  * A human wrote, edited, moved, marked or removed a key result (`kr.created` / `kr.updated` / `kr.deleted`): one human
@@ -128,7 +129,7 @@ export function relayWake(world: World, from: Agent, told: Event): Assignment | 
     // work routing step 2: a forking manager reads it in its in-tray (team-lead session), not as a fork's job
     const human = world.nameOf(origin.userId);
     return messageEntry(world, home, told, {
-      rule: "relay", userId: origin.userId, title: `Message from ${human} (via ${from.name}): ${firstLine(p.text)}`,
+      rule: "relay", userId: origin.userId, title: `Message from ${human} (via ${from.name}): ${firstLineOf(p.text, 80)}`,
       body: `${from.name} (id ${from.id}) told ${to.name} something that traces to ${human} (${origin.hops} hop${origin.hops === 1 ? "" : "s"} from them):\n\n${p.text}\n\nReply to ${from.name} with \`tell\` (id ${from.id}) if it asks for an answer.`,
     });
   }
@@ -169,7 +170,6 @@ export function interruptNow(world: World, agentId: string, text: string, from: 
 /** Whether an item with `key` in its description was already written for the agent (a replay or double delivery). */
 const already = (world: World, agentId: string, key: string) => !!world.assignments.first("agentId = ? AND description LIKE ?", [agentId, `%${key}%`]);
 
-const firstLine = (s: string, n = 80) => { const f = s.trim().split("\n")[0].trim(); return f.length > n ? f.slice(0, n - 1) + "…" : f; };
 
 type StepFiveWake = { kind: "interrupt"; agentId: string } | { kind: "assignment"; agentId: string; assignment: Assignment } | { kind: "entry"; agentId: string; entry: Entry } | null;
 
@@ -197,7 +197,7 @@ export function requestAnswerWake(world: World, request: Doc, reply: Doc, done: 
     const asked = request.assignmentId ? world.assignments.get(request.assignmentId) : undefined;
     const entry = messageEntry(world, home, done, {
       rule: "request-answer", userId: reply.authorId, jobId: asked ? jobOf(asked).id : null,
-      title: `Answer to ${to.name}'s request ${firstLine(request.title, 60)}: ${firstLine(reply.body)}`,
+      title: `Answer to ${to.name}'s request ${firstLineOf(request.title, 60)}: ${firstLineOf(reply.body, 80)}`,
       body: `${text}\n\nPick up what waited on it.`,
     });
     return entry ? { kind: "entry", agentId: to.id, entry } : null;
@@ -211,7 +211,7 @@ export function requestAnswerWake(world: World, request: Doc, reply: Doc, done: 
       agentId: to.id, createdBy: { kind: "user", id: reply.authorId }, front: true, fromAssignmentId: forkWork?.id ?? null,
       origin: { userId: reply.authorId, via: reply.id, hops: 0, at: reply.createdAt },
       laneOverride: { ...DIRECTED, sourceId: reply.id },
-      title: `Answer to ${to.name}'s request ${firstLine(request.title, 60)}: ${firstLine(reply.body)}`,
+      title: `Answer to ${to.name}'s request ${firstLineOf(request.title, 60)}: ${firstLineOf(reply.body, 80)}`,
       description: `${text}\n\n${to.name} asked for it and has retired (forks live for one session): pick up the work that waited on it.\n\n(${key})`,
     });
     return { kind: "assignment", agentId: assignment.agentId, assignment };
@@ -227,7 +227,7 @@ export function requestAnswerWake(world: World, request: Doc, reply: Doc, done: 
     agentId: to.id, createdBy: { kind: "user", id: reply.authorId }, front: true,
     origin: { userId: reply.authorId, via: reply.id, hops: 0, at: reply.createdAt },
     laneOverride: { ...DIRECTED, sourceId: reply.id },
-    title: `Answer to your request ${firstLine(request.title, 60)}: ${firstLine(reply.body)}`,
+    title: `Answer to your request ${firstLineOf(request.title, 60)}: ${firstLineOf(reply.body, 80)}`,
     description: `${text}\n\nPick up the work that waited on it.\n\n(${key})`,
   });
   return { kind: "assignment", agentId: to.id, assignment };
@@ -269,7 +269,7 @@ export function decisionWakes(world: World, decided: Event): StepFiveWake[] {
       laneOverride: d.lane
         ? { lane: d.lane as Assignment["lane"], grantId: (d.grantId as string) ?? null, gap: (d.gap as string) ?? null, sourceId: (d.sourceId as string) ?? m.id }
         : { lane: a.lane, grantId: a.grantId, gap: a.gap, sourceId: a.sourceId },
-      title: `Amended in meeting: ${firstLine(String(d.text), 100)}`,
+      title: `Amended in meeting: ${firstLineOf(String(d.text), 100)}`,
       description: `${text}\n\nYour session for it is not running; this carries the amended work.\n\n(${key})`,
     });
     out.push({ kind: "assignment", agentId: to.id, assignment });
@@ -296,7 +296,7 @@ export function decisionEntries(world: World, decided: Event): Entry[] {
     const text = String(d.text ?? "");
     const e = appendEntry(world, {
       id: `en_ev${decided.id}_d${i + 1}`, jobId, authorKind: human ? "human" : "manager", authorId: human ?? m.facilitatorId ?? "system", level: answer({ kind: "meeting-decision" }).level,
-      note: firstLine(text, 200), body: text, assignmentId: a?.id ?? null, createdAt: decided.ts,
+      note: firstLineOf(text, 200), body: text, assignmentId: a?.id ?? null, createdAt: decided.ts,
       moved: { kind: "meeting-decision", meetingId: m.id, ...(d.supersedes !== undefined ? { supersedes: d.supersedes } : {}) },
     });
     if (e) out.push(e);
@@ -331,7 +331,7 @@ export function mentionWake(world: World, by: Agent, mentioned: Event, where: st
   const home = forkingManagerHome(world, to);
   if (home) {
     return messageEntry(world, home, mentioned, {
-      rule: "mention", userId: origin.userId, title: `${MENTION_PREFIX}${by.name}${by.kind === "human" ? "" : ` for ${human}`}: ${firstLine(mentioned.text.replace(/^.*? mentioned you in /, ""))}`,
+      rule: "mention", userId: origin.userId, title: `${MENTION_PREFIX}${by.name}${by.kind === "human" ? "" : ` for ${human}`}: ${firstLineOf(mentioned.text.replace(/^.*? mentioned you in /, ""), 80)}`,
       body: `${by.name} mentioned ${to.name} in ${where}${at}; it traces to ${human}:\n\n${mentioned.text}\n\nReply to ${by.name} with \`tell\` (id ${by.id}) if it asks for an answer.`,
     });
   }
@@ -349,7 +349,7 @@ export function mentionWake(world: World, by: Agent, mentioned: Event, where: st
   return createAssignment(world, {
     agentId: to.id, createdBy: by.kind === "human" && by.ownerUserId ? { kind: "user", id: by.ownerUserId } : { kind: "agent", id: by.id }, front: true, origin,
     laneOverride: { ...DIRECTED, sourceId: origin.via },
-    title: `${MENTION_PREFIX}${by.name}${by.kind === "human" ? "" : ` for ${human}`}: ${firstLine(mentioned.text.replace(/^.*? mentioned you in /, ""))}`,
+    title: `${MENTION_PREFIX}${by.name}${by.kind === "human" ? "" : ` for ${human}`}: ${firstLineOf(mentioned.text.replace(/^.*? mentioned you in /, ""), 80)}`,
     description: `${by.name} mentioned you in ${where}${at}:\n\n${mentioned.text}${tail}`,
   });
 }

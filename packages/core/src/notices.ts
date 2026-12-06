@@ -7,14 +7,12 @@
  * `gate` is a grant's step gate: a step report whose forecast is within the ceiling (`fileForecast`, grant-forecast.ts;
  * past it the forecast is recorded on the grant and its events, and asks nothing: the hold at the ceiling is the only gate). Nothing here asks or decides anything.
  */
-import { grantName, NoticeKind, Notice, ROOT_GOAL_ID, type FeedNotice, type Assignment, type Grant, type KeyResult } from "@muster-town/schema";
+import { grantName, NoticeKind, Notice, ROOT_GOAL_ID, type FeedNotice, type Assignment, type Grant, type KeyResult, oneLine, commas } from "@muster-town/schema";
 import { badRequest } from "./errors.ts";
 import { utcDate } from "./time.ts";
 import { newId, nowIso } from "./util.ts";
 import type { World } from "./world.ts";
 
-const fmt = (n: number) => n.toLocaleString("en-US");
-const oneLine = (s: string, max = 400) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 const MEDIA = /^\/api\/media\/(mf_[a-z0-9]+)(?:\.[a-z0-9]+)?$/;
 /** A picture's media id when it is an upload (`/api/media/mf_….png`), else its src as given; null when none. */
 const pictureOf = (src: string | undefined) => (src ? MEDIA.exec(src)?.[1] ?? src : null);
@@ -76,7 +74,7 @@ function withItems(world: World, n: Notice): FeedNotice {
  * differs from what is spent (the last step's projection is its spend).
  */
 export function gateTitle(name: string, done: number, steps: number, spent: number, ceiling: number, projected: number): string {
-  return `${name}: step ${done} of ${steps} done, ${fmt(spent)} of ${fmt(ceiling)} spent${projected !== spent ? `, projected ${fmt(projected)}` : ""}`;
+  return `${name}: step ${done} of ${steps} done, ${commas(spent)} of ${commas(ceiling)} spent${projected !== spent ? `, projected ${commas(projected)}` : ""}`;
 }
 
 /** The line under a human's request closed: what the request's task was (a `requestDone` notice's body). */
@@ -143,7 +141,7 @@ export function shippedAtClose(world: World, g: Grant, items: ShippedItem[]): No
   if (!items.length || noticesOn(world, "shipped", g.id).length) return [];
   const goalId = g.goalId ?? goalOfBuilding(world, g.buildingId);
   return items.map((it) => fileNotice(world, {
-    kind: "shipped", buildingId: g.buildingId, goalId, title: oneLine(it.title, 200), body: oneLine(it.whatYoudSee), picture: pictureOf(it.picture ?? undefined), refs: [g.id],
+    kind: "shipped", buildingId: g.buildingId, goalId, title: oneLine(it.title, 200), body: oneLine(it.whatYoudSee, 400), picture: pictureOf(it.picture ?? undefined), refs: [g.id],
   }));
 }
 
@@ -156,7 +154,7 @@ export function closedLoopNotice(world: World, g: Grant, spentTokens: number): N
   if (!g.fundedAt || g.status !== "closed" || g.outcome !== "done") return null;
   const items = noticesOn(world, "shipped", g.id);
   const bought = items.length ? items.map((it) => `- ${oneLine(it.title, 160)}: ${oneLine(it.body, 300)}`).join("\n") : "Its manager named nothing shipped at the close; its thread (the grant page) has each step's report.";
-  const body = `You funded this on ${utcDate(g.fundedAt)} for ${fmt(g.grantTokens ?? 0)} tokens. It closed ${utcDate(g.closedAt ?? nowIso())} at ${fmt(spentTokens)}. Here is what it bought:\n\n${bought}`;
+  const body = `You funded this on ${utcDate(g.fundedAt)} for ${commas(g.grantTokens ?? 0)} tokens. It closed ${utcDate(g.closedAt ?? nowIso())} at ${commas(spentTokens)}. Here is what it bought:\n\n${bought}`;
   const fields = { kind: "closed-loop" as const, buildingId: g.buildingId, goalId: g.goalId ?? goalOfBuilding(world, g.buildingId), title: grantName(g), body, picture: items.find((it) => it.picture)?.picture ?? null, refs: [g.id] };
   const had = noticesOn(world, "closed-loop", g.id)[0];
   if (had) return world.notices.upsert({ ...had, ...fields });

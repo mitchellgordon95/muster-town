@@ -3,6 +3,7 @@ import { sessionTokens } from "./bank.ts";
 import type { EventLog } from "./events.ts";
 import { cents, sessionListUsd } from "./finance.ts";
 import type { Repos } from "./store.ts";
+import { DAY_MS } from "@muster-town/schema";
 
 /**
  * GET /api/finance/spend → `managerWakes` (gr_lwgus14rd2 step 3, kr_avafh64h02): each building's manager wakes per UTC
@@ -58,12 +59,11 @@ interface WakeInputs {
 /** The ask-history actions that are an agent deciding something about the ask (not the town's own reopen, lint or retitle). */
 const ASK_ACTIONS = new Set(["create", "rewritten", "fold", "retire", "withdraw", "defer", "decide"]);
 
-const DAY = 86_400_000;
 const IDENTITY = "Σ days = each building's total; Σ buildings = Σ manage sessions in the window";
 
 function wakeWindow(now: Date): { from: string; to: string } {
   const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return { from: new Date(midnight - 7 * DAY).toISOString(), to: now.toISOString() };
+  return { from: new Date(midnight - 7 * DAY_MS).toISOString(), to: now.toISOString() };
 }
 
 interface Acc { wakes: number; tokens: number; usd: number; decided: number; askActions: number }
@@ -150,7 +150,7 @@ export function managerWakes(inp: WakeInputs, now = new Date()): ManagerWakes {
 /** managerWakes over the world's tables (read-only): only manage sessions and decisions that could fall in the window. */
 export function townManagerWakes(repos: Repos, events: EventLog, now = new Date()): ManagerWakes {
   const { from } = wakeWindow(now);
-  const since = new Date(Date.parse(from) - DAY).toISOString();
+  const since = new Date(Date.parse(from) - DAY_MS).toISOString();
   return managerWakes({
     sessions: repos.sessions.where("purpose = 'manage' AND COALESCE(endedAt, startedAt) >= ?", [from]),
     // a wake ending in the window may have started up to a day before it

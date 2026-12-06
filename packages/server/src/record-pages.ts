@@ -6,9 +6,9 @@
 // stay out.
 // Pure core: data in, HTML or text out; app.ts and share.ts gather the grants and docs.
 import type { Doc, GrantStatus, GrantView } from "@muster-town/schema";
-import { grantName, krStatusWords } from "@muster-town/schema";
+import { grantName, krStatusWords, oneLine, commas, esc } from "@muster-town/schema";
 import { utcDate } from "@muster-town/core";
-import { esc, safeMarkdown } from "./markdown.ts";
+import { safeMarkdown } from "./markdown.ts";
 
 /** A grant is on the public record once a human could see it: proposed, funded or closed; never a draft or a rejected proposal. */
 const RECORD_GRANT: readonly GrantStatus[] = ["proposed", "countered", "funded", "checkpoint", "stopping", "closed"];
@@ -29,7 +29,6 @@ export function withRoot(html: string, inner: string): string {
   return html.replace(/<div id="root"><\/div>/, () => `<div id="root">${inner}</div>`);
 }
 
-const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 const day = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.parse(iso)) ? utcDate(iso) : "");
 
 /** A grant's status in words: "Closed: done", "Funded, in progress". */
@@ -55,14 +54,14 @@ export function grantHtml(g: GrantRecord, o: { webBase: string; building?: strin
   return `<main class="record">
 <p><a href="${esc(o.webBase)}">Muster Town</a> · a grant${o.building ? ` of ${esc(o.building)}` : ""}</p>
 <h1>${esc(grantName({ title: g.title ?? "", objective: g.objective }))}</h1>
-<p><strong>${esc(grantStatusWords(g))}</strong> · ${dates} · spent ${fmt(g.spentTokens)} of ${fmt(ceiling)} tokens</p>
+<p><strong>${esc(grantStatusWords(g))}</strong> · ${dates} · spent ${commas(Math.round(g.spentTokens))} of ${commas(Math.round(ceiling))} tokens</p>
 ${o.goal ? `<p>Goal: ${esc(o.goal)}</p>\n` : ""}<h2>Objective</h2>
 <p>${esc(g.objective)}</p>
 ${g.approach ? `<h2>Approach</h2>\n<p>${esc(g.approach)}</p>\n` : ""}<h2>Key results</h2>
 ${krs.length ? `<ul>\n${krs.map((k) => `<li><strong>${esc(krStatusWords(k.status))}</strong>${k.due ? ` (due ${esc(k.due)})` : ""}: ${esc(k.text)}${k.statusNote ? `<br>Evidence: ${esc(k.statusNote)}` : ""}</li>`).join("\n")}\n</ul>` : "<p>None.</p>"}
 ${g.steps.length ? `<h2>Steps</h2>\n<ol>\n${g.steps.map((s, i) => {
     const st = g.stepStates?.[i];
-    const spent = st?.spentTokens != null ? `, spent ${fmt(st.spentTokens)} tokens` : "";
+    const spent = st?.spentTokens != null ? `, spent ${commas(Math.round(st.spentTokens))} tokens` : "";
     return `<li>${esc(s.title)}${s.size ? ` (${s.size})` : ""}: ${st ? esc(st.status) : "not started"}${spent}</li>`;
   }).join("\n")}\n</ol>\n` : ""}${g.shipped?.length ? `<h2>What shipped</h2>\n<ul>\n${g.shipped.map((s) => `<li><strong>${esc(s.title)}</strong>: ${esc(s.body)}</li>`).join("\n")}\n</ul>\n` : ""}<h2>Stop condition</h2>
 <p>${esc(g.stopCondition)}</p>
@@ -86,7 +85,6 @@ ${body}
 </main>`;
 }
 
-const oneLine = (s: string, max = 160) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 /** Markdown link text: brackets would end it early. */
 const linkText = (s: string) => oneLine(s, 120).replace(/[[\]]/g, "");
 
@@ -119,7 +117,7 @@ export function llmsTxt(o: {
     "",
     "## Grants",
     "",
-    ...o.grants.map((g) => `- [${linkText(grantName({ title: g.title ?? "", objective: g.objective }))}](${web}grant/${g.id}): ${oneLine(g.objective)} (${g.status === "closed" && g.outcome ? `closed: ${g.outcome}` : g.status})`),
+    ...o.grants.map((g) => `- [${linkText(grantName({ title: g.title ?? "", objective: g.objective }))}](${web}grant/${g.id}): ${oneLine(g.objective, 160)} (${g.status === "closed" && g.outcome ? `closed: ${g.outcome}` : g.status})`),
     "",
     "## Library",
     "",

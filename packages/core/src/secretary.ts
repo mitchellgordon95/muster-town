@@ -28,7 +28,7 @@
  * It never funds, continues, cuts or approves anything: the humans decide every ask. The `digest` doc type stays
  * readable for old cards; nothing writes one any more.
  */
-import { grantName, isGone, NOT_GONE, Agent, type Ask, type Assignment, type DigestRunView, type Doc, type Grant, type Meeting, type Notice, type Schedule } from "@muster-town/schema";
+import { grantName, isGone, NOT_GONE, Agent, type Ask, type Assignment, type DigestRunView, type Doc, type Grant, type Meeting, type Notice, type Schedule, oneLine, compact } from "@muster-town/schema";
 import { askGoalDepth, askGoalId, deferAsk, entriesSinceCard, foldAsk, overtakeAsk, rankedAsks, rewriteAsk, setRank } from "./asks.ts";
 import { askOnOwnNeed, renderNeed, secondCardRefused } from "./ask-verb.ts";
 import { createAssignment, createDoc, managerAgentOf, sendMessage, setAssignmentStatus, updateDoc } from "./domain.ts";
@@ -67,8 +67,6 @@ const WEEK_MS = 7 * 24 * 3_600_000;
 
 const DIRECTION = "Keep the humans' decision queue in order: rank the open asks as they arrive and as decisions land, with a money slate (fund, hold, skip), note the week's patterns, propose rules for the policy ledger, and in a 1:1 act only on what the human said.";
 
-const fmt = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n);
-const oneLine = (s: string, max = 140) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 
 /**
  * The ranking rule (Mitchell, 1:1 mt_mjxwzdhhd7): the collective's own goal tree, never a ledger line. Every ranking
@@ -499,7 +497,7 @@ export function rankInputsText(world: World, now: Date = new Date()): string {
   const decisions = world.grants.where("history LIKE '%\"byKind\":\"user\"%'", [], "ORDER BY updatedAt DESC LIMIT 60")
     .flatMap((g) => g.history.filter((h) => h.byKind === "user" && MONEY_ACTIONS[h.action]).map((h) => ({ g, h })))
     .sort((a, b) => b.h.at.localeCompare(a.h.at)).slice(0, 30)
-    .map(({ g, h }) => `- ${utcDate(h.at)} ${world.nameOf(h.byId)} ${MONEY_ACTIONS[h.action]} ${g.id} (${name(g.buildingId)}, "${grantName(g)}")${h.tokens ? ` at ${fmt(h.tokens)}` : ""}${h.note.trim() ? `: "${oneLine(h.note, 200)}"` : ""}`);
+    .map(({ g, h }) => `- ${utcDate(h.at)} ${world.nameOf(h.byId)} ${MONEY_ACTIONS[h.action]} ${g.id} (${name(g.buildingId)}, "${grantName(g)}")${h.tokens ? ` at ${compact(h.tokens)}` : ""}${h.note.trim() ? `: "${oneLine(h.note, 200)}"` : ""}`);
   const decided = world.asks.where("status = 'decided'", [], "ORDER BY decidedAt DESC LIMIT 15").map((a) => `- ${a.id} (${a.type}) "${oneLine(a.title, 100)}": ${oneLine(a.decision ?? "", 120)}`);
   const since = decidedSinceRanking(world, asks);
   const root = world.goalTree.root();

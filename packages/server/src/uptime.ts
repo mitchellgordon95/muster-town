@@ -1,4 +1,5 @@
 import type { World } from "@muster-town/core";
+import { round, DAY_MS } from "@muster-town/schema";
 
 /**
  * Public uptime (grant gr_hbz0twkfp9): UptimeRobot's free plan measures muster.town (one HTTP(s) monitor on /api/health,
@@ -10,7 +11,6 @@ import type { World } from "@muster-town/core";
  * UPTIMEROBOT_STATUS_URL (or UPTIME_STATUS_URL, the name it was saved under at Town Hall → Secrets on 2026-11-12) is the
  * public status page the block links. Never log either secret's value.
  */
-const DAY_MS = 24 * 3600_000;
 const MIN_MS = 60_000;
 const UPTIME_DAYS = 30;
 const CACHE_MS = 5 * MIN_MS;
@@ -56,7 +56,6 @@ interface Reading { at: number; monitor: RobotMonitor | null; error: string | nu
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) =>
   Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
-const round1 = (x: number) => Math.round(x * 10) / 10;
 const round2 = (x: number) => Math.round(x * 100) / 100;
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -96,7 +95,7 @@ export class Uptime {
       at: iso(now),
       days,
       pct: has ? round2(Number.isFinite(total) ? total : (100 * up) / (up + down)) : null,
-      coverage: up + down + unknown ? round1((100 * (up + down)) / (up + down + unknown)) : 0,
+      coverage: up + down + unknown ? round((100 * (up + down)) / (up + down + unknown), 1) : 0,
       up, down, unknown,
       source: has ? "uptimerobot" : "unknown",
       sources: has ? ["uptimerobot"] : [],

@@ -8,7 +8,7 @@
  */
 import { clearDraft, useDraft } from "../draft";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ROOT_GOAL_ID, type GoalChangeView, type GoalTreeNode, type KeyResultStatus } from "@muster-town/schema";
+import { ROOT_GOAL_ID, type GoalChangeView, type GoalTreeNode, type KeyResultStatus, clip } from "@muster-town/schema";
 import { api, type GoalProposalView } from "../api";
 import { signInWithGithub } from "../auth/auth";
 import { store, useTown } from "../state";
@@ -26,9 +26,8 @@ import { GoalOutline } from "./GoalOutline";
 import { GE_DETAIL_KEY, savedGoalView, saveGoalView, useNarrow, type GoalView } from "./panelResize";
 import { Sheet } from "./Sheet";
 import { NoticesFeed } from "./NoticesPanel";
+import { today } from "../format.ts";
 
-const today = () => new Date().toISOString().slice(0, 10);
-const clip = (s: string, n = 70) => s.length > n ? `${s.slice(0, n - 1)}…` : s;
 
 /** Reloads on every goal or key result event, so another human's edit (or an accepted proposal) shows at once. */
 function useGoalRev(): number {
@@ -400,7 +399,7 @@ function MoveForm({ root, node, onDone }: { root: GoalTreeNode; node: GoalTreeNo
       <Field label="Move under" hint="Its key results, goals below and attached buildings move with it.">
         <select value={to} onChange={(e) => setTo(e.target.value)}>
           <option value="">Pick a goal…</option>
-          {targets.map(({ node: g, depth }) => <option key={g.id} value={g.id}>{`${"  ".repeat(depth)}${depth ? "› " : ""}${clip(g.text)}`}</option>)}
+          {targets.map(({ node: g, depth }) => <option key={g.id} value={g.id}>{`${"  ".repeat(depth)}${depth ? "› " : ""}${clip(g.text, 70)}`}</option>)}
         </select>
       </Field>
       <Act small tone="primary" disabled={!to} run={() => api().updateGoal(node.id, { parentId: to }).then(onDone)}>Move</Act>
@@ -481,7 +480,7 @@ function RetireForm({ root, node, onDone }: { root: GoalTreeNode; node: GoalTree
         <Field label="Move them to" hint={plan.siblings.length ? "Retire is refused until you pick one." : "No sibling goal: add one under the parent first, or move or close these."}>
           <select value={to} onChange={(e) => setTo(e.target.value)}>
             <option value="">Pick a sibling…</option>
-            {plan.siblings.map((s) => <option key={s.id} value={s.id}>{clip(s.text)}</option>)}
+            {plan.siblings.map((s) => <option key={s.id} value={s.id}>{clip(s.text, 70)}</option>)}
           </select>
         </Field>
       </> : <div className="muted">Nothing open hangs here: retiring it just hides it behind "Show retired". Its archived key results stay under it.</div>}

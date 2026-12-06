@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { WEB_BASE } from "./context.ts";
 import type { HubCollective } from "./hub.ts";
 import { previewTags, SITE_DESCRIPTION, siteJsonLd, verificationTags } from "./share.ts";
+import { esc } from "@muster-town/schema";
 
 /** The tile shown while no hosted collective exists yet. */
 export const PLACEHOLDER: Collective = {
@@ -31,7 +32,6 @@ export function collectives(world: World, hosted: (HubCollective & { started: bo
 /** What a never-run collective's tile says under its name (the same words as the in-town guest card). */
 const NOT_STARTED = "Not started yet: waiting for its founder's key.";
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
 /** The repo's one URL on this page: everything below derives from it (the repo may be renamed). */
 const README_REPO = "https://github.com/mitchellgordon95/muster-town";

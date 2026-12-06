@@ -5,7 +5,7 @@
  * It opens on a summary (gr_zak30564zh, kr_obykl8yydh): the row's status, spent / granted and one line per key result;
  * the plan, the sessions and the history are each one folded line, one click away.
  */
-import { grantName, historyActor, historyNote, type GrantView } from "@muster-town/schema";
+import { grantName, historyActor, historyNote, type GrantView, commas } from "@muster-town/schema";
 import { api, type GrantSessions, type Managing } from "../api";
 import { store, useTown } from "../state";
 import { DocText } from "./Markdown";
@@ -144,7 +144,6 @@ function History({ grant: g }: { grant: GrantView }) {
   );
 }
 
-const n = (x: number) => x.toLocaleString("en-US");
 
 /** The sessions the grant paid for (GET /api/sessions?grantId=, gr_4tf9hd64d5); loads once the grant has spent anything. */
 function Sessions({ grant: g }: { grant: GrantView }) {
@@ -166,7 +165,7 @@ export function GrantSessionList({ data, spentTokens }: { data: GrantSessions; s
   return (
     <details className="grant-fold grant-sessions-fold">
       <summary className={`grant-sessions-total${total === spentTokens ? "" : " bad"}`}>
-        <b>Sessions</b>{data.sessions.length} session{data.sessions.length === 1 ? "" : "s"} · {n(total)} {ADJ} {total === spentTokens ? "= spent ✓" : `✗ ≠ spent ${n(spentTokens)}`} · ≈ ${usd.toFixed(2)} at API list price
+        <b>Sessions</b>{data.sessions.length} session{data.sessions.length === 1 ? "" : "s"} · {commas(total)} {ADJ} {total === spentTokens ? "= spent ✓" : `✗ ≠ spent ${commas(spentTokens)}`} · ≈ ${usd.toFixed(2)} at API list price
       </summary>
       <ul className="grant-sessions">
         {data.sessions.map((s) => (
@@ -175,7 +174,7 @@ export function GrantSessionList({ data, spentTokens }: { data: GrantSessions; s
             <span>
               <button className="link" onClick={() => store.open({ kind: "session", id: s.id })} title={`Open session ${s.id}`}>{s.agentName}{s.assignmentTitle ? `: ${s.assignmentTitle}` : ""}</button>
               <div className="muted">
-                {s.model} · {n(s.adjustedOutputTokens)} {ADJ} · ≈ ${s.usd.toFixed(2)} · {s.reportId
+                {s.model} · {commas(s.adjustedOutputTokens)} {ADJ} · ≈ ${s.usd.toFixed(2)} · {s.reportId
                   ? <button className="link" onClick={() => store.open({ kind: "library", docId: s.reportId! })}>report</button>
                   : s.status === "running" ? "running" : s.error || s.status === "error" ? "error, no report" : "no report"}
               </div>

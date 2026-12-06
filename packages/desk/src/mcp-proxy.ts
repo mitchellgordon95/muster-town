@@ -11,6 +11,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { RESTART_BACKOFF_MS, restarting } from "./restart.ts";
+import { sleep } from "@muster-town/schema";
 
 /** Town tools that change nothing (inbox only marks messages read): resent even when a cut call may have run. */
 const READ_ONLY_TOOLS = new Set(["look", "town", "read", "search", "board", "inbox", "assignments", "skills"]);
@@ -78,7 +79,6 @@ function failure({ msgs, batch }: { msgs: RpcMessage[]; batch: boolean }, text: 
   return { status: 200, body: JSON.stringify(batch ? replies : replies[0]) };
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function startMcpProxy(opts: McpProxyOptions): Promise<McpProxy> {
   const f = opts.fetch ?? fetch;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUST_TURN_RATE, CACHE_MISS_SHARE, cacheMissCheck, checkCacheMiss, MIN_SESSIONS, MIN_TURNS, sessionBust, turnUsage, utcDay, World } from "../src/index.ts";
+import { BUST_TURN_RATE, CACHE_MISS_SHARE, cacheMissCheck, checkCacheMiss, MIN_SESSIONS, MIN_TURNS, sessionBust, turnUsage, utcDate, World } from "../src/index.ts";
 
 const M = "claude-opus-5-5";
 const sess = (id: string, purpose: "manage" | "work") => ({ id, purpose });
@@ -72,7 +72,7 @@ describe("cache-miss check (gr_lwgus14rd2 step 2, kr_f49co6lg51: sessions that b
     expect(checkCacheMiss(world, now)).toEqual([]); // once per purpose per day
     const evs = world.events.list({ types: ["system"], textLike: "Cache miss:%" });
     expect(evs).toHaveLength(1);
-    expect(evs[0].payload).toMatchObject({ alert: "cache-miss", day: utcDay(now), purpose: "manage", sessions: 5, busting: 1, noSignal: 0, sessionIds: [loud.id] });
+    expect(evs[0].payload).toMatchObject({ alert: "cache-miss", day: utcDate(now), purpose: "manage", sessions: 5, busting: 1, noSignal: 0, sessionIds: [loud.id] });
     expect(evs[0].text).toBe(`Cache miss: 1 of 5 manage sessions (20%, alert above 10%) re-wrote their prompt prefix on most turns (a turn writing ≥ 50% of its context fresh); worst: ${loud.id} (3 of 3 turns)`);
     world.close();
   });
