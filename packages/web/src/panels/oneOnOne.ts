@@ -22,11 +22,17 @@ export async function openOneOnOne(buildingId: string, opts: { agentId?: string;
   return m;
 }
 
-/** "Plan with an agent" (docs/goals.md "The planning agent"): open (or return to) my 1:1 with the Planner, the Town Hall's manager, about `goalId`. */
+/** "Plan with an agent" (docs/goals.md "The planning agent"): open (or return to) my 1:1 with the Planner (`plannerOf`) about `goalId`. */
 export async function openPlanner(goalId?: string): Promise<void> {
   const m = await api().openPlanner(goalId);
   store.putMeeting(m);
   store.open({ kind: "meeting", id: m.id });
+}
+
+/** From an agent card or the Town Hall's staff row: the Goal tree opens and the Planner 1:1 opens beside it (what it drafts lands there). */
+export async function planOnTree(): Promise<void> {
+  store.open({ kind: "goals" });
+  await openPlanner();
 }
 
 /**
@@ -36,6 +42,17 @@ export async function openPlanner(goalId?: string): Promise<void> {
 export function secretaryOf(agents: Record<string, Agent>, townHallId: string | null | undefined): Agent | null {
   if (!townHallId) return null;
   return Object.values(agents).find((a) => a.kind === "resident" && a.homeBuildingId === townHallId && a.title === "Secretary" && !a.forkOf && a.status !== "stopped" && !isGone(a)) ?? null;
+}
+
+/**
+ * The Town Hall's Planner (mirrors core `Reorgs.planner`): a live resident titled "Planner" whose home is the Town Hall,
+ * or null. It is not the Town Hall's manager once a Secretary is (1:1 mt_db6itzy2br); its 1:1 is `openPlanner`.
+ * Mitchell (1:1 mt_4wj0m68404): each Town Hall agent takes its own 1:1s; never route one through another.
+ */
+export function plannerOf(agents: Record<string, Agent>, townHallId: string | null | undefined): Agent | null {
+  if (!townHallId) return null;
+  return Object.values(agents).filter((a) => a.kind === "resident" && a.homeBuildingId === townHallId && a.title === "Planner" && !a.forkOf && !isGone(a))
+    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0))[0] ?? null;
 }
 
 /** Who may open a 1:1 at the Town Hall (the Planner's and the Secretary's): an admin or captain, or the Town Hall's staff. */

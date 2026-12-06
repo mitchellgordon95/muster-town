@@ -18,7 +18,7 @@ import { ADJ, Act, Empty, ErrorLine, KV, Loading, Pill, Section, StatusPill, bre
 import { portraitUrl } from "../map/sprites";
 import { SignInNote } from "../auth/auth";
 import { slotsFull } from "../redeploy";
-import { canTalkAtTownHall, canTalkToManager, openOneOnOne, openPlanner, secretaryOf } from "./oneOnOne";
+import { canTalkAtTownHall, canTalkToManager, openOneOnOne, planOnTree, plannerOf, secretaryOf } from "./oneOnOne";
 import { fmtPerf, runsAtLabel } from "../format";
 import { isPlumbing, latestThought, nowLine } from "./nowLine";
 import { DismissButton, canDismiss } from "./Dismiss";
@@ -264,7 +264,7 @@ function Presence({ agent, mailbox }: { agent: Agent; mailbox?: { unread: number
 function canControlAgent(agent: Agent): boolean {
   if (store.can("building.assign", agent.homeBuildingId) || (!!agent.ownerUserId && agent.ownerUserId === store.state.me?.user.id)) return true;
   const home = store.state.buildings.find((b) => b.id === agent.homeBuildingId);
-  return home?.kind === "town-hall" && home.managerAgentId === agent.id && !!store.state.me && canTalkAtTownHall(home.id);
+  return home?.kind === "town-hall" && plannerOf(store.state.agents, home.id)?.id === agent.id && !!store.state.me && canTalkAtTownHall(home.id);
 }
 
 function TalkTab({ agent }: { agent: Agent }) {
@@ -277,11 +277,12 @@ function TalkTab({ agent }: { agent: Agent }) {
   /** a resident other than its building's manager agent: its manager takes requests */
   const viaManager = agent.kind === "resident" && !!manager && manager.id !== agent.id && !isGone(manager);
   const isManager = agent.kind === "resident" && manager?.id === agent.id;
-  // the Town Hall's manager is the Planner: its 1:1 is "Plan with an agent" (an admin, or a goal's owner)
   const townHall = home?.kind === "town-hall";
   const canTalk = townHall ? canTalkAtTownHall(home?.id) : canTalkToManager(home?.id);
   // the Town Hall's Secretary (gr_kdlogzzo5s) takes 1:1s itself, unlike other residents (who work via their manager)
   const isSecretary = useTown((s) => townHall && secretaryOf(s.agents, home?.id)?.id === agent.id);
+  // the Planner takes its own 1:1s too ("Plan with an agent": an admin, or a goal's captain), never via the Secretary (Mitchell, 1:1 mt_4wj0m68404)
+  const isPlanner = useTown((s) => townHall && plannerOf(s.agents, home?.id)?.id === agent.id);
   /** the tells between the agent and my avatar (an agent may `tell` me; nothing here sends one) */
   const threaded = (agent.kind === "resident" || isVisitor) && !!me;
   const working = agent.status === "working";
@@ -357,6 +358,15 @@ function TalkTab({ agent }: { agent: Agent }) {
             {working && canControl ? <Act small tone="bad" run={async () => { await api().stop(agent.id); store.toast(`${agent.name} stopped`, "ok"); }}>Stop</Act> : null}
           </div>
         )
+      ) : isPlanner ? (
+        !me ? <SignInNote to={`talk to ${agent.name}`} /> : (
+          <div className="callout via-manager">
+            <span>{agent.name} plans the goal tree with you: in a 1:1 it drafts goal changes and reorgs as proposals you accept or cut on the Goal tree. It never edits the tree itself.</span>
+            {canTalk ? <Act small tone="primary" run={planOnTree} title="Open the Goal tree with your Planner 1:1 beside it">Talk to {agent.name}</Act>
+              : <span className="muted">An admin or a goal's captain can plan with it.</span>}
+            {working && canControl ? <Act small tone="bad" run={async () => { await api().stop(agent.id); store.toast(`${agent.name} stopped`, "ok"); }}>Stop</Act> : null}
+          </div>
+        )
       ) : viaManager && manager ? (
         <div className="callout via-manager">
           <span>{agent.forkOf ? `${agent.name} is a helper ${manager.name} started for one task; it doesn't take messages.` : `${agent.name} works from assignments and doesn't take messages. The Memory tab says what they know.`}</span>
@@ -367,7 +377,7 @@ function TalkTab({ agent }: { agent: Agent }) {
       ) : isHuman ? null : !me ? <SignInNote to={`talk to ${agent.name}`} /> : isManager && canTalk ? (
         <div className="callout via-manager">
           <span>{agent.name} is {townHall ? "the Town Hall's planning agent" : `${home!.name}'s manager`}. Talk in a 1:1: they answer as you go and can {townHall ? "draft the goal-tree proposals you agree on" : "assign the work you agree on"}.</span>
-          <Act small tone="primary" run={() => townHall ? openPlanner() : openOneOnOne(home!.id)}>Talk to {townHall ? "" : "★ "}{agent.name}</Act>
+          <Act small tone="primary" run={() => townHall ? planOnTree() : openOneOnOne(home!.id)}>Talk to {townHall ? "" : "★ "}{agent.name}</Act>
           {working && canControl ? <Act small tone="bad" run={async () => { await api().stop(agent.id); store.toast(`${agent.name} stopped`, "ok"); }}>Stop</Act> : null}
         </div>
       ) : isManager && !townHall && me.canInteract ? (

@@ -1020,6 +1020,11 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .ge-tag.warn { background: color-mix(in srgb, var(--faint) 3%, var(--ink)); color: var(--warn); }
 .ge-tag.bad { background: color-mix(in srgb, var(--bad) 24%, var(--black)); color: var(--bad); }
 .ge-tag.prop { background: var(--ink); color: var(--gold); font-weight: 700; }
+/* the Goal tree's "Talk to the Planner": the sheet's one call to action, full size and bright (Mitchell missed the small one, 1:1 mt_4wj0m68404) */
+.goal-sheet .btn.ge-planner { padding: 8px 16px; font-size: var(--fs-md); font-weight: 700; background: var(--blue); border-color: color-mix(in srgb, var(--blue) 70%, var(--white)); color: var(--white); flex: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 35%, transparent); }
+.goal-sheet .btn.ge-planner:hover:not(:disabled) { background: color-mix(in srgb, var(--blue) 85%, var(--white)); }
+.goal-sheet .btn.ge-planner .glyph { width: 22px; height: 22px; image-rendering: pixelated; }
+@media (max-width: 700px) { .goal-sheet .sheet-head { flex-wrap: wrap; } .goal-sheet .btn.ge-planner { order: 3; flex: 1 1 100%; justify-content: center; } }
 .goal-sheet .decide-footer { border-top: none; padding-top: 2px; margin: 4px 0 0; gap: 6px; }
 .goal-sheet .decide-footer .btn, .goal-sheet .decide-footer .btn.sm { flex: none; padding: 4px 12px; font-size: var(--fs-md); min-height: 0; }
 .ge-goal { background: color-mix(in srgb, var(--green) 22%, var(--bg)); border: 1px solid color-mix(in srgb, var(--ok) 24%, var(--bg)); border-radius: var(--r); padding: 10px 13px; display: flex; flex-direction: column; gap: 4px; }

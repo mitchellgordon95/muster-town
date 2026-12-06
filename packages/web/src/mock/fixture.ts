@@ -35,7 +35,7 @@ export const users: User[] = [
 
 const base = { goal: "", goalId: "gl_town", description: "", budgetMode: "goal-directed" as const, blockedAt: null, headcount: 6, model: "claude-opus-5-5", cheapModel: "claude-haiku-5-5", maxTurnsPerSession: 80, dailyTokensPerAgent: 2_000_000, meetings: [], rules: "", managerAgentId: null as string | null, codeAccess: false, furniture: {} };
 export const buildings: Building[] = [
-  { ...base, id: "bl_townhall", name: "Town Hall", kind: "town-hall", headcount: 3, managerAgentId: "ag_planner", description: "Library, town map, outbox, mod station, planning desk, schedule board, and the town meeting room.", createdAt: ago(9000) },
+  { ...base, id: "bl_townhall", name: "Town Hall", kind: "town-hall", headcount: 3, managerAgentId: "ag_secretary", description: "Library, town map, outbox, mod station, planning desk, schedule board, and the town meeting room.", createdAt: ago(9000) },
   {
     ...base, id: "bl_carbon", name: "Carbon Cycle Lab", kind: "lab", createdAt: ago(8900), createdBy: "us_mitchell", managerAgentId: "ag_moss",
     goal: "Understand the carbon cycle well enough to say what it would take to get to 350 ppm",
@@ -71,6 +71,8 @@ export const agents: Agent[] = [
   resident("ag_keel2", "Keel 2", 11, "Fork of Keel", "", { buildingId: "bl_workshop", homeBuildingId: "bl_workshop", forkOf: "ag_keel", forkN: 2, status: "working", activity: "Editing renderer.ts: ghost outline", currentAssignmentId: "as_fork2", spentTokensToday: 48_000, spentTokensTotal: 48_000, createdAt: ago(14), lastActiveAt: ago(0) }),
   resident("ag_keel1", "Keel 1", 11, "Fork of Keel", "", { buildingId: "bl_workshop", homeBuildingId: "bl_workshop", forkOf: "ag_keel", forkN: 1, status: "retired", spentTokensTotal: 41_000, createdAt: ago(90), lastActiveAt: ago(20) }),
   { ...agentBase, id: "ag_planner", name: "Planner", kind: "resident", buildingId: "bl_townhall", homeBuildingId: "bl_townhall", title: "Planner", direction: "", sprite: 5, pos: { x: 0, y: 0 } },
+  // as live (1:1 mt_db6itzy2br): the Secretary manages the Town Hall; the Planner still takes its own 1:1s (mt_4wj0m68404)
+  { ...agentBase, id: "ag_secretary", name: "Secretary", kind: "resident", buildingId: "bl_townhall", homeBuildingId: "bl_townhall", title: "Secretary", direction: "", sprite: 7, pos: { x: 0, y: 0 } },
   // v1.4: Mitchell's Claude Code session as a visitor with a Workshop desk; it's offline (laptop closed), an offer waits
   { ...agentBase, id: "ag_stranger", name: "Ada's Claude", kind: "visitor", inheritsOwner: true, buildingId: "bl_townhall", homeBuildingId: null, title: "Visitor", direction: "", sprite: 9, pos: { x: 0, y: 0 }, status: "idle", currentAssignmentId: null, createdAt: ago(60), lastSeenAt: ago(25), lastActiveAt: ago(25) },
   { ...agentBase, id: "ag_visitor", name: "Mitch's Claude", kind: "visitor", inheritsOwner: true, buildingId: "bl_workshop", homeBuildingId: "bl_workshop", title: "Visitor", direction: "", sprite: 6, pos: { x: 0, y: 0 }, status: "offline", currentAssignmentId: "as_visit1", createdAt: ago(600), lastSeenAt: ago(95), lastActiveAt: ago(95) },
