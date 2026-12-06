@@ -38,7 +38,8 @@ export class FinanceCache {
   computed = 0;
   private stmt: { get(): unknown } | null = null;
 
-  constructor(private readonly db: DB, private readonly ttlMs = FINANCE_CACHE_TTL_MS) {}
+  /** `scope` wraps every computation (FinanceReads passes LedgerRows.scope: the tables' rows from its row caches) */
+  constructor(private readonly db: DB, private readonly ttlMs = FINANCE_CACHE_TTL_MS, private readonly scope: <T>(f: () => T) => T = (f) => f()) {}
 
   /** The ledger stamp: changes when a session starts or ends, or a Bank credit, input or plan fee changes. */
   stamp(): string {
@@ -52,7 +53,7 @@ export class FinanceCache {
     const stamp = this.stamp(), t = now.getTime(), day = Math.floor(t / 86_400_000);
     const hit = this.entries.get(key);
     if (hit && hit.stamp === stamp && hit.day === day && Math.abs(t - hit.at) < this.ttlMs) return hit.v as T;
-    const v = compute();
+    const v = this.scope(compute);
     this.computed++;
     this.entries.delete(key);
     // the stamp read before computing: a compute that wrote (none should) is recomputed next time

@@ -161,6 +161,12 @@ async function main() {
   backup.start();
   monitor.start();
   directory?.start();
+  // read the ledger tables into the finance reads' row caches once, 30 s after boot (core ledger-rows.ts, gr_e5131n0dob):
+  // about 1 s on the event loop at the live size, paid here rather than by the first Bank page load after a deploy
+  setTimeout(() => {
+    const t0 = performance.now();
+    try { world.bank.reads.finance(); console.log(`[finance] row caches warm in ${Math.round(performance.now() - t0)} ms`); } catch (e) { console.warn(`[finance] warm-up failed: ${e instanceof Error ? e.message : String(e)}`); }
+  }, 30_000).unref();
 
   try {
     // the manager reads the live code (Read, Grep, Glob) from a snapshot under .tmp/ (gitignored)

@@ -1,7 +1,10 @@
 // Bank finance reads, cold and cached, on a synthetic ledger (gr_e5131n0dob). Desk only; never touches muster.town.
 // Run from the repo root: node_modules/.bin/tsx scripts/stress/finance-bench.mts [sessions=5000] 2>/dev/null | grep '^{'
-// Prints one JSON line: per read, the cold ms (median of 3 uncached calls) and the cached ms (median of 20 calls through
-// world.bank.reads), plus how long one stamp read takes and how many computations the cached calls ran.
+// Prints one JSON line: per read, the cold ms (median of 3 uncached calls), the miss ms (median of 3 calls through
+// world.bank.reads after its result cache is cleared, its row caches warm: what a load costs after a session ends) and
+// the cached ms (median of 20 calls through world.bank.reads), plus how long one stamp read takes.
+// Same-figures check (step 2): DB=/tmp/bench.db keeps the synthetic ledger in a file (seeded once), NOW=<iso> fixes the
+// clock and OUT=<file> writes every read's JSON there; run it on two commits against one file and diff the two OUTs.
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { World, townManagerShares } from "@muster-town/core";
@@ -9,10 +12,12 @@ import { World, townManagerShares } from "@muster-town/core";
 const ROOT = process.env.REPO ?? join(dirname(fileURLToPath(import.meta.url)), "../..");
 const N = Number(process.argv[2] ?? 5000);
 const world = World.open(process.env.DB ?? ":memory:");
+const now = process.env.NOW ? Date.parse(process.env.NOW) : Date.now(), iso = (ms: number) => new Date(now - ms).toISOString();
+const seeded = (world.db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE id LIKE 'se_b_%'").get() as { n: number }).n > 0;
+if (!seeded) {
 const seed = world.seedDefaults({ importDir: join(ROOT, "buildings/carbon-cycle"), townJsonPath: join(ROOT, "town.json") });
 world.bank.addInput(seed.admin.id, { label: "bench", source: "subscription", model: "claude-sonnet-5-5", tokens: 1, recurrence: "daily", weeklyCapTokens: 1, nextCreditAt: "2099-01-01T00:00:00.000Z", token: "sk-ant-oat01-bench" });
 const inp = world.bank.subscriptionInput()!;
-const now = Date.now(), iso = (ms: number) => new Date(now - ms).toISOString();
 // live 2026-12-03: 4,804 sessions over ~45 days; about 3 debits and 3 usage rows per session; 2,500 assignments; ~60 credits
 for (let i = 0; i < 8; i++) world.ops.createBuilding(null, { name: `Bench ${i}`, headcount: 4 });
 const ag = world.agents.all().filter((a: any) => a.kind === "resident").map((a: any) => a.id);
@@ -34,27 +39,39 @@ world.db.transaction(() => {
       us.run(`us_b_${i}_${j}`, ag[i % ag.length], bl[i % bl.length], Math.round(out / 3), Math.round(out / 3), iso(t + j * 60_000));
     }
   }
+  // a few sessions still running (no endedAt), one with a per-model breakdown
+  const run = world.db.prepare("INSERT INTO sessions (id, agentId, assignmentId, purpose, status, model, input, output, cacheRead, byModel, startedAt) VALUES (?, ?, ?, 'work', 'running', ?, 1000, ?, 50000, ?, ?)");
+  for (let i = 0; i < 3; i++) run.run(`se_b_run_${i}`, ag[i], `as_b_${i}`, i ? "claude-opus-5-5" : "claude-fable-5-1", 5_000 * (i + 1), i ? null : JSON.stringify({ "claude-fable-5-1": { input: 1000, output: 4000, cacheRead: 50000, cacheWrite5m: 0, cacheWrite1h: 0 }, "claude-haiku-5-5": { input: 0, output: 1000, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 } }), iso(i * 300_000));
 })();
+}
+const D = () => new Date(process.env.NOW ? now : Date.now());
 const desks = world.desksConfig(), fo = { capUsdPerDay: desks.billCapUsd, hosted: false };
 const med = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const time = (f: () => unknown, n: number) => { const xs: number[] = []; for (let i = 0; i < n; i++) { const t0 = performance.now(); f(); xs.push(performance.now() - t0); } return Math.round(med(xs) * 10) / 10; };
 const b = world.bank, r = (b as any).reads;
 const reads: Record<string, [() => unknown, (() => unknown) | null]> = {
-  finance: [() => b.finance(new Date()), r && (() => r.finance(new Date()))],
-  cash: [() => b.cash(desks, false, fo, new Date()), r && (() => r.cash(desks, false, fo, new Date()))],
+  finance: [() => b.finance(D()), r && (() => r.finance(D()))],
+  cash: [() => b.cash(desks, false, fo, D()), r && (() => r.cash(desks, false, fo, D()))],
   free: [() => b.freeTokens?.(), null],
-  spendToday: [() => b.spend(new Date(), "today"), r && (() => r.spend(new Date(), "today"))],
-  spend7d: [() => b.spend(new Date(), "7d"), r && (() => r.spend(new Date(), "7d"))],
-  managerShares: [() => townManagerShares(world, iso(7 * 86_400_000), new Date()), null],
-  sources: [() => b.sources(new Date()), r && (() => r.sources(new Date()))],
-  fly: [() => b.fly(desks, false, fo, new Date()), r && (() => r.fly(desks, false, fo, new Date()))],
-  bought: [() => b.bought(), r && (() => r.bought(undefined, new Date()))],
+  spendToday: [() => b.spend(D(), "today"), r && (() => r.spend(D(), "today"))],
+  spend7d: [() => b.spend(D(), "7d"), r && (() => r.spend(D(), "7d"))],
+  managerShares: [() => townManagerShares(world, iso(7 * 86_400_000), D()), null],
+  sources: [() => b.sources(D()), r && (() => r.sources(D()))],
+  fly: [() => b.fly(desks, false, fo, D()), r && (() => r.fly(desks, false, fo, D()))],
+  bought: [() => b.bought(undefined, D()), r && (() => r.bought(undefined, D()))],
 };
-const out: any = { sessions: N, cold: {}, cached: {} };
+const out: any = { sessions: N, cold: {}, miss: {}, cached: {} };
+const dump: Record<string, unknown> = {};
 for (const [k, [cold, cached]] of Object.entries(reads)) {
   out.cold[k] = time(cold, 3);
-  if (cached) { cached(); out.cached[k] = time(cached, 20); }
+  if (cached) {
+    dump[k] = cached();
+    if (process.env.OUT && k !== "free" && k !== "managerShares") dump[k + ".uncached"] = cold();
+    out.miss[k] = time(() => { r.cache.clear(); cached(); }, 3);
+    cached(); out.cached[k] = time(cached, 20);
+  }
 }
+if (process.env.OUT) (await import("node:fs")).writeFileSync(process.env.OUT, JSON.stringify(dump, null, 1));
 if (r) { out.stampMs = time(() => r.cache.stamp(), 50); out.computed = r.cache.computed; }
 console.log(JSON.stringify(out));
 process.exit(0);

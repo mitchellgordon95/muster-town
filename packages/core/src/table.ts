@@ -66,6 +66,13 @@ export class Table<T extends object, W extends object = T> {
   private readonly nullable: Set<string>;
   private readonly upsertSql: string;
   private stmts = new Map<string, Statement<unknown[]>>();
+  /** told the key of every row written or deleted through this table (ledger-rows.ts keeps its rows in step with them) */
+  private writeListeners: ((key: string) => void)[] = [];
+  /**
+   * While set (ledger-rows.ts `LedgerRows.scope`, around one finance computation), `all()` on a table it names returns
+   * a copy of that cache's rows instead of reading the table: the same rows in the same order, parsed once.
+   */
+  static readThrough: Map<Table<object, object>, () => readonly object[]> | null = null;
 
   constructor(
     private readonly db: DB,
@@ -91,6 +98,12 @@ export class Table<T extends object, W extends object = T> {
     const set = this.writeCols.filter((c) => c !== this.key).map((c) => `"${c}" = excluded."${c}"`).join(", ");
     this.upsertSql = `INSERT INTO "${name}" (${q}) VALUES (${ph}) ON CONFLICT("${this.key}") DO UPDATE SET ${set}`;
   }
+
+  /** the primary key column */
+  get keyColumn(): string { return this.key; }
+
+  /** Be told the key of every row this table writes or deletes from now on. */
+  onWrite(fn: (key: string) => void): void { this.writeListeners.push(fn); }
 
   private stmt(sql: string) {
     let s = this.stmts.get(sql);
@@ -135,8 +148,18 @@ export class Table<T extends object, W extends object = T> {
     return v;
   }
 
+  /** Inside a finance read's scope (ledger-rows.ts), every row of this table from its row cache (a copy, rowid order); else null. */
+  cachedRows(): T[] | null {
+    const rows = Table.readThrough?.get(this as unknown as Table<object, object>);
+    return rows ? rows().slice() as T[] : null;
+  }
+
   /** `where` is a SQL fragment with `?` params ("" = every row, e.g. an empty `whereOf`); `tail` is e.g. `ORDER BY createdAt DESC LIMIT 20`. */
   where(where = "1=1", params: unknown[] = [], tail = ""): T[] {
+    if (Table.readThrough && where === "1=1" && !params.length && tail === "ORDER BY rowid") {
+      const rows = Table.readThrough.get(this as unknown as Table<object, object>);
+      if (rows) return rows().slice() as T[];
+    }
     const rows = this.stmt(`SELECT * FROM "${this.name}" WHERE ${where || "1=1"} ${tail}`).all(...params) as Row[];
     return rows.map((r) => this.fromRow(r));
   }
@@ -178,6 +201,7 @@ export class Table<T extends object, W extends object = T> {
     this.stmt(this.upsertSql).run(...this.toParams(parsed));
     // read generated columns back rather than trust what the caller passed
     if (this.generated.size) parsed = this.require(String((parsed as Row)[this.key]));
+    for (const fn of this.writeListeners) fn(String((parsed as Row)[this.key]));
     if (!opts.silent) this.onChange?.(parsed);
     return parsed;
   }
@@ -189,5 +213,6 @@ export class Table<T extends object, W extends object = T> {
 
   delete(id: string): void {
     this.stmt(`DELETE FROM "${this.name}" WHERE "${this.key}" = ?`).run(id);
+    for (const fn of this.writeListeners) fn(id);
   }
 }
