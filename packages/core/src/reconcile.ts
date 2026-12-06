@@ -8,7 +8,7 @@
  * Console).
  */
 import type { World } from "./world.ts";
-import { DAY_MS } from "@muster-town/schema";
+import { DAY_MS, round } from "@muster-town/schema";
 
 
 export interface ReconcileResult {
@@ -24,8 +24,6 @@ export interface ReconcileResult {
   mismatches: number;
   ok: boolean;
 }
-
-const round = (n: number): number => Math.round(n * 100) / 100;
 
 /** The `meta` marker: the latest UTC day the reconciliation is done for (ran, or had no sessions to check). */
 export const RECONCILED_MARKER = "reconciledThrough";
@@ -68,7 +66,7 @@ export function reconcileFunding(world: World, day: string): ReconcileResult {
   }
   const mismatches = world.events.list({ types: ["system"], from, limit: 5000 }).filter((e) => e.ts < to && e.payload.alert === "funding-mismatch").length;
   const ok = unlisted.length === 0 && mismatches === 0;
-  const result: ReconcileResult = { day, sessions: sessions.length, subscriptionUsd: round(subscriptionUsd), apiKeyUsd: round(apiKeyUsd), donorKeyUsd: round(donorKeyUsd), unlisted, mismatches, ok };
+  const result: ReconcileResult = { day, sessions: sessions.length, subscriptionUsd: round(subscriptionUsd, 2), apiKeyUsd: round(apiKeyUsd, 2), donorKeyUsd: round(donorKeyUsd, 2), unlisted, mismatches, ok };
   const problems = [
     unlisted.length ? `${unlisted.length} api-key session(s) on a key the Bank does not list` : null,
     mismatches ? `${mismatches} desk(s) claimed a funding they were not handed` : null,
