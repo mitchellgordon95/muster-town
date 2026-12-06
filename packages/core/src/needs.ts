@@ -34,6 +34,13 @@ export interface Need {
 
 /** A need left unrendered this long is rendered by the Secretary, and its manager is told (decision 2 point 3). */
 export const NEED_BACKSTOP_MS = 60 * 60_000;
+/**
+ * The Town Hall's own needs (a captain or access request, a goal proposal the Secretary raised) have no other manager:
+ * the Secretary renders them after this short grace instead of the hour. The grace lets the Secretary's own render (from
+ * a 1:1 or `ask`, often seconds after the need is written) win the race, so the backstop never queues a run for a need
+ * already rendered (seen 2026-12-06: run as_oxz0b0xqk2 rendered nothing, report dc_9b7xt5g9ke).
+ */
+export const TOWN_HALL_NEED_GRACE_MS = 3 * 60_000;
 
 export const PROPOSAL_BRANCHES: AskBranch[] = [{ label: "Fund", action: "fund" }, { label: "Counter", action: "counter" }, { label: "Reject", action: "reject" }];
 export const GATE_BRANCHES: AskBranch[] = [{ label: "Adjust", action: "adjust" }, { label: "Cut", action: "cut" }];
@@ -187,10 +194,10 @@ export function unrenderedNeeds(world: World, buildingId?: string): Need[] {
   return openNeeds(world, buildingId).filter((n) => !hasLiveAsk(world, n));
 }
 
-/** Unrendered needs older than the backstop, and every unrendered need of the Town Hall: the Secretary's to render (`now` in ms). */
+/** Unrendered needs older than the backstop (the Town Hall's after its short grace): the Secretary's to render (`now` in ms). */
 export function overdueNeeds(world: World, now: number): Need[] {
-  // the Town Hall's own needs (a captain or access request) have no other manager: the Secretary renders them at once
-  return unrenderedNeeds(world).filter((n) => n.buildingId === TOWN_HALL_ID || now - Date.parse(n.entry.createdAt) >= NEED_BACKSTOP_MS);
+  // the Town Hall's own needs have no other manager: the Secretary renders them minutes after they are written, not an hour
+  return unrenderedNeeds(world).filter((n) => now - Date.parse(n.entry.createdAt) >= (n.buildingId === TOWN_HALL_ID ? TOWN_HALL_NEED_GRACE_MS : NEED_BACKSTOP_MS));
 }
 
 /** An open need by its entry id; null when it is not an open need. */

@@ -7,9 +7,11 @@
 import { describe, expect, it } from "vitest";
 import { buildingRoleId, intrayCounts, jobThread, managerQueue, managerStateBlock } from "../src/index.ts";
 import { asksFor, decideAsk } from "../src/asks.ts";
-import { NEED_BACKSTOP_MS, openNeedsOn, overdueNeeds, unrenderedNeeds } from "../src/needs.ts";
+import { NEED_BACKSTOP_MS, openNeedsOn, overdueNeeds, TOWN_HALL_NEED_GRACE_MS, unrenderedNeeds } from "../src/needs.ts";
+import { requestCaptain, townRoleId } from "../src/index.ts";
+import { setAssignmentStatus } from "../src/domain.ts";
 import { templateCardsToNeeds } from "../src/asks.ts";
-import { askAt, creditBank, seededWorld, seedAsk } from "./helpers.ts";
+import { askAt, creditBank, renderNeeds, seededWorld, seedAsk } from "./helpers.ts";
 import { jobOf } from "../src/jobs.ts";
 import { RANK_TOKENS_PER_RUN, SECRETARY_MODEL } from "../src/secretary.ts";
 
@@ -134,6 +136,59 @@ describe("needs and asks", () => {
     expect(jobOf(run)).toMatchObject({ id: "jb_town-hall", rule: "building" });
     expect(run.description).toContain(need!.entry.id);
     expect(world.secretary.needsOverdue(later)).toBeNull();
+  });
+
+  /** A captain request: a need on the Town Hall's own thread, the Secretary's to render. */
+  const townHallNeed = (world: ReturnType<typeof setup>["world"], admin: ReturnType<typeof setup>["admin"]) => {
+    const { user } = world.ops.createUser("Ana");
+    world.permissions.grant({ kind: "user", id: user.id }, townRoleId("member"));
+    const goal = world.goalTree.create(admin, { parentId: "gl_trust", text: "Grant pages show sessions" });
+    requestCaptain(world, user.id, goal.id, "I'll run it");
+    const [need] = unrenderedNeeds(world, "town-hall");
+    expect(need).toBeDefined();
+    return need!;
+  };
+  const RUN_TITLE = "Render the needs no manager rendered";
+
+  it("backstop grace: a Town Hall need the Secretary renders within TOWN_HALL_NEED_GRACE_MS queues no run; unrendered past it, it does (not an hour)", () => {
+    const { world, admin, sec } = setup();
+    const need = townHallNeed(world, admin);
+    const t0 = Date.parse(need.entry.createdAt);
+    expect(TOWN_HALL_NEED_GRACE_MS).toBeLessThan(NEED_BACKSTOP_MS);
+    // the tick seconds after the need is written: not overdue yet
+    expect(overdueNeeds(world, t0 + 15_000)).toEqual([]);
+    expect(world.secretary.needsOverdue(new Date(t0 + 15_000))).toBeNull();
+    expect(overdueNeeds(world, t0 + TOWN_HALL_NEED_GRACE_MS + 1000).map((n) => n.entry.id)).toEqual([need.entry.id]);
+    // the Secretary renders it from its 1:1 within the grace: no run, now or later
+    renderNeeds(world, sec.id);
+    expect(world.secretary.needsOverdue(new Date(t0 + TOWN_HALL_NEED_GRACE_MS + 1000))).toBeNull();
+    expect(world.assignments.where("agentId = ? AND title = ?", [sec.id, RUN_TITLE])).toEqual([]);
+  });
+
+  it("backstop: a queued needs run is cancelled on the next tick once its need has a card before it starts", () => {
+    const { world, admin, sec } = setup();
+    const need = townHallNeed(world, admin);
+    const late = new Date(Date.parse(need.entry.createdAt) + TOWN_HALL_NEED_GRACE_MS + 1000);
+    const run = world.secretary.needsOverdue(late)!;
+    expect(run).toMatchObject({ status: "pending", title: RUN_TITLE });
+    // still overdue: the queued run stays, and no second one is made
+    expect(world.secretary.needsOverdue(late)).toBeNull();
+    expect(world.assignments.require(run.id).status).toBe("pending");
+    renderNeeds(world, sec.id);
+    expect(world.secretary.needsOverdue(late)).toBeNull();
+    expect(world.assignments.require(run.id)).toMatchObject({ status: "cancelled", heldReason: expect.stringMatching(/^Nothing overdue any more/) });
+    expect(world.assignments.where("agentId = ? AND title = ? AND status IN ('pending', 'active')", [sec.id, RUN_TITLE])).toEqual([]);
+  });
+
+  it("backstop: a needs run already running is never cancelled, even when nothing is overdue any more", () => {
+    const { world, admin, sec } = setup();
+    const need = townHallNeed(world, admin);
+    const late = new Date(Date.parse(need.entry.createdAt) + TOWN_HALL_NEED_GRACE_MS + 1000);
+    const run = world.secretary.needsOverdue(late)!;
+    setAssignmentStatus(world, run.id, "active");
+    renderNeeds(world, sec.id);
+    expect(world.secretary.needsOverdue(late)).toBeNull();
+    expect(world.assignments.require(run.id).status).toBe("active");
   });
 
   it("boot migration: a live template card leaves the queue and its need waits for the manager; a rewritten card or an author's keeps its words; idempotent", () => {

@@ -20,8 +20,9 @@
  *   ask on a rule, with the Secretary's own card (`proposeRule`; the town writes none); deciding "Add" appends the line to the policy ledger (a Town Hall doc
  *   of type `policy`, a town pin always on: its rule lines are in every session's "## Pinned pages"). It never appends on its own.
  *
- * - **Render the backstop** (1:1 mt_t65exni4et decision 2 point 3): a need its manager left unrendered for an hour
- *   (`overdueNeeds`) queues one run (`needsOverdue`, from the runtime tick); `rank` with `render` files the card and the
+ * - **Render the backstop** (1:1 mt_t65exni4et decision 2 point 3): a need its manager left unrendered for an hour (the
+ *   Town Hall's own after TOWN_HALL_NEED_GRACE_MS) (`overdueNeeds`) queues one run (`needsOverdue`, from the runtime
+ *   tick), cancelled while still queued if its needs got cards meanwhile; `rank` with `render` files the card and the
  *   manager is told.
  *
  * It never funds, continues, cuts or approves anything: the humans decide every ask. The `digest` doc type stays
@@ -30,7 +31,7 @@
 import { grantName, isGone, NOT_GONE, Agent, type Ask, type Assignment, type DigestRunView, type Doc, type Grant, type Meeting, type Notice, type Schedule } from "@muster-town/schema";
 import { askGoalDepth, askGoalId, deferAsk, entriesSinceCard, foldAsk, overtakeAsk, rankedAsks, rewriteAsk, setRank } from "./asks.ts";
 import { askOnOwnNeed, renderNeed, secondCardRefused } from "./ask-verb.ts";
-import { createAssignment, createDoc, managerAgentOf, sendMessage, updateDoc } from "./domain.ts";
+import { createAssignment, createDoc, managerAgentOf, sendMessage, setAssignmentStatus, updateDoc } from "./domain.ts";
 import { openNeed, overdueNeeds, type Need } from "./needs.ts";
 import { syncManagerRoles } from "./entities.ts";
 import { AppError, badRequest, forbidden } from "./errors.ts";
@@ -285,14 +286,21 @@ export class Secretary {
   /**
    * The backstop (1:1 mt_t65exni4et decision 2 point 3): when a need has waited unrendered past `NEED_BACKSTOP_MS`, one
    * Secretary run renders it. Called from the runtime tick; at most one such run pending or running at a time, and at
-   * most DECISION_RUNS_PER_DAY a day. A capped run of the Town Hall's own job, like the decision run. Returns the run, or null.
+   * most DECISION_RUNS_PER_DAY a day. A capped run of the Town Hall's own job, like the decision run. A run still queued
+   * (not started) when nothing is overdue any more (its needs were rendered meanwhile) is cancelled, so it never starts
+   * to render nothing; a running one is left alone. Returns the run, or null.
    */
   needsOverdue(at: Date = new Date()): Assignment | null {
     const world = this.world;
     const sec = this.agent();
     if (!sec || sec.status === "stopped" || isGone(sec)) return null;
-    if (world.assignments.exists("agentId = ? AND status IN ('pending', 'active') AND title = ?", [sec.id, NEEDS_RUN_TITLE])) return null;
+    if (world.assignments.exists("agentId = ? AND status = 'active' AND title = ?", [sec.id, NEEDS_RUN_TITLE])) return null;
     const overdue = overdueNeeds(world, at.getTime());
+    const pending = world.assignments.where("agentId = ? AND status = 'pending' AND title = ?", [sec.id, NEEDS_RUN_TITLE]);
+    if (pending.length) {
+      if (!overdue.length) for (const p of pending) setAssignmentStatus(world, p.id, "cancelled", { heldReason: "Nothing overdue any more: every need it was queued for has a card." });
+      return null;
+    }
     if (!overdue.length) return null;
     if (runsToday(world, sec.id, NEEDS_RUN_TITLE, at) >= DECISION_RUNS_PER_DAY) return null;
     return townHallRun(world, sec, { title: NEEDS_RUN_TITLE, description: `${NEEDS_RUN_PROMPT}\n\nWaiting now:\n${overdue.map(needLine).join("\n")}` });
