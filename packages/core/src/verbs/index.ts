@@ -8,7 +8,7 @@ import { forkStatus } from "../forkstatus.ts";
 import { actForHuman } from "../act-in-1on1.ts";
 import { adoptGoal } from "../entities.ts";
 import { calibrate } from "../planner.ts";
-import { planInputsText } from "../plan-read.ts";
+import { applyPlan, planInputsText } from "../plan-read.ts";
 import { applyRank, filePattern, rankInputsText, weekInputsText } from "../secretary.ts";
 import { accept_assignment, assignments, ban, go, inbox, look, say, stop_fork, tell, town } from "./social.ts";
 import { askHumans, secondCardRefused } from "../ask-verb.ts";
@@ -53,7 +53,8 @@ export const verbImpls = {
   calibrate: async (world: World, me: Agent, input: VerbIn<"calibrate">) => calibrate(world, me, input),
   plan: async (world: World, me: Agent, input: VerbIn<"plan">) => {
     if (!world.reorgs.isPlanner(me)) throw new AppError("forbidden", "Only the Town Hall's Planner reads the goal tree with `plan`.");
-    return { inputs: planInputsText(world, { goalId: input.goalId, limit: input.limit }) };
+    if (!input.withdraw?.length && !input.rewrite?.length && !input.fold?.length) return { inputs: planInputsText(world, { goalId: input.goalId, limit: input.limit }) };
+    return applyPlan(world, me, input);
   },
   adopt: async (world: World, me: Agent, input: VerbIn<"adopt">) => {
     const { building, desk } = adoptGoal(world, me.id, input.goalId);

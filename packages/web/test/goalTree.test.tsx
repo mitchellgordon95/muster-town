@@ -80,7 +80,7 @@ describe("the Town Hall goal editor (docs/goals.md, step 3)", () => {
 
   it("a retire with a building attached asks to confirm, naming each building; one without accepts at once", () => {
     const me = { userId: "u_mitchell", townWide: true };
-    const p = (over: Partial<GoalProposalView>): GoalProposalView => ({ id: "gp_1", action: "retire", targetId: "gl_a", parentId: "gl_b", fields: {}, why: "done", proposedBy: "ag_x", buildingId: null, reorgId: null, sourceDocIds: [], status: "open", decidedBy: null, decidedAt: null, note: "", resultId: null, createdAt: "2026-10-31T00:00:00Z", proposedByName: "Pix", outsideScope: false, ...over });
+    const p = (over: Partial<GoalProposalView>): GoalProposalView => ({ id: "gp_1", action: "retire", targetId: "gl_a", parentId: "gl_b", fields: {}, why: "done", proposedBy: "ag_x", buildingId: null, reorgId: null, sourceDocIds: [], status: "open", decidedBy: null, decidedAt: null, note: "", resultId: null, foldedInto: null, createdAt: "2026-10-31T00:00:00Z", proposedByName: "Pix", outsideScope: false, ...over });
     const card = (over: Partial<GoalProposalView>) => renderToStaticMarkup(<ProposalCard root={sample()} p={p(over)} me={me} onDone={() => {}} />);
     const retire = card({});
     expect(retire).toContain("gl_a <span class=\"muted\">is retired; its open key results and attached buildings go under</span> <b>gl_b</b>");
