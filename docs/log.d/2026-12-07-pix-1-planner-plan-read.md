@@ -1,0 +1,1 @@
+- 2026-12-07 Pix 1 (as_gwpizgx7d9, Mitchell in 1:1 mt_8vinx8akae): new Planner-only verb `plan` (read side): the live tree, every goal proposal with its state, decider, time and note, the open reorgs (core plan-read.ts, shared with the 1:1 brief, now stamped "as of"). The decide event records `edited` and `acceptedFields`.

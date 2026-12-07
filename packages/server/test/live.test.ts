@@ -31,7 +31,7 @@ describe("MCP over Streamable HTTP", () => {
     const client = await mcpClient(agentToken);
     const { tools } = await client.listTools();
     // there is no `redeploy` tool (1:1 mt_vdu3iqhasi); a visitor sees only the verbs its owner's roles allow: an admin's visitor is no Planner or Secretary (gr_uc179zv1xa)
-    expect(tools.map((t) => t.name).sort()).toEqual(VERB_NAMES.filter((v) => !["calibrate", "rank"].includes(v)).sort());
+    expect(tools.map((t) => t.name).sort()).toEqual(VERB_NAMES.filter((v) => !["calibrate", "plan", "rank"].includes(v)).sort());
     expect(tools.find((t) => t.name === "go")!.inputSchema.properties).toHaveProperty("to");
 
     const res = await client.callTool({ name: "look", arguments: {} });
