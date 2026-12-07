@@ -890,6 +890,7 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .presented.card:disabled { cursor: default; }
 .presented-kind { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
 .presented-excerpt { font-size: var(--fs-sm); opacity: .8; overflow-wrap: anywhere; }
+.presented-more { display: block; margin: 4px 0 0; font-size: var(--fs-sm); }
 .call-meeting { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; font-size: var(--fs-md); }
 .call-meeting > label:not(.check) { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
 .call-meeting-agenda { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }

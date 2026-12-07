@@ -15,7 +15,7 @@ import { MAX_HEADCOUNT, ROOT_GOAL_ID, type GoalTreeNode, clip } from "@muster-to
 import { api } from "../api";
 import { store } from "../state";
 import { deskWord, moveTargets, nodeGlance, subtreeDesks } from "./goalTree";
-import { BOX, deskTotal, fitView, layoutTree, openView, revealBox, stepTree, zoomAt, type Placed, type View } from "./goalCanvas";
+import { BOX, deskTotal, fitView, layoutTree, openView, revealBox, revealFamily, stepTree, zoomAt, type Placed, type View } from "./goalCanvas";
 import { Act } from "./ui";
 import { today } from "../format.ts";
 
@@ -78,13 +78,23 @@ export function GoalCanvas({ root, retired, collapsed, selected, scope, proposal
     const s = size(), b = focusId && focusId !== ROOT_GOAL_ID ? byId.get(focusId) : null;
     if (b) setView(revealBox({ x: 0, y: 0, k: 1 }, b, s.w, s.h, true)); else fitTo(s.w, s.h, "open");
   }, [layout]);
-  // a fold or unfold keeps its box where it was on screen: its goals open in place beneath it
+  // a fold or unfold keeps its box where it was on screen: its goals open in place beneath it, and an unfold then
+  // zooms out or pans just enough that the box and its children's row are all in view (Mitchell, 1:1 mt_8vinx8akae)
   const anchor = useRef<{ id: string; x: number; y: number } | null>(null);
+  // the layout change a fold made: the selection's own reveal (below) leaves the view to the fold
+  const folded = useRef(false);
   const toggle = (b: Placed) => { anchor.current = { id: b.node.id, x: b.x, y: b.y }; onToggle(b.node.id); };
   useLayoutEffect(() => {
     const a = anchor.current, b = a && byId.get(a.id);
     anchor.current = null;
-    if (b && (b.x !== a.x || b.y !== a.y)) setView((v) => v && { ...v, x: v.x + (a.x - b.x) * v.k, y: v.y + (a.y - b.y) * v.k });
+    if (!a || !b) return;
+    folded.current = true;
+    const kids = b.hidden ? [] : layout.boxes.filter((c) => c.parentId === b.node.id), s = size();
+    setView((v) => {
+      if (!v) return v;
+      const kept = { ...v, x: v.x + (a.x - b.x) * v.k, y: v.y + (a.y - b.y) * v.k };
+      return revealFamily(kept, b, kids, s.w, s.h) ?? kept;
+    });
   }, [layout]);
   useEffect(() => {
     const el = vp.current;
@@ -101,10 +111,10 @@ export function GoalCanvas({ root, retired, collapsed, selected, scope, proposal
   }, [layout]);
   // a selection made elsewhere (the keyboard, the breadcrumb, a new goal) pans into view when it is off screen
   useEffect(() => {
+    if (folded.current) { folded.current = false; return; }
     const b = byId.get(selected), s = size();
-    if (!b || !view) return;
-    const next = revealBox(view, b, s.w, s.h);
-    if (next) setView(next);
+    if (!b) return;
+    setView((v) => v && (revealBox(v, b, s.w, s.h) ?? v));
   }, [selected, layout]);
   // wheel zooms around the pointer (a touch-pad pinch arrives as a ctrl+wheel); needs a non-passive listener
   useEffect(() => {
