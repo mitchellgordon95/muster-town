@@ -1305,6 +1305,8 @@ export const MeetingUtterance = z.object({
   text: z.string(),
   at: Iso,
   attachment: MeetingAttachment.optional(),
+  /** a system line the agent's live 1:1 session is fed like a human's line (e.g. a goal-proposal decision); other system lines are panel-only */
+  toAgent: z.boolean().optional(),
   /** an agent's line: the tool calls it made since its previous line in this meeting, oldest first (at most 30) */
   tools: z.array(MeetingToolCall).optional(),
 });
