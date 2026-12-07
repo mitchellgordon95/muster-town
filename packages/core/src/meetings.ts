@@ -372,14 +372,26 @@ export const SYSTEM_SPEAKER = "system";
 
 /**
  * A line the town posts into a live meeting itself, e.g. that the host's reply waits on a redeploy (docs/meetings.md §6).
- * No mentions, no speaker checks; a meeting that isn't discussing is left alone (returns null).
+ * No mentions, no speaker checks; a meeting that isn't discussing is left alone (returns null). `toAgent`: the facilitator's
+ * live 1:1 session is fed the line like a human's (runtime manage.ts); without it a system line is for the panel only.
  */
-export function meetingNotice(world: World, meetingId: string, text: string, phases: readonly Meeting["phase"][] = ["discussing"]): Meeting | null {
+export function meetingNotice(world: World, meetingId: string, text: string, phases: readonly Meeting["phase"][] = ["discussing"], opts: { toAgent?: boolean } = {}): Meeting | null {
   const m = world.meetings.get(meetingId);
   if (!m || !phases.includes(m.phase)) return null;
-  const updated = world.meetings.upsert({ ...m, transcript: [...m.transcript, { speakerId: SYSTEM_SPEAKER, speakerKind: "system", text, at: nowIso() }] });
+  const updated = world.meetings.upsert({ ...m, transcript: [...m.transcript, { speakerId: SYSTEM_SPEAKER, speakerKind: "system", text, at: nowIso(), ...(opts.toAgent ? { toAgent: true } : {}) }] });
   world.events.append({ type: "meeting.utterance", agentId: null, buildingId: m.buildingId, text: `Town: ${text.slice(0, 300)}`, payload: { meetingId: m.id, speakerId: SYSTEM_SPEAKER, speakerKind: "system" } });
   return updated;
+}
+
+/**
+ * Post `text` as an agent-facing system line (`toAgent`) into every meeting in "discussing" that `agentId` facilitates or
+ * attends, so a live session hears a change that concerns it mid-meeting (e.g. a goal-proposal decision, goals.ts
+ * `decideProposal`) instead of only in its inbox afterwards. Returns the meetings posted to.
+ */
+export function noticeAgentMeetings(world: World, agentId: string, text: string): string[] {
+  const live = world.meetings.where("phase = 'discussing'", [], "ORDER BY createdAt");
+  const mine = live.filter((m) => m.facilitatorId === agentId || m.attendeeIds.includes(agentId));
+  return mine.flatMap((m) => (meetingNotice(world, m.id, text, ["discussing"], { toAgent: true }) ? [m.id] : []));
 }
 
 // ---- presentation mode (gr_jh0lu0w6yj step 5, design dc_y7a8g257of §1/§3) ----

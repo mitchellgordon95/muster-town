@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { intrayOf } from "@muster-town/core";
+import { intrayOf, meetingNotice } from "@muster-town/core";
 import { HostBackend, startRuntime, type CmdResult, type CommandRunner, type RuntimeOptions } from "../src/index.ts";
 import { drainNudgeOneOnOne } from "../src/redeploy.ts";
 import { oneOnOneQuietSince, oneOnOneWaiting } from "../src/manage.ts";
@@ -55,6 +55,31 @@ describe("the manager's 1:1", () => {
     expect(world.sessions.require(live.id)).toMatchObject({ status: "done", reportId: null });
     expect(world.meetings.require(m.id).notesDocId).not.toBeNull();
     expect(world.agents.require(mei.id).status).toBe("idle");
+  });
+
+  test("a town line meant for the agent (toAgent) is fed into its live 1:1 session; a plain town notice is not", async () => {
+    const env = await managed(async function* (s) {
+      yield init();
+      const mid = s.received[0].match(/(mt_[a-z0-9]+)/)![1];
+      yield* callVerb(s, "meeting", { meetingId: mid, action: "speak", text: "Hi." });
+      yield result(100, 0.01);
+      const fed = await s.next();
+      expect(fed).toContain("The town posted in the 1:1");
+      expect(fed).toContain("Mitchell decided goal proposal gp_x");
+      expect(fed).not.toContain("panel only");
+      yield* callVerb(s, "meeting", { meetingId: mid, action: "speak", text: "Noted: that one is accepted." });
+      yield result(200, 0.02);
+      expect(await s.next()).toContain("is over");
+      yield result(250, 0.03);
+    });
+    const { world, runtime, lab, admin } = env;
+    const m = world.ops.openOneOnOne(admin, lab.id);
+    await until(() => world.meetings.require(m.id).transcript.length === 1);
+    meetingNotice(world, m.id, "panel only");
+    meetingNotice(world, m.id, "Mitchell decided goal proposal gp_x (add-goal: \"x\"): Accept. Result: gl_x.", ["discussing"], { toAgent: true });
+    await until(() => world.meetings.require(m.id).transcript.at(-1)!.text === "Noted: that one is accepted.");
+    world.ops.endMeeting(admin, m.id);
+    await runtime.whenIdle();
   });
 
   test("the 1:1 shows the manager writing from the human's line, through an \"On it\" line while its tool calls go on, and nobody once its turn ends (flag dc_1nduwk2af8)", async () => {

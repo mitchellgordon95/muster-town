@@ -5,6 +5,7 @@ import { isJudgedKr,
 import { answererOf } from "./chain-of-command.ts";
 import { retireAsks } from "./asks.ts";
 import { sendMessage } from "./domain.ts";
+import { noticeAgentMeetings } from "./meetings.ts";
 import { desksTotalAt, freeTokensAll, goalFunding } from "./free-tokens.ts";
 import { AppError, badRequest, forbidden } from "./errors.ts";
 import type { Actor } from "./ops.ts";
@@ -583,6 +584,8 @@ export class Goals {
     retireAsks(this.world, "goalProposal", p.id, `${words}: goal proposal ${p.id} ${next.status}${inp.note ? `. ${inp.note}` : "."}`, actor ? holderOf(actor).id : false);
     if (this.world.agents.get(p.proposedBy)) {
       sendMessage(this.world, { kind: "system", fromId: by, fromKind: actor ? holderOf(actor).kind : "system", toId: p.proposedBy, body: `Your goal proposal ${p.id} (${p.action}: ${clip(p.fields.text ?? this.targetText(p), 120)}) was ${next.status}${inp.note ? `: ${inp.note}` : "."}` });
+      // a proposer in a live meeting (the Planner in its 1:1) hears it there at once, not only in its inbox afterwards
+      noticeAgentMeetings(this.world, p.proposedBy, `${this.world.nameOf(by)} decided goal proposal ${p.id} (${p.action}: "${clip(inp.text || p.fields.text || this.targetText(p), 100)}"): ${words}${inp.note ? `, note: ${inp.note}` : ""}. ${next.resultId ? `Result: ${next.resultId}.` : "Nothing changed in the goal tree."}`);
     }
     return this.proposalView(next);
   }
