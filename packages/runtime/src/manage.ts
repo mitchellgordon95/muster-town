@@ -5,7 +5,7 @@
  * only when one is due; otherwise it ends without a report. Reports that land and the human's 1:1 lines are streamed
  * into it, so it keeps the context of what it already decided; while a 1:1 is open it stays open between turns.
  */
-import { alongsideWorkBlock, buildingsLine, endMeeting, noteOneOnOneWorking, focusBlock, inForce, humanDecisionsBlock, humanTyping, agentsDrafting, managePrompt, managerQueue, type QueueItem, forkableManagerOf, managerAgentOf, managerNewReport, managerStateBlock, managerSystemPrompt, meetingNotice, oneOnOneEnded, oneOnOnePrompt, oneOnOneUtterance, pinnedPagesBlock, type World } from "@muster-town/core";
+import { alongsideWorkBlock, buildingsLine, endMeeting, noteOneOnOneWorking, focusBlock, inForce, humanDecisionsBlock, humanTyping, agentsDrafting, managePrompt, managerQueue, type QueueItem, forkableManagerOf, managerAgentOf, managerNewReport, managerStateBlock, managerSystemPrompt, meetingNotice, oneOnOneEnded, oneOnOnePrompt, oneOnOneTownLine, oneOnOneUtterance, pinnedPagesBlock, type World } from "@muster-town/core";
 import type { Agent, Doc, Meeting, Session } from "@muster-town/schema";
 import { VERB_NAMES, type VerbName } from "@muster-town/schema";
 import { codeBlock } from "./code.ts";
@@ -194,7 +194,12 @@ function wakeTalker(ctx: Ctx, st: ManageState, gate: ManageGate, agent: Agent, f
       }
       let said = false;
       for (const u of m.transcript.slice(f.idx)) {
-        if (u.speakerId === agent.id || u.speakerKind === "system") continue;
+        if (u.speakerId === agent.id) continue;
+        // a town line meant for the agent (a goal-proposal decision): fed like a human's line; other town lines are the panel's
+        if (u.speakerKind === "system") {
+          if (u.toAgent) said = talker.input.push(oneOnOneTownLine(m, u.text, u.at) + (busy ? `\n\n${RESUME_IN_TRAY}` : "")) || said;
+          continue;
+        }
         // the human's line carries the item open on their screen (the decision queue), read live now: "this" means it
         const onScreen = u.speakerKind === "user" ? focusBlock(world, m) : "";
         const [line, images] = seeing(world, `${onScreen ? `${onScreen}\n\n` : ""}${oneOnOneUtterance(m, nameOf(u.speakerId), u.text, u.at)}`, [u]);

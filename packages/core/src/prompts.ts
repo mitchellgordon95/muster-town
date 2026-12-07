@@ -582,6 +582,11 @@ export function oneOnOneUtterance(meeting: Meeting, speaker: string, text: strin
   return `${speaker} said in the 1:1 (${meeting.id})${at ? ` at ${stamp(at)}` : ""}: ${text}\n\nAnswer with meeting "speak", then stop and wait.`;
 }
 
+/** A town line posted for the agent in its 1:1 (`toAgent`, e.g. a goal-proposal decision): new facts, not a question. */
+export function oneOnOneTownLine(meeting: Meeting, text: string, at?: string): string {
+  return `The town posted in the 1:1 (${meeting.id})${at ? ` at ${stamp(at)}` : ""}: ${text}\n\nThe human sees this line too. Use it from now on: what you say next must match it (counts, what is still waiting). Say a word only if it changes what you just told them; else stop and wait.`;
+}
+
 /** The human ended the 1:1 (or it went quiet and the town closed it). */
 export function oneOnOneEnded(meeting: Meeting): string {
   return `The 1:1 ${meeting.id} is over (the human ended it, or it went quiet and the town closed it). If something was agreed and isn't recorded yet, record it now with meeting "decide" (possible for 5 minutes); then stop. Notes are filed for you.`;
