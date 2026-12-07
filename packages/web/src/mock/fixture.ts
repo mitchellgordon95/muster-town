@@ -301,6 +301,7 @@ export const meetings: Meeting[] = [
       { speakerId: "ag_keel", speakerKind: "agent", text: "The budget numbers we're working from.", at: ago(60 * 19.9), attachment: { kind: "doc", ref: "dc_gcb_essd", title: "GCB 2025 ESSD", excerpt: "Global Carbon Budget 2025 (ESSD) Says: fossil CO2 emissions 10.2 ± 0.5 GtC in 2024; ocean sink 2.9 ± 0.4 GtC/yr" } },
       { speakerId: "ag_pike", speakerKind: "agent", text: "Where the HUD breaks on a narrow screen.", at: ago(60 * 19.8), attachment: { kind: "media", ref: "mf_mockshot01", title: "Screenshot", url: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='120'%3E%3Crect width='320' height='120' fill='%23334'/%3E%3Ctext x='20' y='65' fill='%23fff' font-size='18'%3EHUD overflow at 360px%3C/text%3E%3C/svg%3E" } },
       { speakerId: "ag_keel", speakerKind: "agent", text: "And what this week cost.", at: ago(60 * 19.7), attachment: { kind: "page", ref: "bank", title: "The Bank" } },
+      { speakerId: "ag_keel", speakerKind: "agent", text: "A goal I drafted for the tree.", at: ago(60 * 19.65), attachment: { kind: "page", ref: "goal-proposal:gp_mockadd01", title: "Add: A new member knows what to do in their first minute" } },
     ] },
   {
     withUserId: null, focus: null, brings: { mode: "status", text: "" }, askHumans: false, deck: null, id: "mt_standup1", kind: "standup", buildingId: "bl_carbon", title: "Carbon Cycle standup", scheduledAt: ago(4), phase: "collecting", facilitatorId: "ag_moss",

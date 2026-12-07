@@ -147,6 +147,33 @@ export function revealBox(v: View, b: Pick<Placed, "x" | "y" | "h">, vw: number,
   return { k: v.k, x: vw / 2 - (b.x + BOX.w / 2) * v.k, y: vh / 2 - (b.y + b.h / 2) * v.k };
 }
 
+/**
+ * After a goal unfolds (Mitchell, 1:1 mt_8vinx8akae): the view that shows the unfolded box and its children's row, or
+ * null when they are already wholly in view. The box stays where it was on screen when it can: the view zooms out
+ * (never in, not below the minimum zoom unless already there) about the box's centre until the family fits with a
+ * margin, then pans only as far as it must. A row still too wide at that zoom is centred under the box; one too tall
+ * keeps the box at the top.
+ */
+export function revealFamily(v: View, p: Pick<Placed, "x" | "y" | "h">, kids: Pick<Placed, "x" | "y" | "h">[], vw: number, vh: number, pad = 28): View | null {
+  if (!kids.length || vw <= 0 || vh <= 0) return null;
+  const all = [p, ...kids];
+  const x0 = Math.min(...all.map((b) => b.x)), x1 = Math.max(...all.map((b) => b.x + BOX.w));
+  const y0 = Math.min(...all.map((b) => b.y)), y1 = Math.max(...all.map((b) => b.y + b.h));
+  if (v.x + x0 * v.k >= 0 && v.y + y0 * v.k >= 0 && v.x + x1 * v.k <= vw && v.y + y1 * v.k <= vh) return null;
+  const m = Math.min(pad, vw / 8, vh / 8);
+  const k = Math.max(Math.min(ZOOM.min, v.k), Math.min(v.k, (vw - 2 * m) / (x1 - x0), (vh - 2 * m) / (y1 - y0)));
+  const cx = p.x + BOX.w / 2, cy = p.y + p.h / 2;
+  // zoom about the box's centre, then the smallest pan that brings the family inside the margins
+  const fit = (at: number, lo: number, hi: number, size: number, centre: number) => {
+    const a = at + lo * k, b = at + hi * k;
+    if (b - a > size - 2 * m) return centre;
+    return a < m ? at + m - a : b > size - m ? at - (b - (size - m)) : at;
+  };
+  const x = fit(v.x + cx * v.k - cx * k, x0, x1, vw, vw / 2 - cx * k);
+  const y = fit(v.y + cy * v.k - cy * k, y0, y1, vh, m - p.y * k);
+  return { k, x, y };
+}
+
 /** A subtree's desks with headcounts changed in place on the canvas (`over`: building id → headcount) applied. */
 export function deskTotal(node: Pick<GoalTreeNode, "buildings" | "children">, over: ReadonlyMap<string, number>): number {
   return node.buildings.reduce((n, b) => n + (over.get(b.id) ?? b.headcount), 0) + node.children.reduce((n, c) => n + deskTotal(c, over), 0);
