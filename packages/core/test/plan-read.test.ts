@@ -29,7 +29,7 @@ describe("plan: the Planner's live read of the goal tree", () => {
     world.goalTree.decideProposal(admin, cut, { action: "cut", note: "not now" });
     const who = world.nameOf(world.goalProposals.require(plain).decidedBy!);
 
-    const { inputs } = await world.verbs.plan(planner, {});
+    const { inputs } = (await world.verbs.plan(planner, {})) as { inputs: string };
     const line = (id: string) => inputs.split("\n").find((l) => l.startsWith(`- ${id} `)) ?? "";
     expect(line(plain)).toContain(`[accepted] add-goal under ${goal.id}`);
     expect(line(plain)).toContain(`accepted by ${who} at `);
@@ -41,11 +41,11 @@ describe("plan: the Planner's live read of the goal tree", () => {
     expect(line(open)).toContain("[open]");
     expect(line(elsewhere)).toContain("[open]");
     expect(inputs).toMatch(/Open goal proposals as of \d{4}-\d\d-\d\dT/);
-    expect(inputs).toContain("(3: 2 accepted, 1 cut, 0 superseded; showing 3)");
+    expect(inputs).toContain("(3: 2 accepted, 1 cut, 0 superseded, 0 withdrawn, 0 folded; showing 3)");
     // newest decision first
     expect(inputs.indexOf(`- ${cut} `)).toBeLessThan(inputs.indexOf(`- ${plain} `));
 
-    const scoped = (await world.verbs.plan(planner, { goalId: goal.id, limit: 1 })).inputs;
+    const scoped = ((await world.verbs.plan(planner, { goalId: goal.id, limit: 1 })) as { inputs: string }).inputs;
     expect(scoped).toContain(`- ${goal.id} `);
     expect(scoped).not.toContain("- gl_join ");
     expect(scoped).not.toContain(elsewhere);

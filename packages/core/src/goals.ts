@@ -9,7 +9,7 @@ import { desksTotalAt, freeTokensAll, goalFunding } from "./free-tokens.ts";
 import { AppError, badRequest, forbidden } from "./errors.ts";
 import type { Actor } from "./ops.ts";
 import { holderOf, townRoleId, type Holder } from "./permissions.ts";
-import { fileGoalProposal, type GoalProposalWords } from "./needs.ts";
+import { fileGoalProposal, noteOnGoalProposal, type GoalProposalWords } from "./needs.ts";
 import { newId, nowIso } from "./util.ts";
 import type { World } from "./world.ts";
 
@@ -526,7 +526,7 @@ export class Goals {
     const p = this.world.transaction(() => {
       const p = this.world.goalProposals.upsert({
         id: newId("gp"), action: inp.action, targetId: inp.targetId ?? null, parentId: inp.parentId ?? null, fields, why: inp.why, proposedBy: by.id,
-        buildingId, reorgId: inp.reorgId ?? null, sourceDocIds: inp.sourceDocIds, status: "open", decidedBy: null, decidedAt: null, note: "", resultId: null, createdAt: now,
+        buildingId, reorgId: inp.reorgId ?? null, sourceDocIds: inp.sourceDocIds, status: "open", decidedBy: null, decidedAt: null, note: "", resultId: null, foldedInto: null, createdAt: now,
       });
       if (inp.targetId) {
         for (const old of this.world.goalProposals.where("status = 'open' AND action = ? AND targetId = ? AND buildingId IS ? AND id != ?", [inp.action, inp.targetId, buildingId, p.id])) {
@@ -584,6 +584,93 @@ export class Goals {
     if (this.world.agents.get(p.proposedBy)) {
       sendMessage(this.world, { kind: "system", fromId: by, fromKind: actor ? holderOf(actor).kind : "system", toId: p.proposedBy, body: `Your goal proposal ${p.id} (${p.action}: ${clip(p.fields.text ?? this.targetText(p), 120)}) was ${next.status}${inp.note ? `: ${inp.note}` : "."}` });
     }
+    this.toFolded(p, by.startsWith("us_") ? "human" : "code", by, `${this.world.nameOf(by)} decided goal proposal ${p.id}, which this one was folded into: ${words}${inp.note ? `. ${inp.note}` : "."}`);
+    return this.proposalView(next);
+  }
+
+  // ---- the proposer's own moves (verb `plan`, 1:1 mt_8vinx8akae): withdraw, rewrite, fold; never accept or cut ----
+  /** Who may take back, rewrite or fold a proposal: its proposer, or the manager (or a fork) of the building it was filed for. */
+  private mayManage(actor: Agent, p: GoalProposal): boolean {
+    return p.proposedBy === actor.id || (!!p.buildingId && this.world.permissions.can(actor, "building.manage", p.buildingId));
+  }
+
+  private ownOpen(actor: Agent, id: string, verb: string): GoalProposal {
+    const p = this.world.goalProposals.require(id, "goal proposal");
+    if (p.status !== "open") throw new AppError("conflict", `${verb}: goal proposal ${id} is already ${p.status}.`);
+    if (!this.mayManage(actor, p)) {
+      const b = p.buildingId ? this.world.buildings.get(p.buildingId) : undefined;
+      throw forbidden("building.manage", `${verb}: goal proposal ${id} was proposed by ${this.world.nameOf(p.proposedBy)}${b ? ` for ${b.name} (${b.id}); only its manager ${verb}s it` : `; only its proposer ${verb}s it`}. A human decides it in the decision queue.`);
+    }
+    return p;
+  }
+
+  /** A line on the thread of every proposal folded into `p` (its decision or withdrawal reaches them too). */
+  private toFolded(p: GoalProposal, authorKind: "human" | "code" | "manager", authorId: string, note: string): void {
+    for (const f of this.world.goalProposals.where("status = 'folded' AND foldedInto = ?", [p.id], "ORDER BY createdAt, rowid")) {
+      noteOnGoalProposal(this.world, f, { authorKind, authorId, note, moved: { kind: "goal-proposal-survivor", proposalId: f.id, into: p.id } });
+    }
+  }
+
+  /** The proposer takes back its own open proposal: status withdrawn with the note, its ask retired and its need answered. */
+  withdrawProposal(actor: Agent, id: string, note: string): GoalProposalView {
+    const p = this.ownOpen(actor, id, "withdraw");
+    if (!note.trim()) throw badRequest("withdraw: say why in note.");
+    const reason = `Withdrawn by ${actor.name}: ${clip(note, 400)}`;
+    const next = this.world.transaction(() => {
+      const next = this.world.goalProposals.upsert({ ...p, status: "withdrawn", decidedBy: actor.id, decidedAt: nowIso(), note });
+      retireAsks(this.world, "goalProposal", p.id, reason);
+      this.toFolded(p, "manager", actor.id, `Goal proposal ${p.id}, which this one was folded into, was withdrawn by ${actor.name}: ${clip(note, 300)}`);
+      return next;
+    });
+    this.world.events.append({ type: "goal.proposal", agentId: actor.id, buildingId: p.buildingId, text: `Goal proposal withdrawn: ${clip(p.fields.text ?? this.targetText(p), 100)}`, payload: { proposalId: p.id, action: p.action, status: "withdrawn", note } });
+    return this.proposalView(next);
+  }
+
+  /**
+   * The proposer writes its open proposal's words and why again whole: the card the human saw leaves the queue, and a new
+   * entry and need carry the new words (the old ones stay on the thread, quoted under "Was"). Its manager (the Secretary
+   * for the Town Hall's) renders the new need; the town writes no card.
+   */
+  rewriteProposal(actor: Agent, id: string, input: { text?: string; why: string }): GoalProposalView {
+    const p = this.ownOpen(actor, id, "rewrite");
+    if (input.text && p.action !== "add-goal" && p.action !== "edit" && p.action !== "promote") throw badRequest(`rewrite: a ${p.action} proposal has no words to change; give only why.`);
+    const fields = input.text ? { ...p.fields, text: input.text } : p.fields;
+    if (fields.text === p.fields.text && input.why === p.why) throw badRequest(`rewrite: ${id} already says that.`);
+    const was = [p.fields.text ? `Words: ${p.fields.text}` : "", `Why: ${p.why || "not given"}`].filter(Boolean).join("\n");
+    const rev = this.world.events.list({ types: ["goal.proposal"], limit: 5000 }).filter((e) => e.payload.proposalId === p.id && e.payload.rewritten === true).length + 1;
+    const next = this.world.transaction(() => {
+      const next = this.world.goalProposals.upsert({ ...p, fields, why: input.why });
+      retireAsks(this.world, "goalProposal", p.id, `Rewritten by ${actor.name}: the card is written again from the new words.`);
+      fileGoalProposal(this.world, next, this.proposalWords(next, null, this.world.reorgs.isPlanner(this.world.agents.get(next.proposedBy) ?? null)), { rev, was, by: actor.id });
+      return next;
+    });
+    this.world.events.append({ type: "goal.proposal", agentId: actor.id, buildingId: p.buildingId, text: `Goal proposal rewritten: ${clip(fields.text ?? this.targetText(p), 100)}`, payload: { proposalId: p.id, action: p.action, status: "open", rewritten: true, was: { fields: p.fields, why: p.why } } });
+    return this.proposalView(next);
+  }
+
+  /**
+   * Fold a duplicate open proposal into another on the same target or the same parent: status folded with `foldedInto`,
+   * its ask retired and its need answered with the note, a line on the survivor's thread; the human's decision on the
+   * survivor is written on the folded one's thread (`toFolded`). The Planner folds across proposers; anyone else only
+   * proposals it may manage.
+   */
+  foldProposal(actor: Agent, id: string, into: string, note: string): GoalProposalView {
+    if (id === into) throw badRequest(`fold: ${id} can't fold into itself.`);
+    const planner = this.world.reorgs.isPlanner(actor);
+    const p = planner ? this.world.goalProposals.require(id, "goal proposal") : this.ownOpen(actor, id, "fold");
+    const s = planner ? this.world.goalProposals.require(into, "goal proposal") : this.ownOpen(actor, into, "fold");
+    for (const x of [p, s]) if (x.status !== "open") throw new AppError("conflict", `fold: goal proposal ${x.id} is already ${x.status}.`);
+    if (!(p.targetId ? p.targetId === s.targetId : p.parentId && p.parentId === s.parentId)) throw badRequest(`fold: ${id} and ${into} are not about the same goal: fold only a duplicate on the same target, or under the same parent.`);
+    const reason = `Folded into goal proposal ${s.id} ("${clip(s.fields.text ?? this.targetText(s), 80)}") by ${actor.name}: ${clip(note, 300)}`;
+    const next = this.world.transaction(() => {
+      const next = this.world.goalProposals.upsert({ ...p, status: "folded", foldedInto: s.id, decidedBy: actor.id, decidedAt: nowIso(), note });
+      retireAsks(this.world, "goalProposal", p.id, reason);
+      noteOnGoalProposal(this.world, s, { authorKind: "manager", authorId: actor.id, note: `Goal proposal ${p.id} ("${clip(p.fields.text ?? this.targetText(p), 80)}") was folded into this one by ${actor.name}: ${clip(note, 300)}`, moved: { kind: "goal-proposal-folded", proposalId: p.id, into: s.id } });
+      // proposals folded into this one follow it to the survivor
+      for (const f of this.world.goalProposals.where("status = 'folded' AND foldedInto = ?", [p.id], "ORDER BY createdAt, rowid")) this.world.goalProposals.upsert({ ...f, foldedInto: s.id });
+      return next;
+    });
+    this.world.events.append({ type: "goal.proposal", agentId: actor.id, buildingId: p.buildingId, text: `Goal proposal folded into ${s.id}: ${clip(p.fields.text ?? this.targetText(p), 100)}`, payload: { proposalId: p.id, action: p.action, status: "folded", into: s.id, note } });
     return this.proposalView(next);
   }
 

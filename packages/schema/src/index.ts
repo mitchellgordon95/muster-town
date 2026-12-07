@@ -1659,7 +1659,8 @@ export const Goal = z.object({
 export type Goal = z.infer<typeof Goal>;
 export const GoalProposalAction = z.enum(["add-goal", "add-kr", "edit", "move", "retire", "promote"]);
 export type GoalProposalAction = z.infer<typeof GoalProposalAction>;
-export const GoalProposalStatus = z.enum(["open", "accepted", "cut", "superseded"]);
+/** withdrawn and folded: the proposer (or the Planner) took it back or folded it into a duplicate; never a human's decision (verb `plan`). */
+export const GoalProposalStatus = z.enum(["open", "accepted", "cut", "superseded", "withdrawn", "folded"]);
 /** A manager's (or fork's) proposed change to the tree; a human with `goals.edit` there accepts or cuts it. */
 export const GoalProposal = z.object({
   id: Id,
@@ -1681,6 +1682,8 @@ export const GoalProposal = z.object({
   note: z.string().default(""),
   /** what accepting it made or changed (a goal or key result id) */
   resultId: Id.nullable().default(null),
+  /** status folded: the open proposal it was folded into; the human's decision there is the one that counts */
+  foldedInto: Id.nullable().default(null),
   createdAt: Iso,
 });
 export type GoalProposal = z.infer<typeof GoalProposal>;
@@ -2533,10 +2536,25 @@ export const VerbInputs = {
   }),
   // the Planner's read of the goal tree and its proposals, modeled on `rank` (1:1 mt_8vinx8akae; core plan-read.ts).
   // Read side only: every field is optional so the write side (withdraw, rewrite, fold) can extend this object.
+  // The write side (withdraw, rewrite, fold) never accepts, edits-and-accepts or cuts: strict, so a key that would is refused.
   plan: z.object({
     goalId: z.string().min(1).optional().describe("scope the tree and the proposals to this goal's subtree (a proposal is in scope when its target or parent is in it); left out, the whole tree"),
     limit: z.number().int().positive().max(200).optional().describe("how many decided proposals to list, newest first (default 20)"),
-  }),
+    withdraw: z.array(z.object({
+      proposalId: z.string().min(1).describe("an open goal proposal (gp_...) you proposed"),
+      note: z.string().trim().min(1).max(600).describe("why you take it back: kept on the proposal and its thread"),
+    }).strict()).max(20).optional().describe("take back your own open proposals: status withdrawn, the ask leaves the queue with your note, nothing deleted"),
+    rewrite: z.array(z.object({
+      proposalId: z.string().min(1).describe("an open goal proposal (gp_...) you proposed"),
+      text: z.string().trim().min(1).max(300).optional().describe("its new words (left out: the words stay)"),
+      why: z.string().trim().min(1).max(2000).describe("its why, written again whole"),
+    }).strict()).max(20).optional().describe("write your own open proposal's words and why again whole: the old words stay on its thread, its card leaves the queue and is rendered again from the new need"),
+    fold: z.array(z.object({
+      proposalId: z.string().min(1).describe("the open duplicate (gp_...) that leaves the queue"),
+      into: z.string().min(1).describe("the open proposal (gp_...) that stays: same target, or same parent"),
+      note: z.string().trim().min(1).max(400).describe("why they are one change, one plain sentence; both threads read it"),
+    }).strict()).max(20).optional().describe("fold a duplicate open proposal into another on the same target or parent: status folded, its ask leaves the queue, the human's decision on the survivor lands on both threads"),
+  }).strict(),
 } as const;
 export type VerbName = keyof typeof VerbInputs;
 export const VERB_NAMES = Object.keys(VerbInputs) as VerbName[];
@@ -2575,7 +2593,7 @@ export const VERB_DESCRIPTIONS: Record<VerbName, string> = {
   propose_goal: "(manager) Propose a change to the town goal tree (it shows in your desk brief: your building's attachment and the goals under it): add a goal, edit or move one, retire one, or promote a key result to a standing goal. It goes on your building's thread as an entry, and the town files its need: you write its ask with `ask` (targetId the gp_ id, type policy: say the change; its branches Accept / Edit and accept / Cut are fixed). A human with goals.edit there (an admin or the goal's captain) decides it; you hear back in your inbox. A proposal outside your building's subtree is allowed but flagged.",
   promote: "(manager) Publish a document to the building (board if it's an fyi, else the filing cabinet) or promote it to the library.",
   ban: "(admin) Ban an agent town-wide pending review.",
-  plan: "(Planner) The live goal tree and its proposals, read now (your 1:1 brief was built when the session started and goes stale as humans decide). With no arguments: the whole tree with captains, attachments and open key results; every open goal proposal; the decided ones newest first, each with its state (accepted, edited and accepted, cut, superseded), who decided it, when and their note; and the open \"Change this goal\" reorgs. goalId scopes it to a subtree, limit sets how many decided proposals. Call it before you tell a human what is open or decided.",
+  plan: "(Planner) The live goal tree and its proposals, read now (your 1:1 brief was built when the session started and goes stale as humans decide). With no arguments: the whole tree with captains, attachments and open key results; every open goal proposal; the decided ones newest first, each with its state (accepted, edited and accepted, cut, superseded), who decided it, when and their note; and the open \"Change this goal\" reorgs. goalId scopes it to a subtree, limit sets how many decided proposals. Call it before you tell a human what is open or decided. Write side, on your own open proposals only: withdraw (take one back with a note), rewrite (its words and why again whole; the card is rendered again from the new need), fold (a duplicate, any proposer's, into another on the same target or parent: the human's decision on the survivor lands on both threads). It never accepts, edits-and-accepts or cuts: those are the human's buttons.",
   calibrate: "(Planner) The weekly calibration run. With no arguments: the budget measures, the Planner's lines, which are crossed and the town's one proposed change to the step-size table. With title, body and recommendation: file that change as one policy ask (Adopt / Keep as is) for a human; refused when no line is crossed or one already waits. It never changes the table itself.",
   rank: "(Secretary) The Town Hall's ranking runs. With no arguments: every open ask with its type, age, building, body, branches and recommendation, then the last 30 money decisions with their notes; with week: true, the last 7 days of asks, rollups and events (the weekly run). With order: rank the open asks; slate: file the money slate (fund now, hold until, skip) as a notice; defer: park an ask behind the one it is moot without; overtaken: close a click or policy ask a human's decision already made moot, with a note citing that decision; fold: fold a later ask into another live ask on the same thing raised on a different job (any type): it leaves the queue, its thread says where it went, and the human's decision on the survivor lands on both threads; pattern: file the weekly pattern notice (and its rule as a policy ask). It never funds or approves anything, and decides nothing a human has not already decided.",
 };

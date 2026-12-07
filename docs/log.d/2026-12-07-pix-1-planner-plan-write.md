@@ -1,0 +1,1 @@
+- 2026-12-07 Pix 1 (as_hf6jb7bc8h, 1:1 mt_8vinx8akae item 2): `plan` write side. The Planner withdraws and rewrites its own open goal proposals and folds duplicates (new statuses `withdrawn`, `folded`; column `foldedInto`, migration 135). Never accept, edit-and-accept or cut: the input is strict. Tests core/test/plan-write.test.ts; docs/goals.md "The planning agent".

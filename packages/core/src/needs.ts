@@ -101,8 +101,11 @@ const ACTION_WORDS: Record<GoalProposal["action"], string> = { "add-goal": "add 
  * at once for the Town Hall's). Nothing here writes a card. Idempotent per proposal (`en_<gp>`, `en_<gp>_need`).
  * Throws when the thread does not exist: a proposal is never stranded off the thread.
  */
-export function fileGoalProposal(world: World, p: GoalProposal, w: GoalProposalWords): { entry: Entry | null; need: Entry | null } {
+export function fileGoalProposal(world: World, p: GoalProposal, w: GoalProposalWords, rewrite?: { rev: number; was: string; by: string }): { entry: Entry | null; need: Entry | null } {
   const jobId = goalProposalJob(p);
+  // a rewrite (`plan` rewrite) files the new words as a new entry and need beside the first ones: the old words stay on the thread
+  const suffix = rewrite ? `_r${rewrite.rev}` : "";
+  const at = rewrite ? undefined : p.createdAt;
   const what = `${ACTION_WORDS[p.action]} the ${w.subjectKind} "${oneLine(w.subject, 160)}"`;
   const lines = [
     `${w.proposedByName} proposes to ${what}${w.parent ? ` (under "${oneLine(w.parent, 120)}")` : ""}.`,
@@ -112,20 +115,25 @@ export function fileGoalProposal(world: World, p: GoalProposal, w: GoalProposalW
     `Why: ${p.why || "not given"}`,
     p.sourceDocIds.length ? `Sources: ${p.sourceDocIds.join(", ")}` : "",
     p.reorgId ? `Answers the goal change ${p.reorgId}.` : "",
+    rewrite ? `Was:\n${rewrite.was}` : "",
   ].filter(Boolean).join("\n");
   const entry = appendEntry(world, {
-    id: `en_${p.id}`, jobId, authorKind: w.authorKind, authorId: p.proposedBy, level: "none", createdAt: p.createdAt,
-    note: `Goal proposal ${p.id}: ${what}`.slice(0, 500), body: lines,
+    id: `en_${p.id}${suffix}`, jobId, authorKind: w.authorKind, authorId: rewrite?.by ?? p.proposedBy, level: "none", createdAt: at,
+    note: `Goal proposal ${p.id}${rewrite ? ` rewritten by ${world.nameOf(rewrite.by)}` : ""}: ${what}`.slice(0, 500), body: lines,
     moved: { kind: "goal-proposal", proposalId: p.id, action: p.action, targetId: p.targetId, parentId: p.parentId, fields: p.fields, why: p.why, sourceDocIds: p.sourceDocIds, reorgId: p.reorgId },
   });
   const need = fileNeed(world, {
     need: "goal", targetKind: "goalProposal", targetId: p.id, type: "policy", branches: GOAL_BRANCHES,
-    id: `en_${p.id}_need`, jobId, authorKind: "code", authorId: "system", createdAt: p.createdAt,
+    id: `en_${p.id}_need${suffix}`, jobId, authorKind: "code", authorId: "system", createdAt: at,
     note: `Needs a human's decision on the ${w.subjectKind} "${oneLine(w.subject, 160)}" (${p.id})`.slice(0, 500), body: lines,
   });
   return { entry, need };
 }
 
+/** A record line on a goal proposal's thread (its withdrawal, a fold, the decision on the proposal it was folded into). */
+export function noteOnGoalProposal(world: World, p: Pick<GoalProposal, "buildingId">, e: { authorKind: Entry["authorKind"]; authorId: string; note: string; body?: string; moved: Record<string, unknown> }): Entry | null {
+  return appendEntry(world, { jobId: goalProposalJob(p), authorKind: e.authorKind, authorId: e.authorId, level: "none", note: e.note.slice(0, 500), body: e.body ?? "", moved: e.moved });
+}
 
 /** An entry as a need, when it is one: a `need` entry, or an outbox request's entry written before needs (`kind: do`). */
 function needOf(world: World, e: Entry, buildingId: string): Need | null {

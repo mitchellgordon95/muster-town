@@ -105,7 +105,7 @@ describe("goal proposals on the thread (1:1 mt_dwsxo7oms8 decision 4)", () => {
     const other = createBuilding(world, { name: "Other" }, null);
     const at = new Date().toISOString();
     for (const [id, b] of [["gp_old1", LAB], ["gp_old2", other.id]] as const) {
-      world.goalProposals.upsert({ id, action: "edit", targetId: goal.id, parentId: null, fields: { text: "48 h" }, why: "Nov 10", proposedBy: mei.id, buildingId: b, reorgId: null, sourceDocIds: [], status: "open", decidedBy: null, decidedAt: null, note: "", resultId: null, createdAt: at });
+      world.goalProposals.upsert({ id, action: "edit", targetId: goal.id, parentId: null, fields: { text: "48 h" }, why: "Nov 10", proposedBy: mei.id, buildingId: b, reorgId: null, sourceDocIds: [], status: "open", decidedBy: null, decidedAt: null, note: "", resultId: null, foldedInto: null, createdAt: at });
     }
     backfillAsks(world);
     expect(openNeedsOn(world, "goalProposal", "gp_old1")[0]).toMatchObject({ buildingId: LAB, need: "goal" });
