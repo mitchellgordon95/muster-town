@@ -8,6 +8,7 @@ import { forkStatus } from "../forkstatus.ts";
 import { actForHuman } from "../act-in-1on1.ts";
 import { adoptGoal } from "../entities.ts";
 import { calibrate } from "../planner.ts";
+import { planInputsText } from "../plan-read.ts";
 import { applyRank, filePattern, rankInputsText, weekInputsText } from "../secretary.ts";
 import { accept_assignment, assignments, ban, go, inbox, look, say, stop_fork, tell, town } from "./social.ts";
 import { askHumans, secondCardRefused } from "../ask-verb.ts";
@@ -50,6 +51,10 @@ export const verbImpls = {
     return applyRank(world, me, input);
   },
   calibrate: async (world: World, me: Agent, input: VerbIn<"calibrate">) => calibrate(world, me, input),
+  plan: async (world: World, me: Agent, input: VerbIn<"plan">) => {
+    if (!world.reorgs.isPlanner(me)) throw new AppError("forbidden", "Only the Town Hall's Planner reads the goal tree with `plan`.");
+    return { inputs: planInputsText(world, { goalId: input.goalId, limit: input.limit }) };
+  },
   adopt: async (world: World, me: Agent, input: VerbIn<"adopt">) => {
     const { building, desk } = adoptGoal(world, me.id, input.goalId);
     return { buildingId: building.id, name: building.name, goalId: building.goalId, manager: me.id, desk, note: `You manage ${building.name} now: \`tell\` to ${building.id} reaches you, its in-tray is yours. The town never forks a visitor, so do its work yourself (assign with your own agentId).` };

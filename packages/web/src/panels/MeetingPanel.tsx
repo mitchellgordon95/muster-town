@@ -20,6 +20,7 @@ import { AttachButton } from "./AttachButton";
 import { useMediaPaste } from "./mediaPaste";
 import { MeetingSlide } from "./MeetingSlide";
 import { GoalProposalItem } from "./GoalTreePanel";
+import { PROPOSALS_VIEW } from "./goalTree";
 
 const PHASES: Meeting["phase"][] = ["scheduled", "collecting", "discussing", "done"];
 
@@ -331,14 +332,27 @@ function Presented({ a, newTab }: { a: MeetingAttachment; newTab: boolean }) {
   );
 }
 
-function PresentedProposal({ id, title }: { id: string; title: string }) {
+/** A goal proposal presented in a 1:1: its card while open, its status once decided, and under it a link to the
+ * whole town's list when other proposals wait (Mitchell, 1:1 mt_8vinx8akae: one card hid the rest). */
+export function PresentedProposal({ id, title }: { id: string; title: string }) {
   const [bump, setBump] = useState(0);
   const list = useLoad(() => api().goalProposals(), [id, bump]);
   const p = list.data?.find((x) => x.id === id);
-  if (p?.status === "open") return <div className="presented card"><GoalProposalItem p={p} onDone={() => setBump((n) => n + 1)} /></div>;
+  const more = moreProposals(list.data ?? [], id);
+  const rest = more ? <button className="link presented-more" onClick={() => store.open({ kind: "goals", id: PROPOSALS_VIEW })}
+    title="Open the Goal tree on every open proposal, each with Accept, Edit and accept, and Cut">{more} more proposal{more === 1 ? "" : "s"} waiting →</button> : null;
+  if (p?.status === "open") return <><div className="presented card"><GoalProposalItem p={p} onDone={() => setBump((n) => n + 1)} /></div>{rest}</>;
   return (
-    <button className="presented card" onClick={() => store.open({ kind: "goals" })}>
-      <span className="presented-kind">Goal proposal{p ? ` · ${p.status}` : ""}</span><b>{title}</b>
-    </button>
+    <>
+      <button className="presented card" onClick={() => store.open({ kind: "goals" })}>
+        <span className="presented-kind">Goal proposal{p ? ` · ${p.status}` : ""}</span><b>{title}</b>
+      </button>
+      {rest}
+    </>
   );
+}
+
+/** Open goal proposals other than the presented one. */
+export function moreProposals(list: { id: string; status: string }[], id: string): number {
+  return list.filter((x) => x.status === "open" && x.id !== id).length;
 }

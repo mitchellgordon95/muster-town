@@ -53,6 +53,7 @@ const ROLE_VERBS: Partial<Record<VerbName, (world: World, a: Agent) => boolean>>
   promote: (w, a) => managerVerb(w, a, ["building.promote"]),
   ban: (w, a) => w.permissions.can(a, "town.ban"),
   calibrate: (w, a) => w.reorgs.isPlanner(a),
+  plan: (w, a) => w.reorgs.isPlanner(a),
   rank: (w, a) => w.secretary.isSecretary(a),
 };
 

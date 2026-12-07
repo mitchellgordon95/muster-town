@@ -570,12 +570,15 @@ export class Goals {
     const node = this.nodeOfProposal(p);
     if (node) this.requireEdit(actor, node);
     const by = actor ? holderOf(actor).id : "system";
+    // the words the human changed when accepting (the Planner's `plan` reads them back as "edited and accepted")
+    const edits: Record<string, string> = { ...(inp.text && { text: inp.text }), ...(inp.howToCheck && { howToCheck: inp.howToCheck }), ...(inp.due && { due: inp.due }) };
+    const edited = inp.action === "accept" && Object.entries(edits).some(([k, v]) => p.fields[k] !== v);
     const next = this.world.transaction(() => {
       let resultId: string | null = null;
-      if (inp.action === "accept") resultId = this.apply(actor, p, { ...p.fields, ...(inp.text && { text: inp.text }), ...(inp.howToCheck && { howToCheck: inp.howToCheck }), ...(inp.due && { due: inp.due }) });
+      if (inp.action === "accept") resultId = this.apply(actor, p, { ...p.fields, ...edits });
       return this.world.goalProposals.upsert({ ...p, status: inp.action === "accept" ? "accepted" : "cut", decidedBy: by, decidedAt: nowIso(), note: inp.note, resultId });
     });
-    this.world.events.append({ type: "goal.proposal", agentId: actor?.id ?? null, buildingId: p.buildingId, text: `Goal proposal ${next.status}: ${clip(p.fields.text ?? this.targetText(p), 100)}`, payload: { proposalId: p.id, action: p.action, status: next.status, resultId: next.resultId } });
+    this.world.events.append({ type: "goal.proposal", agentId: actor?.id ?? null, buildingId: p.buildingId, text: `Goal proposal ${next.status}: ${clip(p.fields.text ?? this.targetText(p), 100)}`, payload: { proposalId: p.id, action: p.action, status: next.status, resultId: next.resultId, ...(edited && { edited: true, acceptedFields: { ...p.fields, ...edits } }) } });
     // the human's decision answers the need on the thread (with the card they saw) and retires its ask (decision 4)
     const words = inp.action === "accept" ? (inp.text || inp.howToCheck || inp.due ? "Edit and accept" : "Accept") : "Cut";
     retireAsks(this.world, "goalProposal", p.id, `${words}: goal proposal ${p.id} ${next.status}${inp.note ? `. ${inp.note}` : "."}`, actor ? holderOf(actor).id : false);
