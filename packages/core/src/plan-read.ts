@@ -4,17 +4,18 @@
  * proposal lines, shared by the 1:1 brief (goal-changes.ts `plannerBrief`) and the verb, so a brief built at session start
  * and a read made mid-conversation say the same thing. The brief is stamped "as of" its build time; `plan` reads it live.
  */
-import { ROOT_GOAL_ID, isOpenKr, type GoalProposal } from "@muster-town/schema";
+import { ROOT_GOAL_ID, isOpenKr, type Agent, type GoalProposal } from "@muster-town/schema";
 import { AppError } from "./errors.ts";
 import type { GoalNode, GoalProposalView } from "./goals.ts";
 import { oneLine } from "./text.ts";
+import type { VerbIn } from "./verbs/types.ts";
 import type { World } from "./world.ts";
 
 /** How many decided proposals `plan` lists by default, newest first. */
 const PLAN_DECISIONS_DEFAULT = 20;
 
 /** A proposal's state as the Planner reads it: "edited and accepted" when the human changed the words when accepting. */
-type ProposalState = "open" | "accepted" | "edited and accepted" | "cut" | "superseded";
+type ProposalState = "open" | "accepted" | "edited and accepted" | "cut" | "superseded" | "withdrawn" | "folded";
 
 /** The tree from `scope` (default the root), one line per goal with its captain, attachments and open key results. */
 export function planTreeText(world: World, scope: string = ROOT_GOAL_ID): string {
@@ -55,6 +56,8 @@ function proposalLine(world: World, p: GoalProposalView, decision?: Record<strin
   const accepted = decision?.acceptedFields && typeof decision.acceptedFields === "object" ? (decision.acceptedFields as Record<string, string>) : null;
   const decided = p.status === "open" ? "" : p.status === "superseded"
     ? ` · superseded${p.decidedAt ? ` at ${p.decidedAt}` : ""}`
+    : p.status === "withdrawn" || p.status === "folded"
+    ? ` · ${p.status}${p.foldedInto ? ` into ${p.foldedInto}` : ""} by ${p.decidedBy ? world.nameOf(p.decidedBy) : "unknown"}${p.decidedAt ? ` at ${p.decidedAt}` : ""}${p.note ? `, note: "${oneLine(p.note, 200)}"` : ""}`
     : ` · ${state} by ${p.decidedBy ? world.nameOf(p.decidedBy) : "unknown"}${p.decidedAt ? ` at ${p.decidedAt}` : ""}${p.note ? `, note: "${oneLine(p.note, 200)}"` : ""}${state === "edited and accepted" && accepted?.text ? `, accepted words: "${oneLine(accepted.text, 160)}"` : ""}${p.resultId ? ` → ${p.resultId}` : ""}`;
   return `- ${p.id} [${state}] ${p.action}${where ? ` ${where}` : ""} by ${p.proposedByName}${words ? `: ${words}` : ""}${decided}`;
 }
@@ -88,7 +91,7 @@ export function planInputsText(world: World, opts: { goalId?: string; limit?: nu
   const decided = all.filter((p) => p.status !== "open").reverse().sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""));
   // reversed before the stable sort, so two decisions in the same millisecond keep the later-filed first
   const limit = opts.limit ?? PLAN_DECISIONS_DEFAULT;
-  const counts = (["accepted", "cut", "superseded"] as const).map((s) => `${decided.filter((p) => p.status === s).length} ${s}`).join(", ");
+  const counts = (["accepted", "cut", "superseded", "withdrawn", "folded"] as const).map((s) => `${decided.filter((p) => p.status === s).length} ${s}`).join(", ");
   return `The goal tree as of ${now.toISOString()} (live: call \`plan\` again for a fresh read)${sub ? `, under ${scope}` : ""}:
 ${planTreeText(world, scope)}
 
@@ -100,4 +103,23 @@ ${decided.slice(0, limit).map((p) => proposalLine(world, p, decisions.get(p.id))
 
 Open "Change this goal" reorgs:
 ${openReorgsText(world)}`;
+}
+
+/**
+ * `plan`'s write side, as `rank`'s verbs extend its read: the Planner withdraws or rewrites its own open proposals and
+ * folds duplicates (any proposer's). Never accept, edit-and-accept or cut: those stay the human's buttons (the schema is
+ * strict, so no such key gets here). Each item runs on its own; one refused item does not undo the others, and a call where every item is refused throws.
+ */
+export function applyPlan(world: World, me: Agent, input: VerbIn<"plan">): { done: string[]; refused: string[]; note: string } {
+  const done: string[] = [];
+  const refused: string[] = [];
+  const run = (what: string, f: () => unknown) => {
+    try { f(); done.push(what); } catch (e) { refused.push(`${what}: ${e instanceof Error ? e.message : String(e)}`); }
+  };
+  for (const w of input.withdraw ?? []) run(`withdrew ${w.proposalId}`, () => world.goalTree.withdrawProposal(me, w.proposalId, w.note));
+  for (const r of input.rewrite ?? []) run(`rewrote ${r.proposalId}`, () => world.goalTree.rewriteProposal(me, r.proposalId, { text: r.text, why: r.why }));
+  for (const f of input.fold ?? []) run(`folded ${f.proposalId} into ${f.into}`, () => world.goalTree.foldProposal(me, f.proposalId, f.into, f.note));
+  // nothing done: refuse loudly, so a call that moved nothing never reads as a success
+  if (!done.length) throw new AppError("bad_request", `plan: nothing done. ${refused.join(" | ")}`.slice(0, 2000));
+  return { done, refused, note: `${done.length} done${refused.length ? `, ${refused.length} refused` : ""}. A rewritten proposal's card is rendered again from its new need; a withdrawn or folded one left the queue. Accept, edit-and-accept and cut stay the human's buttons.` };
 }
