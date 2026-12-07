@@ -2,11 +2,11 @@ import { isJudgedKr, NOT_GONE, Agent, ChangeGoalInput, ReviewKeyResultInput, ROO
 import { createAssignment, createDoc, managerAgentOf } from "./domain.ts";
 import { STARTER_MANAGER_MODEL } from "./entities.ts";
 import { AppError, badRequest, forbidden } from "./errors.ts";
-import type { GoalNode } from "./goals.ts";
 import { createMeeting, createOneOnOne, defaultFacilitator, meetingNotice } from "./meetings.ts";
 import type { Actor } from "./ops.ts";
 import { holderOf } from "./permissions.ts";
 import { oneLine } from "./text.ts";
+import { openProposalsText, openReorgsText, planTreeText } from "./plan-read.ts";
 import { newId, nowIso } from "./util.ts";
 import { TOWN_HALL_ID } from "./world/layout.ts";
 import type { World } from "./world.ts";
@@ -310,29 +310,17 @@ ${krs}`;
     // the goal the human last named ("Let's plan under the goal … (gl_…)", spoken when they open it from a goal)
     const scoped = m.transcript.filter((u) => u.speakerKind === "user").map((u) => /\(((?:gl|ob)_[a-z0-9]+)\)/.exec(u.text)?.[1]).filter(Boolean).at(-1);
     const scope = scoped && this.world.goals.get(scoped) ? scoped : ROOT_GOAL_ID;
-    const tree = this.world.goalTree.tree();
-    const find = (n: GoalNode): GoalNode | null => n.id === scope ? n : n.children.map(find).find(Boolean) ?? null;
-    const lines: string[] = [];
-    const walk = (n: GoalNode, depth: number) => {
-      const pad = "  ".repeat(depth);
-      const done = n.keyResults.filter((k) => !isOpenKr(k)).length;
-      lines.push(`${pad}- ${n.id} "${oneLine(n.text, 140)}" (captain ${n.owner.name}${n.buildings.length ? `; attached: ${n.buildings.map((b) => b.name).join(", ")}` : ""}${done ? `; ${done} archived key results` : ""})`);
-      for (const k of n.keyResults.filter(isOpenKr)) lines.push(`${pad}  · ${k.id} [${k.status}${k.due ? `, due ${k.due}` : ", no date"}${k.underReviewSince ? ", under review" : ""}${k.grantId ? `, grant ${k.grantId}` : ", no grant"}] ${oneLine(k.text, 140)}`);
-      for (const c of n.children) walk(c, depth + 1);
-    };
-    walk(find(tree) ?? tree, 0);
-    const proposals = this.world.goalTree.listProposals({ status: "open" }).map((x) => `- ${x.id} ${x.action} by ${x.proposedByName}: ${oneLine(x.fields.text ?? x.targetId ?? "", 120)}`).join("\n") || "(none)";
-    const changes = this.list({ open: true }).map((c) => `- ${c.id} [${c.status}] "${oneLine(c.fromText, 80)}" → "${oneLine(c.toText, 80)}", meeting ${c.meetingId}`).join("\n") || "(none)";
-    return `You are the Planner, the town's planning agent (docs/goals.md "The planning agent"). You help the human shape the town goal tree. You never edit the tree: draft each change as a proposal with \`propose_goal\` (add-goal, edit, move, retire, promote) then speak its id with \`meeting\` speak and attach the proposal id (gp_…) so the human sees it as a card with Accept / Edit and accept / Cut. Anything they don't decide stays in the Goal tree's Proposals strip. Key results belong to grants (docs/how-work-gets-done.md §4): a building proposes them on a grant with \`propose_grant\`, so when a goal needs one, say which building should propose it. Keep proposals few and concrete; ask before drafting many.
+    const asOf = new Date().toISOString();
+    return `You are the Planner, the town's planning agent (docs/goals.md "The planning agent"). You help the human shape the town goal tree. You never edit the tree: draft each change as a proposal with \`propose_goal\` (add-goal, edit, move, retire, promote) then speak its id with \`meeting\` speak and attach the proposal id (gp_…) so the human sees it as a card with Accept / Edit and accept / Cut. Anything they don't decide stays in the Goal tree's Proposals strip. This brief was built when the session started and goes stale as the human decides: before you say what is open, accepted or cut, call \`plan\` (no arguments; \`goalId\` scopes it, \`limit\` sets how many decisions) for the live tree, every proposal with its state, who decided it, when and their note, and the open reorgs. Key results belong to grants (docs/how-work-gets-done.md §4): a building proposes them on a grant with \`propose_grant\`, so when a goal needs one, say which building should propose it. Keep proposals few and concrete; ask before drafting many.
 
-The tree${scope !== ROOT_GOAL_ID ? ` under the goal they started from (${scope})` : ""}:
-${lines.join("\n")}
+The tree${scope !== ROOT_GOAL_ID ? ` under the goal they started from (${scope})` : ""} as of ${asOf}:
+${planTreeText(this.world, scope)}
 
-Open goal proposals:
-${proposals}
+Open goal proposals as of ${asOf} (call \`plan\` for the live list):
+${openProposalsText(this.world)}
 
-Open "Change this goal" reorgs:
-${changes}`;
+Open "Change this goal" reorgs as of ${asOf}:
+${openReorgsText(this.world)}`;
   }
 
   private event(c: GoalChange, text: string, stage: "filed" | "meeting" | "decided", by?: string): void {
