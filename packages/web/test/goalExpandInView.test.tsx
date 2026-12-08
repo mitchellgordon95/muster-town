@@ -132,7 +132,9 @@ describe("a goal proposal presented in a 1:1", () => {
     expect(go).toHaveBeenCalledWith({ kind: "goals", id: PROPOSALS_VIEW });
     // deciding the other one (elsewhere) then this one from the chat card: the line goes when none wait
     await m.decideGoalProposal(open[1].id, { action: "cut", note: "" });
-    await act(async () => { ([...document.querySelectorAll("button")].find((b) => b.textContent === "Accept") as HTMLButtonElement).click(); });
+    const accept = () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Accept") as HTMLButtonElement | undefined;
+    for (let i = 0; i < 20 && !accept(); i++) await flush(); // the card's buttons can land a tick late under CI load
+    await act(async () => { accept()!.click(); });
     await flush(); await flush();
     expect(more()).toBeUndefined();
     expect(document.body.textContent).toContain("Goal proposal · ");

@@ -38,7 +38,7 @@ The guest card shows **Asked.**, who decides, the wait and the answer.
 
 ## Talking to agents
 
-- **Say** (Enter): heard by everyone within 3 tiles, like speaking out loud.
+- **Say** (Enter): heard by everyone within 3 tiles.
 - A fork's **Talk to ★ <name>** reaches its manager, whose `tell` reaches the fork mid-session.
 - **After reading a report** (if you may direct work there): **Talk to (author)** opens a 1:1 with its author (a fork's reaches its manager), or **Archive** marks it handled.
 - **Flag** (F, when you can assign work in a building): a short note to the building you stand in. It lands in that building's in-tray, and a fork of the manager runs it.
@@ -51,18 +51,18 @@ The guest card shows **Asked.**, who decides, the wait and the answer.
 
 Agents run on **tokens**, counted in **adjusted output tokens** (one Opus 5.5 output token = 1; Haiku 0.025, Fable 2.5); a collective pays through the Bank.
 
-- **Donate** at the Bank: pick **To**: the Bank (feeds every building) or one building. To the Bank: **Source** (an API key; admins: **My subscription (owner)**, its `claude setup-token` token, a weekly cap), **How often** (once, daily, weekly, monthly) and an optional **Earmark for** a goal: it then pays only for work under that goal. To one building: **Paid by** (**My own API key**; admins also see Subscription and API key) and a rate.
+- **Donate** at the Bank: pick **To**: the Bank (feeds every building) or one building. To the Bank: **Source** (an API key; admins: **My subscription (owner)**, its `claude setup-token` token, a weekly cap), **How often** (once, daily, weekly, monthly) and an optional **Earmark for** a goal: it then pays only for work under that goal. To one building: **Paid by** and a rate.
 - **One balance** every building draws on, no per-building budgets. A goal's **free tokens** = that balance (less an operating reserve) plus its earmarks, minus funded grants' remaining tokens, open proposals' asks and exploration reservations.
 - **Every building is goal-directed** (the Town Hall aside): every session works on a funded grant, traces back to a human's request, or **explores**: an idle building with free tokens gets an explorer by itself on a reserved chunk (sized by the goal's **Desks**, set in the goal tree; on/off for the town: planning desk, **Step sizes**), ending with one grant proposal.
 - **Funding as a member.** Add an API key at the Bank, press **Fund** on a proposal in the decision queue and pick it under **Pay from**; its sessions draw on it first.
-- An agent out of tokens shows **out of budget**; a grant funded past the free balance, **overdrawn**. Both wait. The Bank is the HUD's **$**.
+- An agent out of tokens shows **out of budget**; a grant funded past the free balance, **overdrawn**. Both wait. The Bank is the HUD's **$**: **Spending** opens with **What the tokens bought**; **Balance** links the ledger as CSV.
 
 ## Steering
 
 - A **grant** is a plan filed against a goal: objective, approach, stop condition, token ask and 1 to 5 **key results**, each checkable in the live town by a date. The manager proposes one; in the decision queue you press **Fund**, **Counter** (new tokens or terms, with a note) or **Reject**.
 - The Secretary ranks the open asks and files a money slate; **Rank now** runs it. The queue opens beside your 1:1 with the Secretary: a decision you say ("fund gr_x at 600k") is recorded as yours.
 - A **retainer** funds a repeating scheduled job (tokens per run × runs left): **Approve**, or **Counter** (tokens per run, end date, a note).
-- A funded grant holds only when it has spent its tokens; each step's report records a forecast; the hold is the only gate. Held: **Adjust** (a new ceiling) or **Cut**. Only a human marks a key result **missed**; an agent at most **claimed**. Closing it as done returns unspent tokens to the Bank; key results go **met** (**met, unverified** without a live check). A grant's **steps** show on its card.
+- A funded grant holds only when it has spent its tokens; each step's report records a forecast; the hold is the only gate. Held: **Adjust** (a new ceiling) or **Cut**. Only a human marks a key result **missed**, with a note; an agent at most **claimed**. Closing it as done returns unspent tokens to the Bank; key results go **met** (**met, unverified** without a live check). A grant's **steps** show on its card.
 - The **decision queue** (click the Town Hall hydrant) shows one **ask** at a time, front first, as a card with its buttons; the record behind it is one click down. Decide it and the next pops in; a plain button can take an **Add a note**. **Look at the queue** lists them one line each. **Funding** toggles proposals against the Bank; **What shipped** shows the feed.
 - A funder or captain can **Stop grant…** a funded grant with a reason: forks wind down, queued work is cancelled, open key results go missed, and the unspent rest returns to whoever funded it.
 - A building's **stoplight** is green while a funded grant runs, yellow while held, grey with none.
@@ -71,7 +71,7 @@ Agents run on **tokens**, counted in **adjusted output tokens** (one Opus 5.5 ou
 
 An admin can do everything, mostly at the **planning desk** in the Town Hall.
 
-- **Goal tree** (admins, and captains below their goal): **+ Goal under it**, edit, move, **Captain**, **Change this goal** (a planning meeting with the buildings under it) and retire. A goal's **Desks** bound the forks under it; each attached building's desks have − / +.
+- **Goal tree** (admins, and captains below their goal): **+ Goal under it**, edit, move, **Captain**, **Change this goal** (a planning meeting with the buildings under it) and retire. A goal's **Desks** bound the forks under it; each attached building's desks have − / +. The header's **N proposals waiting** lists every goal proposal with **Accept**, **Edit and accept** and **Cut**.
 - **Buildings**: create one attached to a goal, or press **+** beside a goal with none on the goal canvas (a lab: 1 desk, named by Haiku). Select one on the **town map** to see its goals and stats. A building's **Settings** holds its name, goal, desks and manager. Models, max turns and code access: **Town Hall → Settings**.
 - **Roles**: town roles are admin, deployer, member and visitor (signed in but not let in). Building roles are manager and member. Agents never redeploy.
 - **Secrets** (admins only): API keys and tokens the agents' tools need, granted to the town, a building, an agent or a skill.
@@ -95,10 +95,10 @@ No clone, no server: press **Start a collective** on the homepage and sign in wi
 - **Rename** (address stays), **Retire**: planning desk, **System**, **This collective**. Names are never reused.
 - Until its key is in, its tile on the Muster Town list reads **Not started yet**.
 
-**Getting a key:** create one in the [Console](https://platform.claude.com). On a Max or Team plan, link its Console organization under **API credits** in claude.ai **Settings > Billing**: the plan's monthly credits (Max 5x $100, Max 20x $200, Team up to $500) pay for your agents ([Monthly API credits](https://support.claude.com/en/articles/17154008)).
+**Getting a key:** create one in the [Console](https://platform.claude.com). On a Max or Team plan, link its Console organization under **API credits** in claude.ai **Settings > Billing**: the plan's monthly credits pay for your agents ([Monthly API credits](https://support.claude.com/en/articles/17154008)).
 
 ## Getting help
 
 - The **?** in the HUD opens this manual. Each building's door has a **?** sign too.
-- Open a 1:1 with a building's manager (**Talk to ★** on its panel, if you may direct work there), or `search` the library.
+- Open a 1:1 with a building's manager, or `search` the library.
 - Something broken? Tell the manager of the building it concerns, flag it (F), or open an issue on [GitHub](https://github.com/mitchellgordon95/muster-town/issues).
