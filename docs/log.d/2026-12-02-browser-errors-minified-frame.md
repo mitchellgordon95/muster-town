@@ -1,0 +1,1 @@
+- 2026-12-02 Browser errors (gr_cyqzweu6ed step 3): the signature's top frame drops a minified function name, so one bug on two builds is one kind (live, the crash test was `Xw` on c47d6167 and `Zw` on e05145dd: two kinds, and `newSinceDeploy` 1 after a deploy for an old bug).
