@@ -4,7 +4,7 @@
  * EXPORT (<collective>/export), DEV, ADMIN_NAME, RUNTIME (off = a throwaway drill town: throwaway.ts). Plain PORT (collective.json port or 4321) and HOST (0.0.0.0).
  */
 import { markBoot, markStop } from "./capacity.ts";
-import { REPO_TOKEN_SECRET, World, ensureCalibrationSchedule, ensureDictionary } from "@muster-town/core";
+import { REPO_TOKEN_SECRET, World, ensureCalibrationSchedule, ensureDictionary, reportServerError, setServerErrorWorld } from "@muster-town/core";
 import { assertNoEnvCredentials } from "@muster-town/runtime";
 import { townEnv } from "@muster-town/schema";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -53,6 +53,10 @@ async function main() {
   // a new volume with the backup env is a dead town's, not a new one: town.db from the newest good off-site copy before seeding
   await restoreOnFirstBoot({ dbPath: join(DATA_DIR, "town.db") });
   const world = World.open(join(DATA_DIR, "town.db"));
+  // server errors with no world of their own (an event listener's throw) count in the Workshop's (gr_v3vnp2goqj); an
+  // uncaught error or unhandled rejection is counted as it happens, and still ends the process as before (a monitor, not a handler)
+  setServerErrorWorld(world);
+  process.on("uncaughtExceptionMonitor", (err, origin) => reportServerError(origin, err, { world, stack: true }));
   const hasDataKey = world.secrets.requireWellFormedKey(); // a malformed MUSTER_TOWN_DATA_KEY stops boot here (decision-5 audit rank 9)
   const seed = world.seedDefaults({
     adminName: townEnv("ADMIN_NAME"),
