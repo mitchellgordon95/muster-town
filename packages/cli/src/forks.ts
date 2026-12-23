@@ -48,7 +48,7 @@ const lane = (f: ForkView) => !f.assignment ? "" : `${f.assignment.lane}${f.assi
 /** `muster-town forks`: one line per fork (building, fork, assignment, lane, minutes, tokens) and its last call under it. */
 export function formatForks(r: ForksRead, now = new Date()): string {
   const out = [`Live forks: ${r.forks.length}${r.hidden ? ` (${r.hidden} more you may not read)` : ""} · ${now.toISOString().slice(0, 19).replace("T", " ")} UTC`];
-  if (!r.forks.length) out.push("  (no fork is running)");
+  if (!r.forks.length) out.push(r.hidden ? "  (none you may read)" : "  (no fork is running)");
   const wb = Math.max(...r.forks.map((f) => (f.building?.name ?? "").length), 0);
   const wf = Math.max(...r.forks.map((f) => f.fork.name.length), 0);
   for (const f of r.forks) {
