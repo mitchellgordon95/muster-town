@@ -31,6 +31,7 @@ const SCENES: [number, string, string, [number, number]][] = [
 const LINES: [number, GuideLine["speaker"], string][] = [
   [8_000, "friend", "What am I looking at?"],
   [11_000, "guide", "A town where AI agents work in buildings. Click a building to see what it does."],
+  [33_000, "task", "Ticked task 1: Find what this collective works on."],
   [40_000, "friend", "What is the hydrant?"],
   [43_000, "guide", "The decision queue: what waits on a human, one card at a time."],
   [75_000, "friend", "Who decides these?"],
@@ -38,7 +39,10 @@ const LINES: [number, GuideLine["speaker"], string][] = [
   [118_000, "note", "Voice on."],
   [122_000, "friend", "I don't get what 'steer' means here."],
   [126_000, "guide", "Steering is writing goals and funding grants under them; agents do the work."],
+  [158_000, "task", "Ticked task 2: Find what one grant built and what it cost."],
   [165_000, "friend", "OK, the Bank makes sense."],
+  [176_000, "answer", "What is this, in your own words? A place where people fund AI agents to work on a goal, and can see what they did."],
+  [177_000, "answer", "Would you use it or fund it? Why or why not? Maybe fund it, if I knew who checks the work."],
 ];
 
 function mapPicture(p: [number, number], t: number): string {

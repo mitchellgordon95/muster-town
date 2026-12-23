@@ -24,8 +24,9 @@ export type SpendKind = "building" | "grant" | "step" | "off-step" | "no-grant" 
 
 /**
  * A step row's price (gr_3na7vdmd52, kr_jap500c8u3): under a step-priced grant (every plan step carries a size), its
- * assignments are grouped by `Assignment.grantStep`; the row names the step's size, its price from the collective's
- * table (`grantPricingOf(town).stepSizes`, today's), what it spent and spent ÷ price. `status` is its latest
+ * assignments are grouped by `Assignment.grantStep`; the row names the step's size, its price: the step's
+ * funded price (gr_ftuhi8k21i: the table value when the grant was funded; today's table, `grantPricingOf(town).stepSizes`,
+ * only for a step that has none), what it spent and spent ÷ price. `status` is its latest
  * assignment's (a parked continuation shares the step), so a running step's ratio is still growing.
  */
 export interface SpendStep { index: number; size: StepSize; price: number; ratio: number; status: Assignment["status"] | null }
@@ -490,7 +491,7 @@ export function financeSpend(inp: SpendInputs, used: number, now = new Date()): 
           ? child(g, "off-step", () => acc("off-step", null, OFF_STEP))
           : child(g, `step:${k}`, () => {
             const size = steps[k]!.size!;
-            return { ...acc("step", `step-${k + 1}`, `Step ${k + 1}: ${steps[k]!.title}`), extra: { step: { index: k, size, price: prices[size], ratio: 0, status: stepStatus.get(`${grantId}:${k}`) ?? null } } };
+            return { ...acc("step", `step-${k + 1}`, `Step ${k + 1}: ${steps[k]!.title}`), extra: { step: { index: k, size, price: steps[k]!.price ?? prices[size], ratio: 0, status: stepStatus.get(`${grantId}:${k}`) ?? null } } };
           });
       }
       path.push(parent, child(parent, s.assignmentId, () => acc("assignment", s.assignmentId, a?.title ?? s.assignmentId!)));

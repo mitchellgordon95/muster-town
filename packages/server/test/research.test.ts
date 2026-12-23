@@ -1,7 +1,7 @@
 /** UX research mode, the friend link (gr_00h0bqmpiv step 1): mint, open once, consent, guest rights, refusals. */
 import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerVisitor } from "@muster-town/core";
+import { registerVisitor, townRoleId } from "@muster-town/core";
 import { json as rawJson, seededApp } from "./helpers.ts";
 import type { FastifyInstance } from "fastify";
 
@@ -109,6 +109,71 @@ describe("research links", () => {
     } finally { await t.close(); }
   });
 
+  it("Decline never answers JSON: no session, or an answered one, still lands on the homepage signed out (dc_rezri99ptw)", async () => {
+    const t = await seededApp();
+    try {
+      const mint = await json(t.app, "POST", "/api/research/links", { headers: t.auth, body: { friendName: "Bo" } });
+      const first = await t.app.inject({ method: "GET", url: `/research/${tokenOf(mint.body.url)}`, headers: { "user-agent": UA } });
+      // the cause: under no-referrer the browser posts the form with Origin: null and the cookie is dropped as cross-origin
+      expect(first.headers["referrer-policy"]).toBe("same-origin");
+      const guest = cookieOf(first.headers["set-cookie"]);
+      const form = { "user-agent": UA, "content-type": "application/x-www-form-urlencoded" };
+      // what Mitchell's browser sent: Origin null, so no guest is found; before the fix this was a 401 JSON body
+      for (const headers of [{ ...form, cookie: guest, origin: "null" }, form]) {
+        const d = await t.app.inject({ method: "POST", url: "/research/decline", headers, payload: "" });
+        expect(d.statusCode).toBe(303);
+        expect(d.headers.location).toBe("/");
+        expect(String(d.headers["set-cookie"])).toMatch(/Max-Age=0/);
+      }
+      // an Agree from that browser: a page, not JSON
+      const a = await t.app.inject({ method: "POST", url: "/research/agree", headers: { ...form, cookie: guest, origin: "null" }, payload: "" });
+      expect(a.statusCode).toBe(409);
+      expect(a.headers["content-type"]).toMatch(/text\/html/);
+      // a same-origin Agree, then a Decline after it: still the homepage
+      expect((await t.app.inject({ method: "POST", url: "/research/agree", headers: { ...form, cookie: guest, origin: "http://localhost" }, payload: "" })).statusCode).toBe(303);
+      const late = await t.app.inject({ method: "POST", url: "/research/decline", headers: { ...form, cookie: guest }, payload: "" });
+      expect(late.statusCode).toBe(303);
+      expect(late.headers.location).toBe("/");
+    } finally { await t.close(); }
+  });
+
+  it("a signed-in browser opening an unopened link is told to use a private window; the link stays unused", async () => {
+    const t = await seededApp();
+    try {
+      const mint = await json(t.app, "POST", "/api/research/links", { headers: t.auth, body: { friendName: "Kim" } });
+      const path = `/research/${tokenOf(mint.body.url)}`;
+      const users = t.world.users.all().length;
+      const admin = await t.app.inject({ method: "GET", url: path, headers: { "user-agent": UA, ...t.auth } });
+      expect(admin.statusCode).toBe(409);
+      expect(admin.body).toContain("private window");
+      expect(admin.headers["set-cookie"]).toBeUndefined();
+      expect(t.world.users.all().length).toBe(users);
+      // the private window still gets the consent screen
+      const priv = await t.app.inject({ method: "GET", url: path, headers: { "user-agent": UA } });
+      expect(priv.statusCode).toBe(200);
+      expect(priv.body).toContain("Hi Kim");
+    } finally { await t.close(); }
+  });
+
+  it("the town's test account may mint links until RESEARCH_TEST_MINTER.until; another member may not", async () => {
+    const t = await seededApp();
+    try {
+      const { RESEARCH_TEST_MINTER } = await import("@muster-town/core");
+      const tester = t.world.ops.createUser("Test account");
+      t.world.users.upsert({ ...t.world.users.get(tester.user.id)!, githubId: RESEARCH_TEST_MINTER.githubId, githubLogin: RESEARCH_TEST_MINTER.login });
+      const other = t.world.ops.createUser("Stranger");
+      // the live test account is a visitor, never let in: the write gate leaves the mint to the route's own check
+      for (const u of [tester, other]) t.world.permissions.grant({ kind: "user", id: u.user.id }, townRoleId("visitor"));
+      t.world.users.upsert({ ...t.world.users.get(other.user.id)!, githubId: 1, githubLogin: RESEARCH_TEST_MINTER.login });
+      const mint = (token: string) => json(t.app, "POST", "/api/research/links", { headers: { authorization: `Bearer ${token}` }, body: { friendName: "Dry run" } });
+      expect((await mint(tester.token)).status).toBe(201);
+      // the login alone is not enough: matched on the GitHub id
+      expect((await mint(other.token)).status).toBe(403);
+      // the reads stay admin or resident agent only
+      expect((await json(t.app, "GET", "/api/research", { headers: { authorization: `Bearer ${tester.token}` } })).status).toBe(403);
+    } finally { await t.close(); }
+  });
+
   it("an unknown or expired link is refused with a page; no guest is made", async () => {
     const t = await seededApp();
     try {
@@ -122,8 +187,11 @@ describe("research links", () => {
       expect(expired.statusCode).toBe(403);
       expect(expired.body).toContain("expired");
       expect(t.world.users.all().length).toBe(users);
-      // a POST with no guest session is refused
-      expect((await t.app.inject({ method: "POST", url: "/research/agree", headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "" })).statusCode).toBe(401);
+      // a POST with no guest session is refused with a page, never the JSON error body
+      const noGuest = await t.app.inject({ method: "POST", url: "/research/agree", headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "" });
+      expect(noGuest.statusCode).toBe(409);
+      expect(noGuest.headers["content-type"]).toMatch(/text\/html/);
+      expect(noGuest.body).toContain("homepage");
     } finally { await t.close(); }
   });
 
@@ -184,6 +252,48 @@ describe("research links", () => {
       // after Stop the guide is off
       await json(t.app, "POST", "/api/research/end", { headers: guest, body: {} });
       expect((await json(t.app, "POST", "/api/research/guide", { headers: guest, body: { text: "still there?" } })).status).toBe(409);
+    } finally { await t.close(); }
+  });
+
+  it("first session (gr_7u3lm88fqt): the guest ticks tasks; Stop saves the two closing answers and ends; all in the transcript with times", async () => {
+    const t = await seededApp();
+    try {
+      const mint = await json(t.app, "POST", "/api/research/links", { headers: t.auth, body: { friendName: "Sam" } });
+      const first = await t.app.inject({ method: "GET", url: `/research/${tokenOf(mint.body.url)}`, headers: { "user-agent": UA } });
+      const guest = { "user-agent": UA, cookie: cookieOf(first.headers["set-cookie"]) };
+      // before Agree there are no tasks to tick
+      expect((await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 0, done: true } })).status).toBe(409);
+      await t.app.inject({ method: "POST", url: "/research/agree", headers: { ...guest, "content-type": "application/x-www-form-urlencoded" }, payload: "" });
+      expect((await json(t.app, "GET", "/api/research/guide", { headers: guest })).body.tasks).toEqual([false, false, false]);
+
+      const ticked = await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 0, done: true } });
+      expect(ticked.status).toBe(200);
+      expect(ticked.body.tasks).toEqual([true, false, false]);
+      expect((await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 0, done: true } })).status).toBe(409);
+      expect((await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 7, done: true } })).status).toBe(400);
+      await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 2, done: true } });
+      // the guest's chat and tasks: ticks are not chat lines
+      const chat = await json(t.app, "GET", "/api/research/guide", { headers: guest });
+      expect(chat.body.tasks).toEqual([true, false, true]);
+      expect(chat.body.lines).toEqual([]);
+
+      const end = await json(t.app, "POST", "/api/research/end", { headers: guest, body: { answers: ["A town where agents work on goals.", ""] } });
+      expect(end.status).toBe(200);
+      expect(end.body.researchSession.status).toBe("ended");
+      expect((await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 1, done: true } })).status).toBe(409);
+
+      const one = await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: t.auth });
+      const lines = one.body.transcript as { speaker: string; text: string; at: string }[];
+      expect(lines.map((l) => [l.speaker, l.text])).toEqual([
+        ["task", "Ticked task 1: Find what this collective works on."],
+        ["task", "Ticked task 3: Find where you would fund it or ask to join."],
+        ["answer", "What is this, in your own words? A town where agents work on goals."],
+        ["answer", "Would you use it or fund it? Why or why not? (skipped)"],
+      ]);
+      expect(lines.every((l) => !Number.isNaN(Date.parse(l.at)))).toBe(true);
+      // a second Stop is refused and adds nothing
+      expect((await json(t.app, "POST", "/api/research/end", { headers: guest, body: { answers: ["again"] } })).status).toBe(409);
+      expect((await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: t.auth })).body.transcript).toHaveLength(4);
     } finally { await t.close(); }
   });
 

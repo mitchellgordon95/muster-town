@@ -91,7 +91,7 @@ async function allEvents(id: string): Promise<{ meta: ResearchRecording; events:
 }
 
 const SPEEDS = [1, 2, 4];
-const WHO: Record<GuideLine["speaker"], string> = { friend: "Friend", guide: "Guide", note: "Note" };
+const WHO: Record<GuideLine["speaker"], string> = { friend: "Friend", guide: "Guide", note: "Note", task: "Task", answer: "Closing answer" };
 
 function ReplaySheet({ id }: { id: string }) {
   const data = useLoad(async () => {

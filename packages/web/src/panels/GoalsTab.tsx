@@ -12,8 +12,8 @@ import { useState, type ReactNode } from "react";
 import { ROOT_GOAL_ID, grantName, type GoalTreeNode, type GrantView, type KeyResultStatus, type SnapshotBuilding } from "@muster-town/schema";
 import { api, type GoalKeyResult } from "../api";
 import { store, useTown } from "../state";
-import { Act, Empty, ErrorLine, Loading, Pill, fmtTokens, timeAgo, useLoad } from "./ui";
-import { UNBLOCK_LINE, blockedLabel, krAuthorLine, krStatusLabel, krTone, onTree, planGroups, planProgress, settableStatuses, spentShare, subtreeGoals } from "./keyResults";
+import { Act, Empty, ErrorLine, Loading, Pill, timeAgo, useLoad } from "./ui";
+import { UNBLOCK_LINE, blockedLabel, grantKrLate, grantKrLine, grantNowLine, grantSpendLine, grantStatusLine, krAuthorLine, krStatusLabel, krTone, onTree, planGroups, planProgress, settableStatuses, spentShare, subtreeGoals } from "./keyResults";
 import { openDocLink } from "./Markdown";
 import { KrLines } from "./GoalTreePanel";
 import { findGoal, isArchived } from "./goalTree";
@@ -142,17 +142,24 @@ function PlanGroup({ title, n, right, children }: { title: string; n: number; ri
   );
 }
 
-/** A grant's state in a few plain words, for its row. */
-function grantLine(g: GrantView): string {
-  switch (g.status) {
-    case "proposed": return `New plan · asks ${fmtTokens(g.askTokens)} tokens`;
-    case "countered": return "You countered it · the manager rewrites it";
-    case "checkpoint": return `Reached its budget · spent ${fmtTokens(g.spentTokens)} of ${fmtTokens(g.grantTokens ?? 0)}`;
-    case "stopping": return "Stopping · it closes once its last report is in";
-    case "closed": return `Closed ${g.closedAt ? timeAgo(g.closedAt) : ""}${g.shipped?.length ? ` · shipped ${g.shipped.length} thing${g.shipped.length === 1 ? "" : "s"}` : ""}`.replace(/ {2,}/g, " ");
-    default: return `Spent ${fmtTokens(g.spentTokens)} of ${fmtTokens(g.grantTokens ?? 0)} tokens`;
-  }
+/** A grant's row lines: what it is doing now and its key results (plain words); the exact status rides in the title and the fold. */
+function RowLines({ g, bar }: { g: GrantView; bar?: boolean }) {
+  const now = grantNowLine(g, timeAgo);
+  const kr = grantKrLine(g);
+  const live = bar && (g.status === "funded" || g.status === "checkpoint" || g.status === "stopping") && g.grantTokens;
+  return <>
+    <span className="plan-grant-line plan-grant-now" title={now}>{now}</span>
+    {kr || live ? (
+      <span className={`plan-grant-line muted ${grantKrLate(g) ? "late" : ""}`}>
+        {live ? <span className={`kr-bar ${g.status === "checkpoint" ? "warn" : ""}`} title={grantSpendLine(g)}><i style={{ width: `${spentShare(g.spentTokens, g.grantTokens!) * 100}%` }} /></span> : null}
+        {kr ? <span>{kr}</span> : null}
+      </span>
+    ) : null}
+  </>;
 }
+
+/** The row's hover: the exact status, then the objective. */
+const rowTitle = (g: GrantView) => `${grantStatusLine(g)}\n\n${g.objective}`;
 
 /** Its key results as dots, one per key result, coloured by status (a hover names each). */
 function KrDots({ g }: { g: GrantView }) {
@@ -168,9 +175,9 @@ function KrDots({ g }: { g: GrantView }) {
 /** A grant waiting on a human: its name, dots and state as plain words; the group's one Decide button opens the decision queue, whose card shows its key results whole. */
 function WaitRow({ g }: { g: GrantView }) {
   return (
-    <div className="plan-grant plain" title={g.objective}>
+    <div className="plan-grant plain" title={rowTitle(g)}>
       <span className="plan-grant-head"><span className="plan-grant-name">{clipText(grantName(g), GRANT_ROW).head}</span><KrDots g={g} /></span>
-      <span className="plan-grant-line muted">{grantLine(g)}</span>
+      <RowLines g={g} />
     </div>
   );
 }
@@ -181,18 +188,15 @@ const GRANT_ROW = 72;
 /** One grant: a fold whose summary is the row (name, dots, its state and spend bar); open, its key results, the link to the grant and the editor. */
 function PlanGrant({ g, ctx }: { g: GrantView; ctx: PlanCtx }) {
   const [editing, setEditing] = useState(false);
-  const live = g.status === "funded" || g.status === "checkpoint" || g.status === "stopping";
   const krs = g.keyResults as GoalKeyResult[];
   return (
     <details className="plan-grant">
-      <summary title={g.objective}>
+      <summary title={rowTitle(g)}>
         <span className="plan-grant-head"><span className="plan-grant-name">{clipText(grantName(g), GRANT_ROW).head}</span><KrDots g={g} /></span>
-        <span className="plan-grant-line muted">
-          {live && g.grantTokens ? <span className={`kr-bar ${g.status === "checkpoint" ? "warn" : ""}`}><i style={{ width: `${spentShare(g.spentTokens, g.grantTokens) * 100}%` }} /></span> : null}
-          <span>{grantLine(g)}</span>
-        </span>
+        <RowLines g={g} bar />
       </summary>
       <div className="plan-grant-body">
+        <div className="muted plan-grant-status">{grantStatusLine(g)}</div>
         <span className="goal-actions">
           <button className="link" onClick={() => store.open({ kind: "grant", id: g.id })}>Open the grant →</button>
           {ctx.canManage && g.buildingId === ctx.b.id ? <button className="link" onClick={() => setEditing(!editing)}>{editing ? "Done editing" : "Edit key results"}</button> : null}

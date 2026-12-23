@@ -1442,10 +1442,12 @@ export const GrantStep = z.object({
   description: z.string().trim().min(1).max(4000).describe("what the fork does in this step and the check a human can make in the live town"),
   model: z.string().trim().min(1).optional().describe("optional: the model its fork runs on (the building's model or cheapModel; default the building's model)"),
   pages: z.array(Id).max(3).optional().describe("optional: topic pages of this building loaded into its fork's memory, at most 3"),
+  /** the size's table value when the grant was funded (gr_ftuhi8k21i): calibration divides a step's spend by it, never by today's table; set by the server at fund time (older grants back-filled from the pricing-change events), absent on a proposal */
+  price: z.number().int().positive().optional(),
 });
 export type GrantStep = z.infer<typeof GrantStep>;
-/** A step as `propose_grant` takes it: its size is required (S, M or L; the ask is their sum from the table). */
-export const GrantStepInput = GrantStep.extend({
+/** A step as `propose_grant` takes it: its size is required (S, M or L; the ask is their sum from the table); its price is the server's, set at funding. */
+export const GrantStepInput = GrantStep.omit({ price: true }).extend({
   size: StepSize.describe("S, M or L: the step's size, priced by the collective's table (the ask is the sum). No XL: split a step larger than L into two steps"),
 });
 /**
@@ -1468,8 +1470,8 @@ export const GrantForecast = z.object({
 });
 export type GrantForecast = z.infer<typeof GrantForecast>;
 /** Per size: the median of spent ÷ the size's table value over the steps completed (null: none), and how many. */
-/** per size: the median spent ÷ table value (`ratio`), the sample, and the mean and 75th percentile (absent on an older server) */
-type StepCalibrationRows = Record<StepSize, { ratio: number | null; sample: number; mean?: number | null; p75?: number | null }>;
+/** per size: the median spent ÷ funded price (`ratio`), the sample, the mean and 75th percentile, and the median funded price of the sampled steps (`price`; absent on an older server) */
+type StepCalibrationRows = Record<StepSize, { ratio: number | null; sample: number; mean?: number | null; p75?: number | null; price?: number | null }>;
 /**
  * What steps really cost against the table (core grant-estimate.ts `stepCalibration`; GET /api/town `stepCalibration`):
  * collective-wide and per building id, over the last `days`; a size with fewer than `minSample` steps prices at 1.0.
@@ -3375,6 +3377,7 @@ export * from "./notices.ts";
 export * from "./funders.ts";
 export * from "./desks.ts";
 export * from "./helpers.ts";
+export * from "./research.ts";
 export * from "./queue-order.ts";
 export { deployable } from "./deploy.ts";
 export { townEnv, townEnvBoth, ENV_PREFIX, OLD_ENV_PREFIX, type TownEnvName } from "./env.ts";

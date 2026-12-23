@@ -30,6 +30,8 @@ export const COLUMNS: { key: keyof JoinFunnelCounts; label: string; what: string
   { key: "guestCardViews", label: "Saw card", what: "page loads that showed the signed-out guest card: reloads count again" },
   { key: "guestVisitors", label: "Visitors", what: "browsers that saw the guest card, each counted once per day: the number of strangers at the door" },
   { key: "signInStarted", label: "Pressed Sign in", what: "times Sign in was pressed by a browser with no session, whether or not GitHub was finished" },
+  { key: "signInDone", label: "Sign-in done", what: "Sign in presses that came back from GitHub with a session: a new or a returning account" },
+  { key: "signInFailed", label: "Sign-in failed", what: "Sign in presses that came back from GitHub without a session: Cancel pressed, a GitHub error, an expired or lost sign-in, or GitHub unreachable" },
   { key: "signIns", label: "Signed in", what: "first sign-ins with GitHub (a GitHub account seen for the first time)" },
   { key: "asked", label: "Asked", what: "requests to join (Ask to join on the guest card)" },
   { key: "letIn", label: "Let in", what: "requests an admin granted: the account became a member" },
@@ -231,7 +233,7 @@ export function legibleRows(l: LegibleView): MeasureRow[] {
   );
   for (const size of ["S", "M", "L"] as const) {
     const s = l.spentOverSize[size];
-    if (s) rows.push({ key: `size-${size}`, label: `Spent over size, ${size} steps`, value: s.ratio == null ? "none yet (no sample)" : `${num(s.ratio)} (median of ${s.sample})`, what: `for steps sized ${size}, the median tokens spent divided by the size's price in the step-size table (1 = on price), over the steps done in the last 30 days` });
+    if (s) rows.push({ key: `size-${size}`, label: `Spent over size, ${size} steps`, value: s.ratio == null ? "none yet (no sample)" : `${num(s.ratio)} (median of ${s.sample})`, what: `for steps sized ${size}, the median tokens spent divided by the price each step was funded at (1 = on price), over the steps done in the last 30 days` });
   }
   rows.push(
     { key: "sessions-per-step", label: "Sessions per plan step", value: l.sessionsPerStep.median == null ? "none" : `${num(l.sessionsPerStep.median)} (median of ${l.sessionsPerStep.steps} steps)`, what: "the median number of sessions a grant step took to finish, parked continuations included" },

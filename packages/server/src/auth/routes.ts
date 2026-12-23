@@ -1,10 +1,10 @@
-import { AppError, countFunnel, isAutomatedClient, upsertGithubUser } from "@muster-town/core";
+import { AppError, countFunnel, countSignIn, isAutomatedClient, upsertGithubUser, type SignInFail } from "@muster-town/core";
 import { GithubDeviceInput, type AuthConfig } from "@muster-town/schema";
 import type { FastifyInstance } from "fastify";
 import { parse, WEB_BASE } from "../context.ts";
 import type { AuthSettings } from "./config.ts";
 import { authorizeUrl, exchangeCode, fetchGithubUser } from "./github.ts";
-import { checkState, clearSessionCookie, clearStateCookie, newState, safeReturnTo, sessionAuth, sessionCookie } from "./session.ts";
+import { checkState, clearSessionCookie, clearStateCookie, hasStateCookie, newState, safeReturnTo, sessionAuth, sessionCookie } from "./session.ts";
 
 /**
  * Sign-in routes. One sign-in for the whole host (docs/hosted-collectives.md step 2): a hosted collective's
@@ -32,7 +32,10 @@ export function authRoutes(settings: AuthSettings) {
       const back = returnTo((req.query as { return_to?: unknown }).return_to);
       const slug = back ? /^\/([a-z0-9-]+)\//.exec(back)?.[1] : undefined;
       const handOff = !!slug && `/${slug}/` !== WEB_BASE;
-      if (!isAutomatedClient(req.headers["user-agent"]) && !sessionAuth(world, s, req) && (s.hosted || !handOff)) countFunnel(world, "signInStarted");
+      if (!isAutomatedClient(req.headers["user-agent"]) && !sessionAuth(world, s, req) && (s.hosted || !handOff)) {
+        countFunnel(world, "signInStarted");
+        console.log(`[auth] Sign in pressed${s.hosted ? ` in /${s.hosted.slug}/, handed to the root` : `, back to ${back ?? WEB_BASE}`}`);
+      }
       if (s.hosted) return reply.redirect(`/auth/github?return_to=${encodeURIComponent(`/${s.hosted.slug}/`)}`);
       const { state, setCookie } = newState(s, back);
       return reply.header("set-cookie", setCookie).redirect(authorizeUrl(s, state));
@@ -44,17 +47,28 @@ export function authRoutes(settings: AuthSettings) {
       const q = req.query as { code?: string; state?: string; error?: string; error_description?: string };
       const checked = checkState(s, req, q.state);
       const back = (checked && checked.returnTo && returnTo(checked.returnTo)) || WEB_BASE;
-      const fail = (msg: string) => reply.header("set-cookie", clearStateCookie(s)).redirect(`${back.split(/[?#]/)[0]}?auth_error=${encodeURIComponent(msg)}`);
-      if (q.error) return fail(q.error_description ?? q.error);
-      if (!q.code || !checked) return fail("Sign-in expired or was started elsewhere. Try again.");
+      // the join funnel's `signInDone` / `signInFailed` (gr_ns65hva100): how each Sign in ended, a failure with its kind;
+      // scripts never count. One log line per callback (no login, no IP) so the server logs can say what a day's presses were.
+      const human = !isAutomatedClient(req.headers["user-agent"]);
+      const ended = (outcome: "done" | SignInFail, detail = "") => {
+        if (human) countSignIn(world, outcome);
+        console.log(`[auth] sign-in ${outcome === "done" ? "done" : `failed: ${outcome}`}${detail ? ` (${detail.slice(0, 120)})` : ""}, back to ${back}${human ? "" : ", automated client"}`);
+      };
+      const fail = (kind: SignInFail, msg: string) => {
+        ended(kind, kind === "state" ? (!q.code ? "no code" : hasStateCookie(s, req) ? "state cookie stale or not this press" : "no state cookie") : msg);
+        return reply.header("set-cookie", clearStateCookie(s)).redirect(`${back.split(/[?#]/)[0]}?auth_error=${encodeURIComponent(msg)}`);
+      };
+      if (q.error) return fail(q.error === "access_denied" ? "denied" : "github", q.error_description ?? q.error);
+      if (!q.code || !checked) return fail("state", "Sign-in expired or was started elsewhere. Try again.");
       let user, gh;
       try {
         gh = await fetchGithubUser(s, await exchangeCode(s, q.code));
         user = upsertGithubUser(world, gh, { admins: s.admins }).user;
       } catch (e) {
-        return fail((e as Error).message);
+        return fail("exchange", (e as Error).message);
       }
       world.ops.ensureAvatar(user.id);
+      ended("done");
       return reply.header("set-cookie", [clearStateCookie(s), sessionCookie(s, user.id, Date.now(), gh)]).redirect(back);
     });
 

@@ -1,6 +1,7 @@
 import { grantName, grantPricingOf, type Grant, type GrantForecast, type StepCalibration, type StepSize } from "@muster-town/schema";
 import { expectedLeft, stepCalibration } from "./grant-estimate.ts";
 import { fileNotice, gateTitle } from "./notices.ts";
+import { stepPrice } from "./step-prices.ts";
 import { nowIso } from "./util.ts";
 import type { World } from "./world.ts";
 
@@ -60,7 +61,7 @@ export function fileForecast(world: World, grantId: string, reportId: string | n
   const left: Record<StepSize, number> = { S: 0, M: 0, L: 0 };
   let doneSize = 0, stepsDone = 0;
   sizes.forEach((size, i) => {
-    if (states[i]?.status === "done") { stepsDone++; doneSize += table[size]; return; }
+    if (states[i]?.status === "done") { stepsDone++; doneSize += stepPrice(g.steps[i]!, table)!; return; }
     left[size]++;
   });
   // the step in flight at what is left of it, never its full size again (gr_76e81kdpvy)
