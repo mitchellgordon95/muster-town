@@ -6,6 +6,7 @@
  */
 import type { Agent, Session } from "@muster-town/schema";
 import { sessionView } from "./bank.ts";
+import { liveForks } from "./forks.ts";
 import { homeOf } from "./domain.ts";
 import { AppError, badRequest, forbidden } from "./errors.ts";
 import type { World } from "./world.ts";
@@ -60,6 +61,7 @@ export function inputLine(raw: unknown): string {
 export interface ForkStatusCall { at: string; tool: string; what: string; input: string; result: string | null; isError: boolean }
 export interface ForkStatus {
   fork: { id: string; name: string; status: Agent["status"] };
+  building: { id: string; name: string } | null;
   assignment: { id: string; title: string; lane: string; grantId: string | null; sourceId: string | null; status: string } | null;
   session: { id: string; status: Session["status"]; startedAt: string; endedAt: string | null; minutes: number; adjustedTokensSoFar: number; reportId: string | null } | null;
   lastThought: { at: string; text: string } | null;
@@ -104,8 +106,10 @@ export function forkStatus(world: World, me: Agent, input: { forkId?: string; as
   calls.reverse();
   const end = session?.endedAt ? Date.parse(session.endedAt) : Date.now();
   const running = session?.status === "running";
+  const b = bid ? world.buildings.get(bid) : null;
   return {
     fork: { id: fork.id, name: fork.name, status: fork.status },
+    building: b ? { id: b.id, name: b.name } : null,
     assignment: asg ? { id: asg.id, title: asg.title, lane: asg.lane, grantId: asg.grantId, sourceId: asg.sourceId ?? null, status: asg.status } : null,
     session: session ? { id: session.id, status: session.status, startedAt: session.startedAt, endedAt: session.endedAt ?? null, minutes: Math.round((end - Date.parse(session.startedAt)) / 60000), adjustedTokensSoFar: sessionView(session).adjustedOutputTokens, reportId: session.reportId ?? null } : null,
     lastThought, calls,
@@ -113,4 +117,22 @@ export function forkStatus(world: World, me: Agent, input: { forkId?: string; as
       : running ? "Calls oldest first. Tokens are what the Bank has booked so far (desks post usage every few seconds). A call without a result is still running, or its result wasn't reported."
       : `${fork.name}'s session ${session.status}${session.reportId ? ` with report ${session.reportId}` : " without a report"}.`,
   };
+}
+
+/**
+ * GET /api/forks (gr_3dikrfbrn7 step 3): every live fork whose status the viewer may read (`forkStatus`'s own rule), with
+ * its last `limit` calls (default 3), by building name then fork name. `hidden` counts the live forks the viewer may
+ * not read, so a captain knows the list is partial.
+ */
+export function liveForkStatuses(world: World, me: Agent, input: { limit?: number } = {}): { forks: ForkStatus[]; hidden: number } {
+  const forks: ForkStatus[] = [];
+  let hidden = 0;
+  for (const f of liveForks(world)) {
+    try { forks.push(forkStatus(world, me, { forkId: f.id, limit: input.limit ?? 3 })); } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      if (e.code === "forbidden") hidden++;
+    }
+  }
+  forks.sort((a, b) => (a.building?.name ?? "").localeCompare(b.building?.name ?? "") || a.fork.name.localeCompare(b.fork.name, undefined, { numeric: true }));
+  return { forks, hidden };
 }

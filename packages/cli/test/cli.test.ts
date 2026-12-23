@@ -16,6 +16,21 @@ const USER = "tok_user_secret";
 interface Seen { method: string; path: string; auth: string | undefined; body: unknown }
 let seen: Seen[] = [];
 let digest: unknown = null;
+let forkReads = 0;
+
+// every fork, live (gr_3dikrfbrn7 step 3): one fork whose tokens climb on each read, one not started
+const forkView = (tokens: number) => ({
+  fork: { id: "ag_f1", name: "Pix 1", status: "working" }, building: { id: "workshop", name: "Town Workshop" },
+  assignment: { id: "as_one", title: "Every fork, live", lane: "grant", grantId: "gr_cli", sourceId: null, status: "active" },
+  session: { id: "se_1", status: "running", startedAt: "2026-12-23T21:00:00.000Z", endedAt: null, minutes: 12, adjustedTokensSoFar: tokens, reportId: null },
+  lastThought: { at: "2026-12-23T21:11:00.000Z", text: "Tests pass; now the report." },
+  calls: [
+    { at: "2026-12-23T21:10:00.000Z", tool: "Read", what: "Read", input: "file_path: /repo/a.ts", result: "no such file", isError: true },
+    { at: "2026-12-23T21:11:30.000Z", tool: "Bash", what: "Bash", input: "command: npm test", result: "Tests 42 passed", isError: false },
+  ],
+  note: "Calls oldest first.",
+});
+const forkStarting = { fork: { id: "ag_f2", name: "Kelly 3", status: "idle" }, building: { id: "bl_on", name: "Onboarding" }, assignment: null, session: null, lastThought: null, calls: [], note: "Kelly 3 has no session yet (its desk is starting)." };
 
 // the decision queue's fixtures (gr_3dikrfbrn7 step 2): ranked out of order, one deferred, one unranked, one not mine
 const T0 = "2026-12-20T10:00:00.000Z";
@@ -101,6 +116,12 @@ beforeAll(async () => {
       const a = (body as { action: string }).action;
       return send(200, { grant: { id: gm[1], title: "Steer from the CLI", status: a === "cut" ? "closed" : "funded", grantTokens: (body as { tokens?: number }).tokens ?? 540000 } });
     }
+    if (req.method === "GET" && path.startsWith("/api/forks")) {
+      if (auth !== `Bearer ${USER}`) return send(403, { error: "This endpoint needs a user token, not an agent token.", code: "forbidden" });
+      if (path.startsWith("/api/forks?")) return send(200, { forks: [forkView(1000 * ++forkReads), forkStarting], hidden: 2 });
+      if (path.startsWith("/api/forks/ag_f1?") || path.startsWith("/api/forks/as_one?")) return send(200, forkView(4200));
+      return send(404, { error: "agent not found: ag_none", code: "not_found" });
+    }
     if (auth !== `Bearer ${AGENT}`) return send(401, { error: "bad token", code: "unauthorized" });
     if (req.method === "GET" && path === "/api/agents/me/digest") return send(200, digest);
     const m = path.match(/^\/api\/verbs\/([a-z_]+)$/);
@@ -124,7 +145,7 @@ afterAll(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-beforeEach(() => { seen = []; digest = null; });
+beforeEach(() => { seen = []; digest = null; forkReads = 0; });
 
 function run(args: string[], env: Record<string, string | undefined> = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   // the host's own town env (either spelling) must not leak into the CLI under test
@@ -419,5 +440,53 @@ describe("captain commands (gr_3dikrfbrn7 step 2)", () => {
     const tok = await run(["grant", "fund", "gr_one", "--tokens", "lots"], asUser);
     expect(tok.stderr).toContain("--tokens takes a positive whole number");
     expect(seen.some((s) => s.method === "POST")).toBe(false);
+  });
+});
+
+describe("every fork, live (gr_3dikrfbrn7 step 3)", () => {
+  const asUser = { AGENT_TOWN_TOKEN: USER };
+
+  it("forks prints one line per fork: building, assignment, lane, minutes, tokens, and its last call", async () => {
+    const r = await run(["forks"], asUser);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/^Live forks: 2 \(2 more you may not read\)/);
+    expect(r.stdout).toMatch(/Town Workshop {2}Pix 1 {4}as_one "Every fork, live" · grant gr_cli · 12 min · 1,000 tokens/);
+    expect(r.stdout).toContain("last: 21:11:30 Bash  command: npm test → Tests 42 passed");
+    expect(r.stdout).toContain("Kelly 3  no assignment · starting");
+    expect(r.stdout).toContain("Kelly 3 has no session yet (its desk is starting).");
+    expect(seen.at(-1)).toMatchObject({ method: "GET", path: "/api/forks?limit=3", auth: `Bearer ${USER}` });
+  });
+
+  it("forks --watch redraws on its interval: the tokens climb from one frame to the next", async () => {
+    const r = await run(["forks", "--watch", "--every", "0.2", "--times", "3", "--limit", "1"], asUser);
+    expect(r.code).toBe(0);
+    const frames = r.stdout.split(/^(?=Live forks:)/m);
+    expect(frames).toHaveLength(3);
+    expect([...r.stdout.matchAll(/([\d,]+) tokens/g)].map((m) => m[1])).toEqual(["1,000", "2,000", "3,000"]);
+    expect(seen.filter((x) => x.path === "/api/forks?limit=1")).toHaveLength(3);
+  });
+
+  it("fork <id> prints its calls like fork_status; an assignment id works too", async () => {
+    const r = await run(["fork", "ag_f1", "--limit", "10"], asUser);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("Pix 1 (ag_f1) · working · Town Workshop");
+    expect(r.stdout).toContain('Assignment: as_one "Every fork, live" · grant gr_cli · active');
+    expect(r.stdout).toContain("12 min · 4,200 tokens");
+    expect(r.stdout).toContain("Thought (21:11:00): Tests pass; now the report.");
+    expect(r.stdout).toMatch(/Calls \(2, oldest first\):\n {2}21:10:00 Read {2}file_path: \/repo\/a.ts ✗ no such file\n {2}21:11:30 Bash/);
+    expect(seen.at(-1)!.path).toBe("/api/forks/ag_f1?limit=10");
+    expect((await run(["fork", "as_one"], asUser)).stdout).toContain("Pix 1 (ag_f1)");
+    expect(seen.at(-1)!.path).toBe("/api/forks/as_one?limit=10");
+  });
+
+  it("fork shows the server's words; a bad --every fails before any read", async () => {
+    const r = await run(["fork", "ag_none"], asUser);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("Error 404 (not_found): agent not found: ag_none");
+    seen = [];
+    const bad = await run(["forks", "--watch", "--every", "soon"], asUser);
+    expect(bad.code).toBe(1);
+    expect(bad.stderr).toContain('--every takes a positive number (got "soon").');
+    expect(seen).toHaveLength(0);
   });
 });
