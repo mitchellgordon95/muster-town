@@ -37,7 +37,7 @@ export function priceSteps(steps: readonly GrantStep[], table: StepSizeTable): G
 }
 
 /** The table changes on record: every "Grant pricing saved" event (World.setGrantPricing) that carries both tables. */
-function tableChanges(world: World): TableChange[] {
+export function tableChanges(world: Pick<World, "events">): TableChange[] {
   const out: TableChange[] = [];
   for (const e of world.events.list({ types: ["system"], textLike: "Grant pricing saved%", payloadKey: "stepSizes", limit: 5000 }) as Event[]) {
     const p = e.payload as { stepSizes?: StepSizeTable; from?: { stepSizes?: StepSizeTable } };
@@ -46,8 +46,15 @@ function tableChanges(world: World): TableChange[] {
   return out;
 }
 
+const sameTable = (a: StepSizeTable, b: StepSizeTable) => a.S === b.S && a.M === b.M && a.L === b.L;
+
+/** The latest change that moved a step size (a save that changed only oversell or exploration is not one); null with none on record. */
+export function lastTableChange(changes: readonly TableChange[]): TableChange | null {
+  return changes.filter((c) => !sameTable(c.to, c.from)).reduce<TableChange | null>((last, c) => (!last || c.at > last.at ? c : last), null);
+}
+
 /** When a grant was funded: `fundedAt`, else its first fund in the history; null when it never was. */
-function fundTime(g: Grant): string | null {
+export function fundTime(g: Grant): string | null {
   return g.fundedAt ?? g.history.find((h) => h.action === "fund")?.at ?? null;
 }
 
