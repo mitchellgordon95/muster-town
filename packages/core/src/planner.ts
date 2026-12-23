@@ -54,7 +54,7 @@ export const COOLDOWN_DAYS = 30;
  * table) and until at least one plan step funded at the new table has completed (`stepsDone` counts them). Without
  * this, the 2026-11-30 S raise was judged a week later on steps it never priced and proposed back down.
  */
-export interface CalibrationCooldown { changedAt: string; change: string; until: string; stepsDone: number }
+interface CalibrationCooldown { changedAt: string; change: string; until: string; stepsDone: number }
 
 /** The cooldown in force at `at`, or null when the next step-size proposal may come (no table change on record, or the window has passed and a step funded at the current table has completed). */
 export function calibrationCooldown(world: World, at: Date = new Date()): CalibrationCooldown | null {
