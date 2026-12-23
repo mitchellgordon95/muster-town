@@ -1,0 +1,1 @@
+- 2026-12-23 Prod (Cleo 1): main went red at 6f4d39b on a flaky property test (step-prices "order does not matter": two generated table changes at the same ms have no order). The generator now gives each change its own instant (fc.uniqueArray by `at`). Main was already green again at 972a6f28 by chance.
