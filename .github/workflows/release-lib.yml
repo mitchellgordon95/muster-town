@@ -1,0 +1,54 @@
+# Publishes @muster-town/schema and @muster-town/core to the npm registry (grant gr_euarwngb34 step 3, docs/core.md "Embed").
+# Runs on a tag lib-v<version>, where <version> is the "version" of both packages/schema and packages/core package.json
+# (they publish in lockstep), and by hand. It builds and packs both with scripts/pack-lib.mjs, runs the embed example
+# from the tarballs, publishes them (schema first, public, with provenance), then installs that version from the
+# registry in an empty directory and runs the example again. The npm token is the repository secret NPM_TOKEN.
+# The packages' own package.json stay "private": a workspace `npm publish` would ship TypeScript source; only the
+# staged package.json pack-lib writes (dist/ only) is published.
+name: release-lib
+
+on:
+  push:
+    tags: ["lib-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # npm provenance
+
+concurrency:
+  group: release-lib
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --no-audit --no-fund
+      - name: versions match the tag
+        run: |
+          schema=$(node -p 'require("./packages/schema/package.json").version')
+          core=$(node -p 'require("./packages/core/package.json").version')
+          if [ "$schema" != "$core" ]; then echo "schema $schema and core $core must publish the same version"; exit 1; fi
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "lib-v$core" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match version $core (expected lib-v$core)"; exit 1
+          fi
+          echo "VERSION=$core" >> "$GITHUB_ENV"
+      - name: pack, run the example from the tarballs, publish
+        run: node scripts/pack-lib.mjs "$RUNNER_TEMP/pack" --run-example --publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: install from the registry and run the example
+        run: |
+          for i in 1 2 3 4 5 6; do
+            node scripts/pack-lib.mjs --from-registry "$VERSION" && exit 0
+            echo "not resolvable yet, retry $i in 20 s"; sleep 20
+          done
+          exit 1

@@ -73,7 +73,11 @@ with plain `node`: no checkout, no TypeScript loader, no HTTP server.
 npm install @muster-town/core @muster-town/schema
 ```
 
-The packages are not on the npm registry yet (grant gr_euarwngb34 step 3 publishes them). Until then, build the two
+The packages are not on the npm registry yet: the release workflow `.github/workflows/release-lib.yml` publishes both
+on a tag `lib-v<version>` once the repository has an npm token (secret `NPM_TOKEN`, grant gr_euarwngb34 step 3). It
+packs them, runs the example from the tarballs, publishes schema then core (public, with provenance), installs that
+version from the registry and runs the example again; the CI `embed` job also runs it from the latest published version
+(`node scripts/pack-lib.mjs --from-registry [version]`). Both packages publish the same version. Until then, build the two
 tarballs from a checkout and install those instead: `npm run pack:lib` writes them to `.tmp/pack/`, and
 `node scripts/pack-lib.mjs <dir> --run-example` also installs them in an empty directory outside the repo and runs the
 example below. The published package carries only `dist/` (JS and `.d.ts`) and, for core, `migrations/`; no tests and no
