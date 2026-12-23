@@ -8,3 +8,12 @@ export function deployable(file: string): boolean {
   if (file === "docs/manual.md") return true;
   return !/^(docs\/|\.github\/|[^/]+\.md$)/.test(file);
 }
+
+/**
+ * A change that needs a new desk image (packages/desk/Dockerfile, fly.desk.toml): the desk package itself and how the image is
+ * built and pushed. Schema-only changes are left for the next desk change: the desk parses its brief tolerantly (DeskBrief), and a
+ * schema edit lands most days, so counting it would push the image and recreate every idle desk on nearly every deploy.
+ */
+export function deskImageInput(file: string): boolean {
+  return file.startsWith("packages/desk/") || file === "fly.desk.toml" || file === "scripts/fly-desk-image.sh";
+}

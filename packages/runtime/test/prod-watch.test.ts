@@ -22,7 +22,7 @@ function fakeGit(s: { tip: string; files: string[]; fetchFails?: boolean; ancest
   return { run, calls, s };
 }
 
-function setup(s: Parameters<typeof fakeGit>[0], o: { running?: boolean; startedAgoMs?: number } = {}) {
+function setup(s: Parameters<typeof fakeGit>[0], o: { running?: boolean; startedAgoMs?: number; deskImage?: () => string | null } = {}) {
   const g = fakeGit(s);
   let t = Date.parse("2026-11-17T12:00:00Z");
   const requests: RedeployRequest[] = [];
@@ -35,6 +35,7 @@ function setup(s: Parameters<typeof fakeGit>[0], o: { running?: boolean; started
     live: () => LIVE, startedAt: () => startedAt,
     redeployer: { running: () => state.running, redeploy: (r) => { requests.push(r); return { started: true }; } },
     event: (text, payload) => events.push({ text, payload }),
+    ...(o.deskImage ? { deskImage: o.deskImage } : {}),
   });
   /** leaves a repo lock behind, last touched `agoMs` before the fake now */
   const lock = (agoMs: number) => {
@@ -44,6 +45,29 @@ function setup(s: Parameters<typeof fakeGit>[0], o: { running?: boolean; started
   };
   return { w, g, requests, events, state, lock, advance: (ms: number) => { t += ms; } };
 }
+
+describe("prod watch: the desk image follows desk code", () => {
+  const BUILT = "d".repeat(40);
+  test("no image commit recorded yet: the deploy pushes the image once", async () => {
+    const { w, requests } = setup({ tip: TIP, files: ["packages/web/src/x.ts"] }, { deskImage: () => null });
+    expect(await w.tick()).toBe("redeploy");
+    expect(requests).toEqual([{ image: true, requestedBy: "prod branch" }]);
+  });
+  test("desk code changed since the image's commit: image; only other code: no image", async () => {
+    const a = setup({ tip: TIP, files: ["packages/runtime/src/x.ts", "packages/desk/src/workspace.ts"] }, { deskImage: () => BUILT });
+    expect(await a.w.tick()).toBe("redeploy");
+    expect(a.requests).toEqual([{ image: true, requestedBy: "prod branch" }]);
+    expect(a.g.calls).toContainEqual(["git", "diff", "--name-only", BUILT, TIP]);
+    const b = setup({ tip: TIP, files: ["packages/runtime/src/x.ts", "packages/schema/src/index.ts"] }, { deskImage: () => BUILT });
+    expect(await b.w.tick()).toBe("redeploy");
+    expect(b.requests).toEqual([{ image: false, requestedBy: "prod branch" }]);
+  });
+  test("the image's commit is the tip: no image", async () => {
+    const { w, requests } = setup({ tip: TIP, files: ["packages/web/src/x.ts"] }, { deskImage: () => TIP });
+    expect(await w.tick()).toBe("redeploy");
+    expect(requests).toEqual([{ image: false, requestedBy: "prod branch" }]);
+  });
+});
 
 describe("prod watch: the server pulls its own deploys", () => {
   test("a fresh repo lock is waited on; a stale one (its run was killed) is not: one event, then the redeploy", async () => {
