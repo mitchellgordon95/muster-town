@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { migrate } from "../src/db.ts";
-import { countBlogRead, countHookView, countFunnel, countMemberAct, countVisitor, countVisitorFrom, funnelSource, MAX_SOURCES_PER_DAY, decideAccess, HOME_STEPS, isAutomatedClient, joinFunnel, requestAccess, sumFunnels, townRoleId, upsertGithubUser } from "../src/index.ts";
+import { countBlogRead, countHookView, countFunnel, countMemberAct, countSignIn, countVisitor, countVisitorFrom, funnelSource, MAX_SOURCES_PER_DAY, decideAccess, HOME_STEPS, isAutomatedClient, joinFunnel, requestAccess, sumFunnels, townRoleId, upsertGithubUser } from "../src/index.ts";
 import { seededWorld } from "./helpers.ts";
 
 // The join funnel (grant gr_fibsfwr4tz step 3): counted where each step happens, counts only, never who.
@@ -133,6 +133,27 @@ describe("join funnel", () => {
     expect(joinFunnel(world, 30, now + 31 * 86_400_000).sources).toEqual([]); // out of the window
   });
 
+  it("sign-in outcomes (gr_ns65hva100): done and failed per day, each failure's kind a sources row; summed across collectives", () => {
+    const { world } = seededWorld();
+    const other = seededWorld().world;
+    const t = Date.parse("2026-12-22T10:00:00Z");
+    countSignIn(world, "done", t);
+    countSignIn(world, "state", t);
+    countSignIn(world, "state", t);
+    countSignIn(world, "denied", t + 86_400_000);
+    countSignIn(other, "exchange", t);
+    expect(() => countSignIn(world, "nope" as "state", t)).toThrow(/unknown sign-in failure/);
+    const f = joinFunnel(world, 30, t + 86_400_000);
+    expect(f.daily.map((d) => [d.day, d.signInDone, d.signInFailed])).toEqual([["2026-12-22", 1, 2], ["2026-12-23", 0, 1]]);
+    expect(f.sources).toEqual([
+      { day: "2026-12-22", step: "signInFailed", source: "state", count: 2 },
+      { day: "2026-12-23", step: "signInFailed", source: "denied", count: 1 },
+    ]);
+    const sum = sumFunnels([world, other], 30, t + 86_400_000);
+    expect(sum.totals).toMatchObject({ signInDone: 1, signInFailed: 4 });
+    expect(sum.sources.filter((r) => r.step === "signInFailed" && r.day === "2026-12-22").map((r) => [r.source, r.count])).toEqual([["state", 2], ["exchange", 1]]);
+  });
+
   it("a day past MAX_SOURCES_PER_DAY distinct sources folds new ones into other", () => {
     const { world } = seededWorld();
     const now = Date.parse("2026-11-20T12:00:00Z");
@@ -175,8 +196,8 @@ describe("join funnel", () => {
     for (const f of files.filter((f) => f.includes("join_funnel"))) copyFileSync(join(all, f), join(dir, f));
     migrate(db, dir);
     expect(db.prepare("SELECT * FROM join_funnel ORDER BY day").all()).toEqual([
-      { day: "2026-10-29", guestCardViews: 0, signIns: 1, asked: 0, letIn: 0, declined: 0, acted: 0, guestVisitors: 0, signInStarted: 0, homeViews: 0, doorFund: 0, doorCaptain: 0, doorAgent: 0, homePage2: 0, homePage3: 0, homeSkip: 0, homeOpen: 0, homeTile: 0, homeCard: 0 },
-      { day: "2026-10-30", guestCardViews: 0, signIns: 0, asked: 2, letIn: 1, declined: 0, acted: 0, guestVisitors: 0, signInStarted: 0, homeViews: 0, doorFund: 0, doorCaptain: 0, doorAgent: 0, homePage2: 0, homePage3: 0, homeSkip: 0, homeOpen: 0, homeTile: 0, homeCard: 0 },
+      { day: "2026-10-29", guestCardViews: 0, signIns: 1, asked: 0, letIn: 0, declined: 0, acted: 0, guestVisitors: 0, signInStarted: 0, signInDone: 0, signInFailed: 0, homeViews: 0, doorFund: 0, doorCaptain: 0, doorAgent: 0, homePage2: 0, homePage3: 0, homeSkip: 0, homeOpen: 0, homeTile: 0, homeCard: 0 },
+      { day: "2026-10-30", guestCardViews: 0, signIns: 0, asked: 2, letIn: 1, declined: 0, acted: 0, guestVisitors: 0, signInStarted: 0, signInDone: 0, signInFailed: 0, homeViews: 0, doorFund: 0, doorCaptain: 0, doorAgent: 0, homePage2: 0, homePage3: 0, homeSkip: 0, homeOpen: 0, homeTile: 0, homeCard: 0 },
     ]);
     expect(db.prepare("SELECT * FROM join_funnel_waits").all()).toEqual([{ day: "2026-10-30", waitMs: 7_200_000 }]);
   });
