@@ -53,7 +53,8 @@ export function GoalTabsSummary({ b }: { b: SnapshotBuilding }) {
 }
 
 type KrActions = ((k: GoalKeyResult) => ReactNode) | undefined;
-interface PlanCtx { actions: KrActions; canManage: boolean; b: SnapshotBuilding }
+/** `lifted`: the building's own waiting and running grants anywhere in its subtree, shown at the top (so a sub-goal's fold never hides what runs or waits); a goal under it lists only the rest. */
+interface PlanCtx { actions: KrActions; canManage: boolean; b: SnapshotBuilding; lifted?: Set<string> }
 
 /** Goals tab: the building's plan, goal by goal. */
 export function GoalsTab({ b }: { b: SnapshotBuilding }) {
@@ -89,9 +90,13 @@ export function GoalsTab({ b }: { b: SnapshotBuilding }) {
 
 /** One goal's plan: its words, its progress line, its three groups, then the goals under it (folded when two or more). */
 function PlanGoal({ node, grants, ctx, top }: { node: GoalTreeNode; grants: GrantView[]; ctx: PlanCtx; top?: boolean }) {
-  const here = grants.filter((g) => g.goalId === node.id);
-  const { waits, running, done } = planGroups(here);
   const all = grantsUnder(node, grants);
+  const here = grants.filter((g) => g.goalId === node.id);
+  // the top lifts the building's own waiting and running grants from the whole subtree; the goals under it skip them
+  const live = planGroups(top ? all.filter((g) => g.buildingId === ctx.b.id || g.goalId === node.id) : here.filter((g) => !ctx.lifted?.has(g.id)));
+  const { waits, running } = live;
+  const { done } = planGroups(here);
+  if (top) ctx = { ...ctx, lifted: new Set([...waits, ...running].map((g) => g.id)) };
   const kids = node.children;
   return (
     <div className={`plan-goal ${top ? "top" : ""}`}>
