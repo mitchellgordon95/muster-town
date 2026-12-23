@@ -187,6 +187,20 @@ describe("check:docs: every doc in docs/", () => {
     expect(refs("`core/kpis.ts` and `kpis.ts`\n")).toEqual(["path core/kpis.ts", "path kpis.ts"]);
   });
 
+  it("holds a quoted block to the file it quotes, byte for byte", () => {
+    const quoted = (body: string, file = "examples/run.mjs") => {
+      const root = docRepo(`# x\n\n<!-- quote: ${file} -->\n\n\`\`\`js\n${body}\`\`\`\n`);
+      mkdirSync(join(root, "examples"), { recursive: true });
+      writeFileSync(join(root, "examples/run.mjs"), 'import { x } from "missing/thing.ts";\nx();\n');
+      return docRefProblems(root).map((p) => `${p.kind} ${p.line} ${p.ref}`);
+    };
+    // the same file: no problem, and its words are not read as references
+    expect(quoted('import { x } from "missing/thing.ts";\nx();\n')).toEqual([]);
+    expect(quoted('import { x } from "missing/thing.ts";\ny();\n')).toEqual(["quote 7 examples/run.mjs (differs from line 2: copy the file into the block again)"]);
+    expect(quoted('import { x } from "missing/thing.ts";\nx();\nz();\n')).toEqual(["quote 8 examples/run.mjs (differs from line 3: copy the file into the block again)"]);
+    expect(quoted("x();\n", "examples/gone.mjs")).toEqual(["quote 5 examples/gone.mjs (no such file)"]);
+  });
+
   it("fails a doc in docs/ that cites an unknown camelCase name", () => {
     expect(refs("`queueStep` returns `stepCount`; column `poolId`; `Grants.queueStep()`.\n")).toEqual([]);
     expect(refs("The cap is `familyCap`, from `Grants.oldHelper()`; `legacyColumn` too.\n")).toEqual(["name familyCap", "name Grants.oldHelper()", "name legacyColumn"]);
