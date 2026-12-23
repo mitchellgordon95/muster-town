@@ -1,0 +1,1 @@
+- 2026-12-23 Funding moves each open key result's due date by the whole days the proposal waited since it was last proposed; the grant's History gets a town entry "due dates moved N days: waited N days for funding" with the old dates, before the fund entry (gr_3puhm1vleo step 3, kr_7p7hcl0eo9).
