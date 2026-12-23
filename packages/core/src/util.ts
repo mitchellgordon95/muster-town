@@ -1,5 +1,6 @@
 import { customAlphabet, nanoid } from "nanoid";
 import type { Tile } from "@muster-town/schema";
+import { reportServerError } from "./client-errors.ts";
 
 const alnum = customAlphabet("0123456789abcdefghijklmnopqrstuvwxyz", 10);
 
@@ -26,7 +27,7 @@ export class Emitter<T> {
   }
   emit(v: T): void {
     for (const fn of this.listeners) {
-      try { fn(v); } catch (e) { console.error("[core] listener error", e); }
+      try { fn(v); } catch (e) { reportServerError("event listener", e, { tag: "core", stack: true }); }
     }
   }
 }

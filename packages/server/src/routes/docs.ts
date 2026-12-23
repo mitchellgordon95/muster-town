@@ -1,4 +1,4 @@
-import { entryOf, AppError, bulletinNotesFor, markBulletinRead, markSeen, canSeeDoc, findManual, postBulletin, takeDownBulletin, revisionsOf, searchDocs, editBoardNote, unpublishTownFyi, whereOf } from "@muster-town/core";
+import { entryOf, AppError, reportServerError, bulletinNotesFor, markBulletinRead, markSeen, canSeeDoc, findManual, postBulletin, takeDownBulletin, revisionsOf, searchDocs, editBoardNote, unpublishTownFyi, whereOf } from "@muster-town/core";
 import { CreateMeetingInput, DocState, DocType, MeetingFocusInput, MeetingPhase, MeetingPresentInput, MeetingSayInput, ArchiveInput, RequestAction, ReviewInput, VerbInputs } from "@muster-town/schema";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -142,7 +142,7 @@ export async function docRoutes(app: FastifyInstance) {
   app.post<{ Params: Params }>("/api/meetings/:id/start", async (req) => {
     const meeting = world.ops.startMeeting(actorOf(world, req), req.params.id);
     if (app.runtime?.onMeetingStart) {
-      Promise.resolve(app.runtime.onMeetingStart(meeting.id)).catch((e) => app.log.error({ err: e }, "[server] runtime.onMeetingStart failed"));
+      Promise.resolve(app.runtime.onMeetingStart(meeting.id)).catch((e) => { app.log.error({ err: e }, "[server] runtime.onMeetingStart failed"); reportServerError("meeting start", e, { world, level: "error" }); });
     }
     return { meeting };
   });

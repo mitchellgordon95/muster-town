@@ -1,4 +1,4 @@
-import { isAppError, type World } from "@muster-town/core";
+import { isAppError, reportServerError, type World } from "@muster-town/core";
 import { ROOT_GOAL_ID, VERB_NAMES, verbToolFor, type Agent, type Permission, type VerbName } from "@muster-town/schema";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -82,7 +82,7 @@ export function buildMcpServer(world: World, agentId: string): McpServer {
         const result = await runVerb(world, agentId, name, args ?? {});
         return text(JSON.stringify(result ?? null));
       } catch (e) {
-        if (!isAppError(e)) console.error(`[server] mcp tool ${name} failed`, e);
+        if (!isAppError(e)) reportServerError(`mcp tool ${name}`, e, { world, stack: true });
         return text(e instanceof Error ? e.message : String(e), true);
       }
     });
@@ -118,6 +118,7 @@ export async function mcpRoutes(app: FastifyInstance) {
         await transport.handleRequest(req.raw, reply.raw, req.body);
       } catch (e) {
         app.log.error({ err: e }, "[server] mcp request failed");
+        reportServerError("mcp request", e, { world, stack: true });
         if (!reply.raw.headersSent) {
           reply.raw.writeHead(500, { "Content-Type": "application/json" });
           reply.raw.end(JSON.stringify({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null }));

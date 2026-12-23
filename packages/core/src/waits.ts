@@ -6,6 +6,7 @@
  */
 import { WAIT_TTL_MS, WaitFor, grantName, waitKindsFor, type Assignment, type LiveCheck } from "@muster-town/schema";
 import { runLiveCheck, verifyKeyResult, type CheckDeps } from "./ask-checks.ts";
+import { reportServerError } from "./client-errors.ts";
 import { createDoc, setAssignmentStatus } from "./domain.ts";
 import { appendEntry, jobOf } from "./jobs.ts";
 import { planDoneFor } from "./grants.ts";
@@ -247,7 +248,7 @@ export function checkWaits(world: World, at: Date = new Date(), deps: CheckDeps 
       if ("deploy" in w && w.checks) {
         inFlight.add(a.id);
         checking.push(settleLiveChecks(world, a, w.checks, w.verifies ?? [], deps)
-          .catch((e: unknown) => { console.warn(`[waits] live checks of ${a.id} failed: ${e instanceof Error ? e.message : String(e)}`); return null; })
+          .catch((e: unknown) => { reportServerError(`live checks of ${a.id}`, e, { world, tag: "waits", level: "warn" }); return null; })
           .finally(() => inFlight.delete(a.id)));
         continue;
       }

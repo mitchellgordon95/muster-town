@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { clientErrorOf, clientErrors, errorSignature, markNewSinceDeploy, MAX_NEW_KINDS_PER_DAY, normalizeMessage, recordClientError, topFrame } from "../src/client-errors.ts";
+import { clientErrorOf, clientErrors, errorSignature, markNewSinceDeploy, MAX_NEW_KINDS_PER_DAY, normalizeMessage, recordClientError, recordServerError, reportServerError, serverErrorOf, serverErrors, serverErrorSignature, serverFrame, setServerErrorWorld, topFrame } from "../src/client-errors.ts";
 import { seededWorld } from "./helpers.ts";
 
 // Browser errors (grant gr_cyqzweu6ed step 1): one row per kind, counts and commits only.
@@ -82,5 +82,59 @@ describe("client errors: the store", () => {
     // an unknown start marks nothing new
     expect(clientErrors(world, { now: t0 + 4_000_000 }).newSinceDeploy).toBe(0);
     expect(markNewSinceDeploy([{ firstSeen: "2026-11-24T00:00:00Z" }], "not a time").newSinceDeploy).toBe(0);
+  });
+});
+
+// Server errors (grant gr_v3vnp2goqj step 1): the same table, side server, kept by where it was caught.
+const NODE = "TypeError: Cannot read properties of undefined (reading 'id')\n    at Statement.run (/data/repo/node_modules/better-sqlite3/lib/methods/wrappers.js:5:3)\n    at fundGrant (file:///data/repo/packages/core/src/grants.ts:812:14)\n    at process.processTicksAndRejections (node:internal/process/task_queues:95:5)";
+
+describe("server errors", () => {
+  it("signs a server stack by where, the message and the town's own top frame (dependencies and node internals skipped)", () => {
+    expect(serverFrame(NODE)).toBe("fundGrant (grants.ts)");
+    expect(serverFrame("Error: x\n    at node:internal/a:1:2")).toBe("a");
+    const err = new TypeError("Cannot read properties of undefined (reading 'id')"); err.stack = NODE;
+    const r = serverErrorOf("POST /api/grants/:id/fund", err);
+    expect(r).toEqual({ where: "POST /api/grants/:id/fund", message: "TypeError: Cannot read properties of undefined (reading 'id')", frame: "fundGrant (grants.ts)" });
+    expect(serverErrorSignature(r)).toBe("server: POST /api/grants/:id/fund: TypeError: Cannot read properties of undefined (reading 'id') @ fundGrant (grants.ts)");
+    // a thrown string or value, and ids in the label, are one kind
+    expect(serverErrorOf(`live checks of as_abcdefghij`, "PR #12 is gone")).toEqual({ where: "live checks of <id>", message: "PR #<n> is gone", frame: "" });
+    expect(serverErrorOf("x", { code: 5 }).message).toBe("{\"code\":<n>}");
+    expect(serverErrorOf("", new Error("")).message).toBe("(no message)");
+  });
+
+  it("counts server kinds apart from browser kinds, appends server.error.new on a new one, and caps new kinds a day per side", () => {
+    const { world } = seededWorld();
+    const t0 = Date.parse("2026-12-23T01:00:00Z");
+    const main = serverErrorOf("main checks", new Error("the collective's repoUrl is not a GitHub repo"));
+    expect(recordServerError(world, main, { commit: "aaaa1111", now: t0 }).isNew).toBe(true);
+    expect(recordServerError(world, main, { commit: "bbbb2222", now: t0 + 300_000 }).isNew).toBe(false);
+    recordClientError(world, clientErrorOf({ source: "error", message: "the collective's repoUrl is not a GitHub repo" })!, { commit: null, now: t0 });
+    const v = serverErrors(world, { now: t0 + 600_000, deployedAt: new Date(t0 - 1).toISOString() });
+    expect(v.kinds.map((k) => [k.where, k.message, k.count, k.firstCommit, k.lastCommit, k.newSinceDeploy])).toEqual([["main checks", "the collective's repoUrl is not a GitHub repo", 2, "aaaa1111", "bbbb2222", true]]);
+    expect(v.newSinceDeploy).toBe(1);
+    expect(clientErrors(world, { now: t0 + 600_000 }).kinds.map((k) => k.source)).toEqual(["error"]);
+    expect(world.events.list({ types: ["server.error.new"] }).map((e) => e.payload.where)).toEqual(["main checks"]);
+    // the cap: 100 new server kinds a UTC day (the browser kind above does not count against it); a known kind still counts
+    for (let i = 1; i < MAX_NEW_KINDS_PER_DAY; i++) recordServerError(world, serverErrorOf(`job ${"abcdefghij"[i % 10]}${"abcdefghij"[Math.floor(i / 10)]}`, "boom"), { commit: null, now: t0 });
+    expect(recordServerError(world, serverErrorOf("one too many", "boom"), { commit: null, now: t0 }).recorded).toBe(false);
+    expect(recordServerError(world, main, { commit: null, now: t0 }).recorded).toBe(true);
+    expect(recordClientError(world, clientErrorOf({ source: "error", message: "a browser kind still fits" })!, { commit: null, now: t0 }).isNew).toBe(true);
+  });
+
+  it("reportServerError prints the line, counts it in the default world, and never throws (a closed database is dropped)", () => {
+    const { world } = seededWorld();
+    const logs: unknown[][] = [];
+    const orig = console.log;
+    console.log = (...a: unknown[]) => { logs.push(a); };
+    try {
+      reportServerError("reconcile", new Error("no row 7"), { world, tag: "runtime" });
+      expect(logs[0]).toEqual(["[runtime] reconcile:", "no row 7"]);
+      setServerErrorWorld(world);
+      reportServerError("event listener", new Error("listener broke"));
+      expect(serverErrors(world, { now: Date.now() + 1000 }).kinds.map((k) => k.where).sort()).toEqual(["event listener", "reconcile"]);
+      setServerErrorWorld(null);
+      world.close();
+      expect(() => reportServerError("reconcile", new Error("after close"), { world })).not.toThrow();
+    } finally { console.log = orig; setServerErrorWorld(null); }
   });
 });

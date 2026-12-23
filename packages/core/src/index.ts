@@ -19,7 +19,7 @@ export { RESEARCH_CHUNK_MAX_BYTES } from "./research-recordings.ts";
 export { Transcripts, TRANSCRIPT_DEFAULT_DAYS, TRANSCRIPT_MAX_BYTES, TRANSCRIPT_MAX_UPLOAD, brotli, type TranscriptInfo } from "./transcripts.ts";
 export { Media, MEDIA_MAX_BYTES, MEDIA_DAILY_BYTES, MEDIA_TYPES, mediaUrl, type MediaInfo } from "./media.ts";
 export { Secrets, REPO_TOKEN_SECRET, PUBLISH_TOKEN_SECRET, dataKeyFrom, encryptSecret, decryptSecret } from "./secrets.ts";
-export { Goals, type GoalNode, type GoalProposalView } from "./goals.ts";
+export { Goals, TREE_FUNDING_TTL_MS, type ArchivedKrCounts, type GoalNode, type GoalProposalView, type PublicGoalNode } from "./goals.ts";
 export { Streams } from "./streams.ts";
 export { funderWeek, funderWeights } from "./funders.ts";
 export { Reorgs, REORG_PREP_MS, PLANNER_TITLE, PLANNER_UNPAID } from "./goal-changes.ts";
@@ -63,7 +63,7 @@ export { attachablePages, buildingSchedules, cancelSchedule, createSchedule, des
 export { Presence, STAMP_EVERY_MS, OFFLINE_AFTER_MS, PRESENCE_TICK_MS, OFFER_TTL_MS, type TouchResult } from "./presence.ts";
 export { upsertGithubUser, type GithubProfile, type GithubUpsertResult } from "./github-users.ts";
 export { countBlogRead, countHookView, countFunnel, countSignIn, SIGN_IN_FAILS, type SignInFail, countFunnelDecision, countVisitor, countVisitorFrom, funnelSource, isAutomatedClient, MAX_SOURCES_PER_DAY, type BlogReadRow, type HookViewRow, type FunnelSourceRow, type SourceStep, joinFunnel, sumFunnels, DOORS, HOME_STEPS, FUNNEL_DAYS, FUNNEL_STEPS, type DoorStep, type HomeStep, type FunnelStep, type FunnelCounts, type FunnelDay, type JoinFunnel } from "./join-funnel.ts";
-export { clientErrorOf, clientErrors, recordClientError } from "./client-errors.ts";
+export { clientErrorOf, clientErrors, recordClientError, recordServerError, reportServerError, serverErrorOf, serverErrors, setServerErrorWorld } from "./client-errors.ts";
 export { addVoiceLine, beginGuideTurn, beginVoice, endGuideTurn, GUIDE_MAX_CHARS, guideChatOf, researchTranscript, VOICE_KEY_SECRET, VOICE_MAX_STARTS, VOICE_MODEL, voiceNote, voiceSession, type TranscriptLine } from "./research-guide.ts";
 export { answerResearch, mintResearchLink, openResearchLink, researchSession, researchSessionOf, researchSessions, REFUSED as RESEARCH_REFUSED, RESEARCH_LINK_HOURS, type ResearchSessionRow, type ResearchSessionView } from "./research.ts";
 export { engagement } from "./engagement.ts";

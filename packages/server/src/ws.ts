@@ -1,4 +1,4 @@
-import { canInteract, isAppError } from "@muster-town/core";
+import { canInteract, isAppError, reportServerError } from "@muster-town/core";
 import { ClientMessage, type ServerMessage } from "@muster-town/schema";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { WebSocket } from "ws";
@@ -81,7 +81,7 @@ export async function wsRoutes(app: FastifyInstance) {
         }
       } catch (e) {
         fail(isAppError(e) ? e.message : "internal error");
-        if (!isAppError(e)) app.log.error({ err: e }, "[server] ws handler error");
+        if (!isAppError(e)) { app.log.error({ err: e }, "[server] ws handler error"); reportServerError("ws handler", e, { world, level: "error" }); }
       }
     });
 
