@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLOCKED_LABEL, UNBLOCK_LINE, blockedLabel, goalsSummary, grantGroups, grantSteps, grantsSummary, krAuthorLine, subtreeGoals, subtreeKrs, unfundableReason, grantSpendLine, krStatusLabel, krTone, settableStatuses, spentShare } from "../src/panels/keyResults";
-import type { FinanceSpend } from "../src/api";
+import { BLOCKED_LABEL, UNBLOCK_LINE, blockedLabel, grantGroups, krAuthorLine, onTree, planGroups, planProgress, subtreeGoals, unfundableReason, grantSpendLine, krStatusLabel, krTone, settableStatuses, spentShare } from "../src/panels/keyResults";
 import { MockApi } from "../src/mock/server";
 import { stoplightOf } from "@muster-town/schema";
 import { stoplightLabel } from "../src/format";
@@ -31,45 +30,31 @@ describe("board key-results view", () => {
     expect(carbon.grants).toEqual([]);
     expect(Array.isArray(carbon.docs)).toBe(true);
   });
-  it("Goals tab: the subtree's goals, funded grants and key results met, read from the one tree", async () => {
+  it("Goals tab: the plan's progress line, read from every grant filed in the subtree", async () => {
     const api = new MockApi();
-    const { keyResults: all } = await api.keyResults("bl_workshop");
     const grants = await api.subtreeGrants("bl_workshop");
     const root = await api.goalTree();
     // the Workshop sits on the root: its subtree is the whole tree, and every grant filed on a goal in it, any building's
     expect(grants.every((g) => g.status !== "draft")).toBe(true);
     expect(grants.map((g) => g.buildingId)).toContain("bl_carbon");
     expect(subtreeGoals(root).length).toBe(9);
-    const line = goalsSummary(subtreeGoals(root).length, grants, all);
-    expect(line).toMatch(/^9 goals, \d+ grants? funded, \d+ of \d+ key results? met$/);
-    // a held grant counts as funded; a rejected proposal's key results are not counted; history with no grant is
-    const g = (id: string, status: string) => ({ id, status }) as Parameters<typeof goalsSummary>[1][number];
-    const kr = (grantId: string | null, status: string) => ({ grantId, status }) as Parameters<typeof goalsSummary>[2][number];
-    const krs = [kr("gr_a", "met"), kr("gr_a", "open"), kr("gr_b", "met-unverified"), kr("gr_r", "open"), kr(null, "met"), kr("gr_d", "open")];
-    expect(goalsSummary(3, [g("gr_a", "funded"), g("gr_b", "checkpoint"), g("gr_r", "rejected"), g("gr_d", "draft")], krs)).toBe("3 goals, 2 grants funded, 3 of 4 key results met");
-    expect(goalsSummary(1, [], [])).toBe("1 goal, 0 grants funded, 0 of 0 key results met");
-    expect(subtreeKrs(krs, [g("gr_a", "closed")]).length).toBe(3);
+    expect(planProgress(grants.filter(onTree))).toMatch(/^\d+ grants? running · \d+ of \d+ key results? met( · \d+ waits? on you)?$/);
+    const kr = (status: string) => ({ status }) as never;
+    const g = (id: string, status: string, keyResults: never[] = []) => ({ id, status, createdAt: "1", updatedAt: "1", fundedAt: null, keyResults }) as unknown as Parameters<typeof planProgress>[0][number];
+    // met includes met, unverified; a held grant waits on you; a rejected proposal or a draft is not on the plan
+    const list = [g("a", "funded", [kr("met"), kr("open")]), g("b", "checkpoint", [kr("met-unverified")]), g("c", "closed", [kr("met")]), g("r", "rejected", [kr("open")]), g("d", "draft", [kr("open")])];
+    expect(planProgress(list)).toBe("1 grant running · 3 of 4 key results met · 1 waits on you");
+    expect(planProgress([])).toBe("0 grants running · 0 of 0 key results met");
     expect(krStatusLabel("open")).toBe("open");
     expect(krStatusLabel("met-unverified")).toBe("met, unverified");
   });
-  it("Grants tab: open proposals oldest first, then funded, then checkpoint / closed / rejected; drafts left out", () => {
-    const g = (id: string, status: string, createdAt: string, updatedAt = createdAt) => ({ id, status, createdAt, updatedAt, fundedAt: null }) as unknown as Parameters<typeof grantGroups>[0][number];
-    const list = [g("a", "closed", "1", "5"), g("b", "proposed", "3"), g("c", "funded", "2"), g("d", "countered", "1"), g("e", "checkpoint", "1", "9"), g("f", "draft", "1"), g("h", "rejected", "1", "2")];
-    const { proposals, funded, settled } = grantGroups(list);
-    expect([proposals.map((x) => x.id), funded.map((x) => x.id), settled.map((x) => x.id)]).toEqual([["d", "b"], ["c"], ["e", "a", "h"]]);
-    expect(grantsSummary(list)).toBe("2 proposals, 1 funded, 3 closed or held");
-    expect(grantsSummary([g("b", "proposed", "3")])).toBe("1 proposal, 0 funded");
-  });
-  it("a grant's step assignments come from the finance spend tree (building → grant → assignment)", () => {
-    const spend = { rows: [{ kind: "building", id: "b1", name: "B", tokens: 9, share: 1, sessions: 3, children: [
-      { kind: "grant", id: "gr_1", name: "G", tokens: 9, share: 1, sessions: 3, children: [
-        { kind: "assignment", id: "as_1", name: "Step 1", tokens: 5, share: 0.5, sessions: 2 },
-        { kind: "no-assignment", id: null, name: "other", tokens: 4, share: 0.5, sessions: 1 },
-      ] },
-    ] }] } as unknown as FinanceSpend;
-    expect(grantSteps(spend.rows[0], "gr_1").map((s) => s.name)).toEqual(["Step 1"]);
-    expect(grantSteps(spend.rows[0], "gr_2")).toEqual([]);
-    expect(grantSteps(null, "gr_1")).toEqual([]);
+  it("Goals tab groups: waits on you (proposals, counters, gates; oldest first), running now (newest funding first), done; drafts and rejected left out", () => {
+    const g = (id: string, status: string, createdAt: string, updatedAt = createdAt) => ({ id, status, createdAt, updatedAt, fundedAt: null }) as unknown as Parameters<typeof planGroups>[0][number];
+    const list = [g("a", "closed", "1", "5"), g("b", "proposed", "3"), g("c", "funded", "2"), g("d", "countered", "1"), g("e", "checkpoint", "2", "9"), g("f", "draft", "1"), g("h", "rejected", "1", "2"), g("s", "stopping", "4")];
+    const { waits, running, done } = planGroups(list);
+    expect([waits.map((x) => x.id), running.map((x) => x.id), done.map((x) => x.id)]).toEqual([["d", "e", "b"], ["s", "c"], ["a"]]);
+    const old = grantGroups(list);
+    expect(old.proposals.map((x) => x.id)).toEqual(["d", "b"]);
   });
   it("settings edit path: a human edits and judges a grant's key result; one an open grant carries can't be deleted", async () => {
     const api = new MockApi();
