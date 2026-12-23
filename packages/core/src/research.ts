@@ -44,16 +44,19 @@ const hashOf = (token: string) => createHash("sha256").update(token).digest("hex
 const TOKEN = /^[A-Za-z0-9_-]{20,80}$/;
 
 /** Why a link is refused, in the words the refusal page shows. */
-export const REFUSED: Record<"unknown" | "expired" | "used", string> = {
+export const REFUSED: Record<"unknown" | "expired" | "used" | "signedIn", string> = {
   unknown: "This research link is not valid. Ask the person who sent it for a new one.",
   expired: "This research link has expired. Links work for 48 hours. Ask the person who sent it for a new one.",
   used: "This research link was already opened. Each link opens once, in one browser. Ask the person who sent it for a new one.",
+  signedIn: "You are already signed in to Muster Town in this browser. Open the link in a private window instead. The link has not been used, so it still works.",
 };
 
 /**
  * Opening a link (pure): the consent screen (`first`: the first open, which makes the guest) or a refusal. The browser that
  * first opened it (its session is the guest, `viewerUserId`) sees the consent screen again until it answers; anyone else,
- * and that browser after it answered, is refused as `used`. An unopened link past `expiresAt` is `expired`.
+ * and that browser after it answered, is refused as `used`. An unopened link past `expiresAt` is `expired`. An unopened
+ * link opened by a browser already signed in as someone (`viewerUserId`, the admin who made it) is refused as `signedIn`
+ * and stays unopened: the first open would otherwise swap that browser's session for the guest's without saying so.
  */
 export function linkVerdict(row: Pick<ResearchSessionRow, "expiresAt" | "openedAt" | "userId" | "status"> | null, o: { now: number; viewerUserId: string | null }):
   { ok: true; first: boolean } | { ok: false; reason: keyof typeof REFUSED } {
@@ -61,7 +64,9 @@ export function linkVerdict(row: Pick<ResearchSessionRow, "expiresAt" | "openedA
   if (row.openedAt) {
     return row.status === "invited" && o.viewerUserId != null && o.viewerUserId === row.userId ? { ok: true, first: false } : { ok: false, reason: "used" };
   }
-  return o.now >= Date.parse(row.expiresAt) ? { ok: false, reason: "expired" } : { ok: true, first: true };
+  if (o.now >= Date.parse(row.expiresAt)) return { ok: false, reason: "expired" };
+  // a signed-in browser (the admin who made the link, testing it) would lose its own session to the guest: refuse, unused
+  return o.viewerUserId != null ? { ok: false, reason: "signedIn" } : { ok: true, first: true };
 }
 
 /** The friend's answer (pure): `agree` and `decline` from `invited`, `end` from `consented`; the fields to set, or why not. */
@@ -92,9 +97,23 @@ export function researchSessionOf(world: World, userId: string): ResearchSession
   return r ? view(r) : null;
 }
 
-/** An admin makes a link for one friend: the session row and the token (shown once; only its hash is kept). */
+/**
+ * The town's test account (GitHub dungeonrpg99-ops, the MUSTER_TEST_GH_TOKEN login, skill test-account-live-check) may
+ * also mint links until `until`, so agents can run the research path end to end without an admin's click. Temporary, on
+ * Mitchell's word declining dry-run request dc_rezri99ptw (2026-12-23): "you have permission to temporarily drop the admin
+ * requirement to do end-to-end testing". Matched on the GitHub id (a login can be renamed and taken), never on a name.
+ */
+export const RESEARCH_TEST_MINTER = { githubId: 353180121, login: "dungeonrpg99-ops", until: "2027-01-31T00:00:00Z" } as const;
+
+/** May this user make a research link now: an admin, or the test account before `RESEARCH_TEST_MINTER.until`. */
+export function canMintResearchLink(world: World, userId: string, now: number): boolean {
+  if (world.permissions.isUserAdmin(userId)) return true;
+  return world.users.get(userId)?.githubId === RESEARCH_TEST_MINTER.githubId && now < Date.parse(RESEARCH_TEST_MINTER.until);
+}
+
+/** An admin (or the test account, `canMintResearchLink`) makes a link for one friend: the session row and the token (shown once; only its hash is kept). */
 export function mintResearchLink(world: World, adminUserId: string, friendName: string, o: { now: number }): { session: ResearchSessionRow; token: string } {
-  world.permissions.requireAdmin({ kind: "user", id: adminUserId }, "Only an admin can make a research link.");
+  if (!canMintResearchLink(world, adminUserId, o.now)) world.permissions.requireAdmin({ kind: "user", id: adminUserId }, "Only an admin can make a research link.");
   const name = friendName.replace(/\s+/g, " ").trim().slice(0, 60);
   if (!name) throw new AppError("bad_request", "Give the friend's name.");
   const token = randomBytes(24).toString("base64url");
@@ -117,7 +136,7 @@ export function openResearchLink(world: World, token: string, o: { now: number; 
   return world.transaction(() => {
     const row = TOKEN.test(token) ? (world.db.prepare("SELECT * FROM research_sessions WHERE tokenHash = ?").get(hashOf(token)) as ResearchSessionRow | undefined) ?? null : null;
     const v = linkVerdict(row, o);
-    if (!v.ok) throw new AppError(v.reason === "unknown" ? "not_found" : "forbidden", REFUSED[v.reason]);
+    if (!v.ok) throw new AppError(v.reason === "unknown" ? "not_found" : v.reason === "signedIn" ? "conflict" : "forbidden", REFUSED[v.reason]);
     if (!v.first) return { session: row!, userId: row!.userId!, first: false };
     world.permissions.ensureTownRoles();
     const { user } = createUser(world, row!.friendName);
