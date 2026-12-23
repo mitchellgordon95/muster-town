@@ -1,1 +1,2 @@
 - 2026-12-23 Teo 1 (gr_2ph41ceshe step 3): disclosure-census.mjs live opens every building in /api/town by default, so every building's Goals tab is checked at both sizes.
+- 2026-12-23 Teo 1 (gr_2ph41ceshe step 3): the Goals tab lifts the building's own waiting and running grants from its whole subtree to the top, so a sub-goal's fold never hides what runs or waits (Prod's held grant and running grant were behind "Goals under it").
