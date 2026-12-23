@@ -52,7 +52,7 @@ function crossedLines(m: LegibleMeasures): string[] {
   for (const s of SIZES) {
     const r = m.spentOverSize[s];
     if (r.ratio !== null && r.sample >= L.sizeMinSample && (r.ratio < L.sizeRatioLow || r.ratio > L.sizeRatioHigh)) {
-      out.push(`${s} steps spend ${r.ratio.toFixed(2)}× their size over ${r.sample} completed steps, outside ${L.sizeRatioLow}-${L.sizeRatioHigh}`);
+      out.push(`${s} steps spend ${r.ratio.toFixed(2)}× their funded price over ${r.sample} completed steps, outside ${L.sizeRatioLow}-${L.sizeRatioHigh}`);
     }
   }
   const h = m.holdShare;
@@ -78,8 +78,8 @@ function rng(seed: number): () => number {
 
 /**
  * The share of grants a table would hold (gr_1ilvotnzta): a bootstrap over the grants funded in the last 30 days, each
- * with its real step mix. Each draw prices every step at a done step's real spend of its size (spent ÷ size × today's
- * table, drawn with replacement; a size with no done step spends its price) and holds when the steps' spend passes the
+ * with its real step mix. Each draw prices every step at a done step's real spend of its size (its tokens, drawn with
+ * replacement, so no table change rescales it; a size with no done step spends `today`'s price) and holds when the steps' spend passes the
  * ceiling `table` (× 1 + `margin`) would give. Step spend only: PR-fix and resume sessions booked outside a step are not
  * in it. Null with no grant to draw from.
  */
@@ -91,7 +91,7 @@ export function projectHoldShare(sample: HoldSample, today: StepSizeTable, table
     const ceiling = mix.reduce((n, s) => n + table[s], 0) * (1 + margin);
     for (let d = 0; d < HOLD_DRAWS; d++) {
       let spent = 0;
-      for (const s of mix) { const xs = sample.ratios[s]; spent += (xs.length ? xs[Math.floor(next() * xs.length)]! : 1) * today[s]; }
+      for (const s of mix) { const xs = sample.spent[s]; spent += xs.length ? xs[Math.floor(next() * xs.length)]! : today[s]; }
       if (spent > ceiling) held++;
     }
   }
@@ -127,7 +127,8 @@ const raiseTokens = (sample: HoldSample, p: CalibrationProposal) => (p.to === nu
 
 /**
  * The one change the town proposes for the crossed lines (null with none crossed). A size outside its band: set it to
- * its table value × its median ratio (to the nearest 10,000), the size furthest out first. Holds or adjust asks over
+ * its median funded price × its median ratio (to the nearest 10,000; gr_ftuhi8k21i: the price its steps were funded at,
+ * so a raise the steps were not funded under cannot read as a lower ratio and undo itself; today's table with no price), the size furthest out first. Holds or adjust asks over
  * their line: raise the hottest S or M (by mean spent ÷ size, sample of 3 or more) by the smallest step of 10,000 whose
  * projected hold share (`projectHoldShare` over `sample`) meets the hold line; with no sample, price it at its mean.
  * It never proposes a size's current value: when no raise does it, or L runs hottest, or no size runs hot, it requires
@@ -143,10 +144,12 @@ export function calibrationProposal(m: LegibleMeasures, table: StepSizeTable, sa
     kind: "step-size", change: to > table[size] ? "raise" : "lower", size, from: table[size], to, line: lines[0]!,
     holdBefore, holdAfter: after !== undefined ? after : sample ? projectHoldShare(sample, table, { ...table, [size]: to }) : null,
   });
+  // what the measured steps were funded at: the ratios are against it, so the new value is too
+  const base = (s: StepSize) => m.spentOverSize[s].price ?? table[s];
   const out = SIZES.filter((s) => { const r = m.spentOverSize[s]; return r.ratio !== null && r.sample >= L.sizeMinSample && (r.ratio < L.sizeRatioLow || r.ratio > L.sizeRatioHigh); })
     .sort((a, b) => Math.abs(m.spentOverSize[b].ratio! - 1) - Math.abs(m.spentOverSize[a].ratio! - 1));
   for (const s of out) {
-    const to = round10k(table[s] * m.spentOverSize[s].ratio!);
+    const to = round10k(base(s) * m.spentOverSize[s].ratio!);
     if (to !== table[s]) return change(s, to);
   }
   const hot = SIZES.filter((s) => (heat(m.spentOverSize[s]) ?? 0) > 1 && m.spentOverSize[s].sample >= 3).sort((a, b) => heat(m.spentOverSize[b])! - heat(m.spentOverSize[a])!)[0];
@@ -156,7 +159,7 @@ export function calibrationProposal(m: LegibleMeasures, table: StepSizeTable, sa
       const r = smallestRaise(sample, table, hot);
       if (r) return change(hot, r.to, r.after);
     } else {
-      const to = round10k(table[hot] * heat(m.spentOverSize[hot])!);
+      const to = round10k(base(hot) * heat(m.spentOverSize[hot])!);
       if (to > table[hot]) return change(hot, to);
     }
   }
@@ -193,9 +196,9 @@ function calibrationBrief(world: World, at: Date): string {
     : null;
   return [
     `## Calibration data (computed ${stamp(at)})`,
-    `Lines: a size spending outside ${L.sizeRatioLow}-${L.sizeRatioHigh}× its table value over at least ${L.sizeMinSample} completed steps; more than ${Math.round(L.holdShareMax * 100)}% of the grants closed in ${m.windowDays} days holding before they closed; more than ${L.topUpsPerGrantMax} adjust asks per grant funded in ${m.windowDays} days.`,
+    `Lines: a size spending outside ${L.sizeRatioLow}-${L.sizeRatioHigh}× its funded price over at least ${L.sizeMinSample} completed steps; more than ${Math.round(L.holdShareMax * 100)}% of the grants closed in ${m.windowDays} days holding before they closed; more than ${L.topUpsPerGrantMax} adjust asks per grant funded in ${m.windowDays} days.`,
     `Size table: S ${commas(table.S)}, M ${commas(table.M)}, L ${commas(table.L)}.`,
-    `Spent over size, last 30 days: ${SIZES.map(size).join("; ")}.`,
+    `Spent ÷ funded price, last 30 days (each step against the table value it was funded at): ${SIZES.map(size).join("; ")}.`,
     `Hold share, ${m.windowDays} days: ${m.holdShare.held} of ${m.holdShare.closed} closed grants held (${pct(m.holdShare.share)}).`,
     `Adjust asks per funded grant, ${m.windowDays} days: ${m.topUpsPerFundedGrant.topUps} for ${m.topUpsPerFundedGrant.funded} funded (${m.topUpsPerFundedGrant.ratio ?? "none"}).`,
     `Sessions per completed step: median ${m.sessionsPerStep.median ?? "none"} over ${m.sessionsPerStep.steps} steps. At gates now: ${m.heldAtGates.grants} grants holding ${commas(m.heldAtGates.tokens)} tokens${m.heldAtGates.oldestHours !== null ? `, the oldest for ${m.heldAtGates.oldestHours} h` : ""}.`,
