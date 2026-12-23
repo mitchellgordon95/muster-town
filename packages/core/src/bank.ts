@@ -1255,7 +1255,7 @@ export class Bank {
 
 /**
  * The Bank's finance reads through one FinanceCache (finance-cache.ts, gr_e5131n0dob step 1): the same values as the
- * Bank's own methods, computed once per ledger stamp and 30 s. The spend tree (townSpend, all-time) is cached on its
+ * Bank's own methods, computed at most once per 30 s window and refreshed in the background (as_riocm43841). The spend tree (townSpend, all-time) is cached on its
  * own and shared by both windows of /api/finance/spend, the building drill-down, /bought and a meeting's cost; only
  * the windowed lane x token-kind table and the manager wakes are computed per window. Tests and the tick call the
  * Bank's methods, which never cache.
@@ -1266,7 +1266,7 @@ export class FinanceReads {
   readonly rows: LedgerRows;
   constructor(private readonly bank: Bank, private readonly repos: Repos, private readonly events: EventLog, db: DB) {
     this.rows = new LedgerRows(db, [repos.sessions, repos.bankDebits, repos.usage, repos.bankCredits, repos.assignments] as unknown as Table<object, object>[]);
-    this.cache = new FinanceCache(db, undefined, (f) => this.rows.scope(f));
+    this.cache = new FinanceCache(undefined, (f) => this.rows.scope(f));
   }
   finance(now = new Date()): ReturnType<Bank["finance"]> {
     return this.cache.get("finance", now, () => this.bank.finance(now));
