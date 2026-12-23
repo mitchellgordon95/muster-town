@@ -162,7 +162,8 @@ describe("research links", () => {
       const tester = t.world.ops.createUser("Test account");
       t.world.users.upsert({ ...t.world.users.get(tester.user.id)!, githubId: RESEARCH_TEST_MINTER.githubId, githubLogin: RESEARCH_TEST_MINTER.login });
       const other = t.world.ops.createUser("Stranger");
-      for (const u of [tester, other]) t.world.permissions.grant({ kind: "user", id: u.user.id }, townRoleId("member"));
+      // the live test account is a visitor, never let in: the write gate leaves the mint to the route's own check
+      for (const u of [tester, other]) t.world.permissions.grant({ kind: "user", id: u.user.id }, townRoleId("visitor"));
       t.world.users.upsert({ ...t.world.users.get(other.user.id)!, githubId: 1, githubLogin: RESEARCH_TEST_MINTER.login });
       const mint = (token: string) => json(t.app, "POST", "/api/research/links", { headers: { authorization: `Bearer ${token}` }, body: { friendName: "Dry run" } });
       expect((await mint(tester.token)).status).toBe(201);

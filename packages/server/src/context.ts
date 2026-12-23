@@ -186,7 +186,10 @@ export const INTERACT_ALLOWLIST = new Set(["POST /auth/logout", "POST /api/auth/
   // the self-service role reset (dc_ia2hybtuax): putting yourself back to a visitor is never taking part
   "POST /api/me/reset",
   // a research friend's recording (gr_oi1nj61b6t): the route itself takes only the consented friend, let in or not
-  "POST /api/research/:id/recording", "POST /api/research/:id/chunks"]);
+  "POST /api/research/:id/recording", "POST /api/research/:id/chunks",
+  // minting a research link: core canMintResearchLink takes only an admin or the town's test account (never let in:
+  // it is a stranger by design), so the gate is the route's own (Mitchell's e2e permission, dc_rezri99ptw)
+  "POST /api/research/links"]);
 export const ASK_FIRST = "Ask for access first: you can watch and read, but taking part needs an admin to let you in (Ask to join on the guest card).";
 
 export function adminToken(world: World): string | null {
