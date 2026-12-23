@@ -12,6 +12,8 @@
  *         #/agent, #/meeting, #/assignment, #/session, #/kr, #/manual, #/connect, #/bank. The ids come from the town's API,
  *         plus any --grants=gr_a,gr_b and --docs=dc_a,dc_b you name.
  *           node scripts/disclosure-census.mjs live [https://muster.town/workshop/] [--grants=…] [--docs=…] [--buildings=…] [--agents=…]
+ *         Live opens every building in /api/town (each tab: Overview, Goals, Queue, Schedule), so every building's Goals tab is checked
+ *         at both sizes by default (grant gr_2ph41ceshe); --only=building runs just those.
  * The verdict is kr_p6l1w6tade's bar: first screen ≤12 controls and ≤200 words. Screens (>3 as it opens) print as a
  * "long" note on the row, not a fail: a list that scrolls is fine when its first screen is a summary.
  *
@@ -98,7 +100,8 @@ if (mode === "mock") {
   const origin = new URL(url).origin;
   const api = async (p) => { try { const r = await fetch(origin + p); return r.ok ? r.json() : {}; } catch { return {}; } };
   const town = await api("/api/town");
-  const bl = (town.buildings ?? []).find((b) => /^bl_/.test(b.id));
+  // every building in the town (gr_2ph41ceshe step 3: each one's Goals tab is checked at both sizes); --buildings adds ids the API missed
+  const buildingIds = (town.buildings ?? []).map((b) => b.id);
   const mgr = (town.agents ?? []).find((a) => a.kind === "resident" && !a.forkOf && (town.buildings ?? []).some((b) => b.managerAgentId === a.id && b.id !== "town-hall"));
   const reports = (await api("/api/docs?type=report&limit=1")).docs ?? [];
   const meetings = [...((await api("/api/meetings")).meetings ?? []), ...(town.meetings ?? [])];
@@ -106,7 +109,7 @@ if (mode === "mock") {
   const docs = [...new Set(["dc_o0565x7thv", ...list(flags.docs), ...reports.map((d) => d.id)])];
   targets = [
     ...grants.map((id) => ({ kind: "grant", id })), ...docs.map((docId) => ({ kind: "library", docId })),
-    ...[...new Set([...(bl ? [bl.id] : []), ...list(flags.buildings)])].map((id) => ({ kind: "building", id })),
+    ...[...new Set([...buildingIds, ...list(flags.buildings)])].map((id) => ({ kind: "building", id })),
     ...[...new Set([...(mgr ? [mgr.id] : []), ...list(flags.agents)])].map((id) => ({ kind: "agent", id })),
     ...(meetings[0] ? [{ kind: "meeting", id: meetings[0].id }] : []),
     ...list(flags.assignments).map((id) => ({ kind: "assignment", id })), ...list(flags.sessions).map((id) => ({ kind: "session", id })),

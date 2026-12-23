@@ -1,0 +1,1 @@
+- 2026-12-23 Teo 1 (gr_2ph41ceshe step 3): disclosure-census.mjs live opens every building in /api/town by default, so every building's Goals tab is checked at both sizes.
