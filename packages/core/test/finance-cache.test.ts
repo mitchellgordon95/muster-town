@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { FINANCE_CACHE_TTL_MS } from "../src/index.ts";
 import { seededWorld } from "./helpers.ts";
 
@@ -7,6 +7,7 @@ const counts = (output: number) => ({ input: 0, output, cacheRead: 0, cacheWrite
 
 // gr_e5131n0dob step 1: the finance reads computed once per ledger stamp and 30 s (finance-cache.ts)
 describe("finance reads cache", () => {
+  afterEach(() => vi.useRealTimers());
   function world0() {
     const s = seededWorld();
     const { world, seed, by } = s;
@@ -33,6 +34,10 @@ describe("finance reads cache", () => {
   });
 
   it("a second read within the TTL scans no table; both spend windows and the drill-down share one spend tree", () => {
+    // t0 + TTL must stay on t0's UTC day (a new day is a new cache key): pin the clock to midday, not the real "now",
+    // which fails in the last TTL of every UTC day (found by a shifted-clock run).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
     const { world } = world0();
     const r = world.bank.reads, t0 = new Date();
     r.finance(t0); r.spend(t0, "today"); r.sources(t0); r.fly(desks, false, {}, t0); r.bought(undefined, t0); r.cash(desks, false, {}, t0);

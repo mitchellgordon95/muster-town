@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Event, TokenCounts } from "@muster-town/schema";
 import { createBuilding, createResident } from "../src/index.ts";
 import { countDeaths } from "../src/caps.ts";
@@ -36,7 +36,12 @@ describe("countDeaths (Bank grant step 5)", () => {
 });
 
 describe("no learned cap (2026-11-01)", () => {
+  // The test reads "now" and checks 31 s later: started in the last 31 s of a UTC day, `later` falls on the next day and
+  // the cap is (rightly) gone. Pin the clock to midday so the check never crosses midnight (found by a shifted-clock run).
+  afterEach(() => vi.useRealTimers());
   it("a cap event is observed (cappedAt, a death) but holds nothing: the assignment may still start, no bank.hold", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
     const { world, seed } = seededWorld();
     const b = createBuilding(world, { name: "Lab" }, seed.admin.id);
     const a = createResident(world, { buildingId: b.id, name: "A", title: "t", direction: "d" });

@@ -1,0 +1,1 @@
+- 2026-12-23: caps.test.ts and finance-cache.test.ts pin Date to midday: both failed when started in the last 30 s of a UTC day (found by running the whole suite at a shifted clock; as_qvlg4dmdzr).
