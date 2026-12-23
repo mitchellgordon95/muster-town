@@ -100,7 +100,7 @@ export interface ResearchSessionAdmin {
   status: "invited" | "consented" | "declined" | "ended"; consentedAt: string | null; declinedAt: string | null; endedAt: string | null;
 }
 /** One line of a research session's transcript (gr_00h0bqmpiv step 2): the friend's question, the guide's answer or a note. */
-export interface GuideLine { at: string; speaker: "friend" | "guide" | "note"; text: string; screen?: string | null; voice?: boolean }
+export interface GuideLine { at: string; speaker: "friend" | "guide" | "note" | "task" | "answer"; text: string; screen?: string | null; voice?: boolean }
 /** How the mic talks to the guide (step 3): "live" = a speech service call (the town has the key), "browser" = the browser's own speech. */
 export type GuideVoice = "live" | "browser";
 export interface UploadedMedia { media: { id: string; url: string; mime: string; bytes: number }; markdown: string }
@@ -831,10 +831,12 @@ export interface Api {
   researchSessions(): Promise<ResearchSessionAdmin[]>;
   /** POST /api/research/links (an admin): a one-use friend link, 48 h; its URL is shown this once */
   makeResearchLink(friendName: string): Promise<{ url: string; session: ResearchSessionAdmin }>;
-  /** POST /api/research/end: the research guest stops their session (the research bar's Stop) */
-  endResearch(): Promise<void>;
-  /** GET /api/research/guide: the research guest's own chat with the guide */
-  guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice }>;
+  /** POST /api/research/end: the research guest stops their session (the research bar's Stop), with the two closing answers (gr_7u3lm88fqt) */
+  endResearch(answers?: string[]): Promise<void>;
+  /** POST /api/research/tasks: the research guest ticks or unticks one first-session task; resolves with every task's state */
+  tickResearchTask(task: number, done: boolean): Promise<boolean[]>;
+  /** GET /api/research/guide: the research guest's own chat with the guide, and which first-session tasks are ticked */
+  guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice; tasks: boolean[] }>;
   /** POST /api/research/guide: ask the guide (`voice`: the browser's speech wrote it down); resolves with the question's line and the answer's */
   askGuide(text: string, screen: string, voice?: boolean): Promise<GuideLine[]>;
   /** POST /api/research/voice: turn live voice on; a client key good for a minute to open the speech call */
@@ -1218,8 +1220,9 @@ class HttpApi implements Api {
   async revokeDirect(userId: string, goalId: string) { await this.call("DELETE", `/api/members/${userId}/direct`, { goalId }); }
   async researchSessions() { return (await this.get<{ sessions?: ResearchSessionAdmin[] }>("/api/research")).sessions ?? []; }
   makeResearchLink(friendName: string) { return this.post<{ url: string; session: ResearchSessionAdmin }>("/api/research/links", { friendName }); }
-  async endResearch() { await this.post("/api/research/end", {}); }
-  async guideChat() { const r = await this.get<{ lines?: GuideLine[]; voice?: GuideVoice }>("/api/research/guide"); return { lines: r.lines ?? [], voice: r.voice ?? "browser" }; }
+  async endResearch(answers?: string[]) { await this.post("/api/research/end", answers ? { answers } : {}); }
+  async tickResearchTask(task: number, done: boolean) { return (await this.post<{ tasks?: boolean[] }>("/api/research/tasks", { task, done })).tasks ?? []; }
+  async guideChat() { const r = await this.get<{ lines?: GuideLine[]; voice?: GuideVoice; tasks?: boolean[] }>("/api/research/guide"); return { lines: r.lines ?? [], voice: r.voice ?? "browser", tasks: r.tasks ?? [] }; }
   async askGuide(text: string, screen: string, voice = false) { return (await this.post<{ lines?: GuideLine[] }>("/api/research/guide", { text, screen, voice })).lines ?? []; }
   startVoice(screen: string) { return this.post<{ clientKey: string; model: string }>("/api/research/voice", { screen }); }
   async voiceLine(speaker: "friend" | "guide", text: string, screen: string) { await this.post("/api/research/voice/lines", { speaker, text, screen }); }

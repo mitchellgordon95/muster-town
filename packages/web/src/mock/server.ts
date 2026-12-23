@@ -12,7 +12,7 @@ import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, Re
 import { Sim, newId, now, spent } from "./sim";
 import { asks as fixtureAsks, explorationSpentToday, legible, memoryDocs, notices as fixtureNotices, stepCalibration } from "./fixture";
 import type { Ask, FeedNotice, Notice, NoticeKind } from "@muster-town/schema";
-import { branchAct, grantPricingOf } from "@muster-town/schema";
+import { branchAct, CLOSING_QUESTIONS, FIRST_SESSION_TASKS, grantPricingOf } from "@muster-town/schema";
 import manualMd from "../../../../docs/manual.md?raw";
 
 const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms));
@@ -213,9 +213,26 @@ export class MockApi implements Api {
     this.research.unshift(session);
     return { url: `${location.origin}/research/mock-token-${session.id}`, session: clone(session) };
   }
-  async endResearch() { await wait(60); }
+  /** the mock friend's Stop (`?research=1`): the closing answers go in this tab's transcript, then the bar says stopped */
+  async endResearch(answers?: string[]) {
+    await wait(60);
+    const at = new Date().toISOString();
+    if (answers) this.guide.push(...CLOSING_QUESTIONS.map((q, i): GuideLine => ({ at, speaker: "answer", text: `${q} ${answers[i]?.trim() || "(skipped)"}` })));
+    this.researchEnded = at;
+  }
+  private researchEnded = "";
+  private tasks = FIRST_SESSION_TASKS.map(() => false);
+  async tickResearchTask(task: number, done: boolean) {
+    await wait(60);
+    this.tasks[task] = done;
+    this.guide.push({ at: new Date().toISOString(), speaker: "task", text: `${done ? "Ticked" : "Unticked"} task ${task + 1}: ${FIRST_SESSION_TASKS[task]}` });
+    return [...this.tasks];
+  }
   private guide: GuideLine[] = [];
-  async guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice }> { await wait(60); return { lines: clone(this.guide), voice: "browser" }; }
+  async guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice; tasks: boolean[] }> {
+    await wait(60);
+    return { lines: clone(this.guide.filter((l) => l.speaker !== "task" && l.speaker !== "answer")), voice: "browser", tasks: [...this.tasks] };
+  }
   async askGuide(text: string, screen: string, voice = false): Promise<GuideLine[]> {
     await wait(600);
     const lines: GuideLine[] = [
@@ -275,7 +292,7 @@ export class MockApi implements Api {
   /** `?research=1`: the signed-in user is a consented research friend, so the recorder runs (gr_oi1nj61b6t) */
   async me(): Promise<AuthMe> {
     const r = await this.meBase();
-    return new URLSearchParams(location.search).get("research") ? { ...r, researchSession: { id: "rx_mockfriend", status: "consented" as const, openedAt: null, consentedAt: this.recording.startedAt || null, endedAt: null } } : r;
+    return new URLSearchParams(location.search).get("research") ? { ...r, researchSession: { id: "rx_mockfriend", status: this.researchEnded ? "ended" as const : "consented" as const, openedAt: null, consentedAt: this.recording.startedAt || null, endedAt: this.researchEnded || null } } : r;
   }
   private async meBase(): Promise<AuthMe> {
     await wait(60);

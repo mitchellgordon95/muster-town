@@ -586,6 +586,16 @@ textarea[data-drop="over"] { outline: 2px dashed var(--accent); outline-offset: 
 .guest-card { margin-bottom: 8px; }
 /* UX research mode (gr_00h0bqmpiv): the research guest's bar while recording, with Stop (research.tsx) */
 .research-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: var(--r); border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--bg)); background: color-mix(in srgb, var(--bad) 12%, var(--bg)); }
+.research-bar:has(.research-tasks, .research-closing) { flex-direction: column; align-items: stretch; }
+.research-bar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.research-tasks, .research-closing { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-md); }
+.research-tasks label { display: flex; gap: 6px; align-items: baseline; cursor: pointer; }
+.research-tasks input[type="checkbox"] { width: auto; flex: none; margin: 0; }
+.research-tasks label.done { color: var(--muted); text-decoration: line-through; }
+.research-closing label { display: flex; flex-direction: column; gap: 2px; }
+.research-closing textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.research-closing-acts { display: flex; gap: 6px; }
+.guide-line.task, .guide-line.answer { font-style: italic; }
 .research-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
 .research-form input { flex: 1 1 14rem; min-width: 0; }
 /* the research guide (gr_00h0bqmpiv step 2): the friend's chat under the research bar, and the admin's transcript */

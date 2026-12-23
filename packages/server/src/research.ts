@@ -18,9 +18,12 @@
  *   aloud there). `POST /api/research/voice {screen}` (live): notes "Voice on.", mints a one-minute OpenAI client key with the
  *   guide's instructions and returns it (the real key never leaves the server); `POST /api/research/voice/lines {speaker,
  *   text, screen}`: each side of the call as written down. Both carry `voice` in the transcript.
+ * - The first session (grant gr_7u3lm88fqt; core research-tasks.ts): `GET /api/research/guide` also says which of the three
+ *   tasks are ticked (`tasks`); `POST /api/research/tasks {task, done}` ticks or unticks one (a `task` line in the transcript);
+ *   `POST /api/research/end {answers}` saves the two closing answers (`answer` lines) and stops, in one step.
  * The friend POSTs are on the write gate's allowlist (context.ts): a guest has no `town.interact`.
  */
-import { addVoiceLine, answerResearch, AppError, beginGuideTurn, beginVoice, endGuideTurn, findManual, GUIDE_MAX_CHARS, guideChatOf, isAppError, isAutomatedClient, mintResearchLink, openResearchLink, researchSession, researchSessions, researchTranscript, type TranscriptLine, VOICE_KEY_SECRET, voiceNote, type World } from "@muster-town/core";
+import { addVoiceLine, answerResearch, AppError, CLOSING_ANSWER_MAX_CHARS, endWithAnswers, tasksDone, tickTask, beginGuideTurn, beginVoice, endGuideTurn, findManual, GUIDE_MAX_CHARS, guideChatOf, isAppError, isAutomatedClient, mintResearchLink, openResearchLink, researchSession, researchSessions, researchTranscript, type TranscriptLine, VOICE_KEY_SECRET, voiceNote, type World } from "@muster-town/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { clearSessionCookie, sessionCookie, type AuthSettings } from "./auth/index.ts";
@@ -30,6 +33,8 @@ import { esc } from "@muster-town/schema";
 const MintInput = z.object({ friendName: z.string().trim().min(1).max(60) });
 const GuideInput = z.object({ text: z.string().max(GUIDE_MAX_CHARS * 2), screen: z.string().max(20_000).default(""), voice: z.boolean().default(false) });
 const VoiceInput = z.object({ screen: z.string().max(20_000).default("") });
+const TaskInput = z.object({ task: z.number().int(), done: z.boolean().default(true) });
+const EndInput = z.object({ answers: z.array(z.string().max(CLOSING_ANSWER_MAX_CHARS * 2)).max(5).optional() });
 const VoiceLineInput = z.object({ speaker: z.string().max(10), text: z.string().max(8000), screen: z.string().max(20_000).default("") });
 /** A line as the friend sees it in their chat: no screen, no id. */
 const chatLine = (l: TranscriptLine) => ({ at: l.at, speaker: l.speaker, text: l.text, voice: l.voice });
@@ -152,7 +157,8 @@ export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () =
     app.get("/api/research/guide", async (req, reply) => {
       const user = requireUser(req);
       reply.header("cache-control", "private, no-store");
-      return { lines: (guideChatOf(world, user.id)?.lines ?? []).map(chatLine), voice: world.secrets.value(VOICE_KEY_SECRET) ? "live" : "browser" };
+      const lines = guideChatOf(world, user.id)?.lines ?? [];
+      return { lines: lines.filter((l) => l.speaker !== "task" && l.speaker !== "answer").map(chatLine), tasks: tasksDone(lines), voice: world.secrets.value(VOICE_KEY_SECRET) ? "live" : "browser" };
     });
     app.post("/api/research/guide", async (req, reply) => {
       const user = requireUser(req);
@@ -235,9 +241,16 @@ export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () =
       answer(req, "decline");
       return reply.header("cache-control", "private, no-store").header("set-cookie", clearSessionCookie(auth)).redirect("/", 303);
     });
+    app.post("/api/research/tasks", async (req, reply) => {
+      const user = requireUser(req);
+      const { done } = tickTask(world, user.id, parse(TaskInput, req.body), { now: now() });
+      reply.header("cache-control", "private, no-store");
+      return { tasks: done };
+    });
     app.post("/api/research/end", async (req) => {
       const user = requireUser(req);
-      return { researchSession: answerResearch(world, user.id, "end", { now: now() }) };
+      const { answers } = parse(EndInput, req.body ?? {});
+      return { researchSession: answers ? endWithAnswers(world, user.id, answers, { now: now() }) : answerResearch(world, user.id, "end", { now: now() }) };
     });
   };
 }
