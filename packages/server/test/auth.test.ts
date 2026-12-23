@@ -122,6 +122,25 @@ describe("GitHub web login", () => {
     expect(count()).toEqual({ n: 2 }); // webLogin's own start (no session) counted; the signed-in press did not
   });
 
+  it("each callback counts signInDone or signInFailed with its kind (gr_ns65hva100), new or returning, never a script", async () => {
+    const { app, world } = await setup();
+    const steps = () => world.db.prepare("SELECT COALESCE(SUM(signInDone), 0) AS done, COALESCE(SUM(signInFailed), 0) AS failed FROM join_funnel").get();
+    const kinds = () => Object.fromEntries((world.db.prepare("SELECT source, n FROM join_funnel_sources WHERE step = 'signInFailed'").all() as { source: string; n: number }[]).map((r) => [r.source, r.n]));
+    await webLogin(app, "code_octo"); // a new account
+    await webLogin(app, "code_octo"); // the same account again: a returning sign-in counts too
+    expect(steps()).toEqual({ done: 2, failed: 0 });
+    await webLogin(app, "code_nope"); // GitHub refuses the code
+    await app.inject({ method: "GET", url: "/auth/github/callback?code=code_octo&state=abc" }); // no state cookie
+    await app.inject({ method: "GET", url: "/auth/github/callback?error=access_denied&error_description=The+user+has+denied" }); // Cancel at GitHub
+    await app.inject({ method: "GET", url: "/auth/github/callback?error=redirect_uri_mismatch" });
+    await app.inject({ method: "GET", url: "/auth/github/callback?code=code_octo&state=abc", headers: { "user-agent": "curl/8.5.0" } }); // a script
+    expect(steps()).toEqual({ done: 2, failed: 4 });
+    expect(kinds()).toEqual({ exchange: 1, state: 1, denied: 1, github: 1 });
+    const funnel = (await app.inject({ method: "GET", url: "/api/join-funnel" })).json();
+    expect(funnel.totals).toMatchObject({ signInDone: 2, signInFailed: 4 });
+    expect(funnel.sources.filter((r: { step: string }) => r.step === "signInFailed").map((r: { source: string }) => r.source).sort()).toEqual(["denied", "exchange", "github", "state"]);
+  });
+
   it("rejects a callback without the matching state cookie, and a bad code", async () => {
     const { app } = await setup();
     const forged = await app.inject({ method: "GET", url: "/auth/github/callback?code=code_octo&state=abc" });
