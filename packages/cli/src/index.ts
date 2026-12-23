@@ -18,6 +18,7 @@ import { addFieldOptions, fieldsOf, inputFromOptions } from "./flags.ts";
 import { formatDigest, formatResult } from "./format.ts";
 import { CliError, DEFAULT_URL, readProfile, resolveConnection, writeProfile, type Connection } from "./profile.ts";
 import { LOGIN_PROFILE, registerLogin } from "./login.ts";
+import { formatFork, formatForks, positive, readFork, readForks } from "./forks.ts";
 import { decide, decideGrant, formatAsk, formatQueue, getAsk, GRANT_ACTIONS, readQueue } from "./queue.ts";
 
 type Snapshot = Omit<Extract<ServerMessage, { type: "snapshot" }>, "type">;
@@ -191,6 +192,44 @@ program
     const g = await decideGrant(userConnection(), action, id, o);
     if (o.jsonOut) return printJson(g);
     print(`${g.title ?? g.id} (${g.id}): ${g.status}${g.grantTokens ? ` · ceiling ${g.grantTokens.toLocaleString("en-US")} tokens` : ""}.`);
+  });
+
+// ---------- every fork, live (gr_3dikrfbrn7 step 3) ----------
+program
+  .command("forks")
+  .description("Every live fork you may read: building, assignment, lane, minutes, tokens so far and its last tool call")
+  .option("--watch", "redraw every few seconds until Ctrl-C")
+  .option("--every <seconds>", "with --watch: seconds between redraws (default 5)")
+  .option("--limit <n>", "calls fetched per fork (default 3)")
+  .option("--times <n>", "with --watch: stop after this many redraws")
+  .option("--json-out", "print the raw JSON read")
+  .action(async (o: { watch?: boolean; every?: string; limit?: string; times?: string; jsonOut?: boolean }) => {
+    const conn = userConnection();
+    const limit = positive(o.limit, "--limit", 3);
+    const every = positive(o.every, "--every", 5);
+    const times = o.watch ? positive(o.times, "--times", Infinity) : 1;
+    const tty = !!process.stdout.isTTY;
+    for (let i = 0; i < times; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, every * 1000));
+      const r = await readForks(conn, limit);
+      if (o.jsonOut) { printJson(r); continue; }
+      // a terminal redraws in place; a pipe gets one frame after another
+      if (o.watch && tty) process.stdout.write("\x1b[H\x1b[2J");
+      else if (i) print("");
+      print(formatForks(r));
+      if (o.watch && tty) print(`\n(every ${every} s · Ctrl-C to stop)`);
+    }
+  });
+
+program
+  .command("fork")
+  .description("One fork's live status, like the fork_status verb: its assignment, session, tokens, last thought and calls")
+  .argument("<id>", "a fork id (ag_...) or the assignment it runs (as_...)")
+  .option("--limit <n>", "how many of its last calls (default 10, at most 40)")
+  .option("--json-out", "print the raw JSON read")
+  .action(async (id: string, o: { limit?: string; jsonOut?: boolean }) => {
+    const f = await readFork(userConnection(), id, positive(o.limit, "--limit", 10));
+    o.jsonOut ? printJson(f) : print(formatFork(f));
   });
 
 program

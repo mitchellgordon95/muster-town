@@ -1,8 +1,14 @@
-import { AppError, blockedBy, forkSummary, forksOf, canInteract, logOf, sessionView, townBlocked, townSchedules, buildingSchedules, createSchedule, cancelSchedule, editSchedule, decideRetainer, pressRank, scheduleView, actOrigin, topicsOf, wikiOf, type World } from "@muster-town/core";
+import { AppError, blockedBy, forkStatus, liveForkStatuses, forkSummary, forksOf, canInteract, logOf, sessionView, townBlocked, townSchedules, buildingSchedules, createSchedule, cancelSchedule, editSchedule, decideRetainer, pressRank, scheduleView, actOrigin, topicsOf, wikiOf, type World } from "@muster-town/core";
 import { AgentModelPatch, AgentPermissionsPatch, Event, Tile, InterruptInput, RegisterVisitorInput, RetainerDecisionInput, WorkInput, type Agent, type AssignmentCard, type Session } from "@muster-town/schema";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { actorOf, ASK_FIRST, parse, requireUser, type Params } from "../context.ts";
+
+/** A `?limit=` query: a whole number, else the default (forkStatus clamps it to 1..40). */
+const limitOf = (raw: string | undefined, dflt: number): number => {
+  const n = Number(raw);
+  return raw !== undefined && Number.isInteger(n) ? n : dflt;
+};
 
 /** Events belonging to a session: the agent's events between its start and end. */
 function sessionTranscript(world: World, s: Session): Event[] {
@@ -105,6 +111,23 @@ export async function agentRoutes(app: FastifyInstance) {
 
   /** A manager's forks (its Forks tab): { live, retired } (the last 50 retired), readable by whoever can see the agent. */
   app.get<{ Params: Params }>("/api/agents/:id/forks", async (req) => forksOf(world, world.agents.require(req.params.id, "agent").id));
+
+  /**
+   * Every live fork, for a signed-in human (gr_3dikrfbrn7 step 3, `muster-town forks`): the forks whose status they may
+   * read (building.assign on the fork's building, or its transcript), each as fork_status with its last `limit` calls
+   * (default 3, at most 40). → { forks: ForkStatus[], hidden } (hidden = live forks they may not read)
+   */
+  app.get<{ Querystring: { limit?: string } }>("/api/forks", async (req) => {
+    const user = requireUser(req);
+    return liveForkStatuses(world, world.ops.ensureAvatar(user.id), { limit: limitOf(req.query.limit, 3) });
+  });
+
+  /** One fork's fork_status by fork id or assignment id (`muster-town fork <id>`), `limit` calls (default 10). */
+  app.get<{ Params: Params; Querystring: { limit?: string } }>("/api/forks/:id", async (req) => {
+    const user = requireUser(req);
+    const id = req.params.id;
+    return forkStatus(world, world.ops.ensureAvatar(user.id), { ...(id.startsWith("as_") ? { assignmentId: id } : { forkId: id }), limit: limitOf(req.query.limit, 10) });
+  });
 
   /** Every agent's blocked queued assignments with the reason (the map's blocked badges and red lines): { agents: { [agentId]: BlockedAssignment[] } } */
   app.get("/api/blocked", async () => ({ agents: townBlocked(world) }));
