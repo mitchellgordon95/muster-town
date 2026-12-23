@@ -1,5 +1,6 @@
 import { estimateRangeOf, grantPricingOf, type Assignment, type Grant, type GrantEstimate, type SimilarGrant, type StepCalibration, type StepSize, commas, median } from "@muster-town/schema";
 import { sessionTokens } from "./bank.ts";
+import { stepPrice } from "./step-prices.ts";
 import { nowIso } from "./util.ts";
 import type { Repos } from "./store.ts";
 import type { World } from "./world.ts";
@@ -75,17 +76,18 @@ const CALIBRATION_DAYS = 30;
 const CALIBRATION_MIN_SAMPLE = 3;
 
 /**
- * What steps really cost against the table (docs/legible-delegation.md §7.3, §7.4): for each size, over the plan steps
+ * What steps really cost against their price (docs/legible-delegation.md §7.3, §7.4): for each size, over the plan steps
  * completed in the last 30 days (a step = the assignments of a grant with that `grantStep`, its parked continuations
- * included; done when its latest one is), the median of spent ÷ the size's table value, with the sample count and the
+ * included; done when its latest one is), the median of spent ÷ the step's funded price (gr_ftuhi8k21i: the table value
+ * it was funded at, so a later table change leaves its ratio alone; `price` is the median funded price of the sample), with the sample count and the
  * mean and 75th percentile beside it (gr_1ilvotnzta: a ceiling is a sum of steps, so a skewed size holds grants even
  * when its median is on price), collective-wide and per building. `ratio` is null with no sample. Read-only; GET /api/town shows it beside the table, and
  * GET /api/finance/spend carries it as `steps` (public, gr_3na7vdmd52).
  */
 export function stepCalibration(world: Pick<Repos, "town" | "assignments" | "sessions" | "grants">, now = new Date()): StepCalibration {
-  const { since, all, per } = doneStepRatios(world, now);
-  const rows = (x: Record<StepSize, number[]>) => Object.fromEntries((["S", "M", "L"] as const).map((s) => [s, { ratio: median(x[s], 2), sample: x[s].length, mean: mean(x[s]), p75: quantile(x[s], 0.75) }])) as StepCalibration["sizes"];
-  const sizes = rows(all);
+  const { since, all, per, prices } = doneStepRatios(world, now);
+  const rows = (x: Record<StepSize, number[]>, p?: Record<StepSize, number[]>) => Object.fromEntries((["S", "M", "L"] as const).map((s) => [s, { ratio: median(x[s], 2), sample: x[s].length, mean: mean(x[s]), p75: quantile(x[s], 0.75), ...(p ? { price: median(p[s]) } : {}) }])) as StepCalibration["sizes"];
+  const sizes = rows(all, prices);
   return {
     since, days: CALIBRATION_DAYS, minSample: CALIBRATION_MIN_SAMPLE, sizes,
     buildings: Object.fromEntries([...per].map(([id, x]) => [id, rows(x)])),
@@ -95,21 +97,25 @@ export function stepCalibration(world: Pick<Repos, "town" | "assignments" | "ses
 
 /**
  * What the Planner's hold projection resamples (planner.ts `projectHoldShare`, docs/legible-delegation.md §7.4): the
- * spent ÷ size of every plan step completed in the calibration window, per size, and the step mix (sizes in order) of
+ * tokens spent by every plan step completed in the calibration window, per size (a spend, not a ratio, so any table
+ * prices it the same), and the step mix (sizes in order) of
  * every grant funded in that window whose steps all carry a size. Read-only.
  */
-export interface HoldSample { ratios: Record<StepSize, number[]>; mixes: StepSize[][] }
+export interface HoldSample { spent: Record<StepSize, number[]>; mixes: StepSize[][] }
 
 export function holdSample(world: Pick<Repos, "town" | "assignments" | "sessions" | "grants">, now = new Date()): HoldSample {
-  const { since, all } = doneStepRatios(world, now);
+  const { since, spent } = doneStepRatios(world, now);
   const mixes = world.grants.all()
     .filter((g) => g.steps.length > 0 && g.steps.every((st) => st.size) && g.history.some((h) => h.action === "fund" && h.at >= since))
     .map((g) => g.steps.map((st) => st.size!));
-  return { ratios: all, mixes };
+  return { spent, mixes };
 }
 
-/** The plan steps completed since the calibration window opened: spent ÷ today's table value per size, collective-wide and per building. */
-function doneStepRatios(world: Pick<Repos, "town" | "assignments" | "sessions" | "grants">, now: Date): { since: string; all: Record<StepSize, number[]>; per: Map<string, Record<StepSize, number[]>> } {
+/**
+ * The plan steps completed since the calibration window opened, per size: spent ÷ the step's funded price (`stepPrice`:
+ * today's table only for a step that has none) collective-wide and per building, the funded prices, and the spends.
+ */
+function doneStepRatios(world: Pick<Repos, "town" | "assignments" | "sessions" | "grants">, now: Date): { since: string; all: Record<StepSize, number[]>; per: Map<string, Record<StepSize, number[]>>; prices: Record<StepSize, number[]>; spent: Record<StepSize, number[]> } {
   const table = grantPricingOf(world.town.get()).stepSizes;
   const since = new Date(now.getTime() - CALIBRATION_DAYS * 86_400_000).toISOString();
   // the latest assignment per (grant, step) decides whether the step is done, and when
@@ -126,6 +132,8 @@ function doneStepRatios(world: Pick<Repos, "town" | "assignments" | "sessions" |
     spentBy.set(s.assignmentId!, (spentBy.get(s.assignmentId!) ?? 0) + sessionTokens(s));
   }
   const all: Record<StepSize, number[]> = { S: [], M: [], L: [] };
+  const prices: Record<StepSize, number[]> = { S: [], M: [], L: [] };
+  const spends: Record<StepSize, number[]> = { S: [], M: [], L: [] };
   const per = new Map<string, Record<StepSize, number[]>>();
   const grants = new Map<string, Grant | undefined>();
   for (const [k, a] of latest) {
@@ -135,13 +143,16 @@ function doneStepRatios(world: Pick<Repos, "town" | "assignments" | "sessions" |
     if (!step?.size) continue; // a step planned before sizes (a grant funded before migration 098) prices nothing
     const size = step.size;
     const spent = ids.get(k)!.reduce((s, id) => s + (spentBy.get(id) ?? 0), 0);
-    const r = spent / table[size];
+    const price = stepPrice(step, table)!;
+    const r = spent / price;
     all[size].push(r);
+    prices[size].push(price);
+    spends[size].push(spent);
     const b = per.get(a.buildingId) ?? { S: [], M: [], L: [] };
     b[size].push(r);
     per.set(a.buildingId, b);
   }
-  return { since, all, per };
+  return { since, all, per, prices, spent: spends };
 }
 
 /** The ratio a forecast or an earmark prices a size at: the collective's calibrated median once its sample is big enough, else 1.0 (the table). */
@@ -256,10 +267,11 @@ export function expectedLeft(world: World, g: Grant, cal: StepCalibration): { to
   g.steps.forEach((s, i) => {
     const st = states[i];
     if (st?.status === "done") return;
-    const full = table[s.size!] * calibratedRatio(cal, s.size!);
+    const price = stepPrice(s, table)!;
+    const full = price * calibratedRatio(cal, s.size!);
     const spent = st?.spentTokens ?? 0;
     if (spent > 0 && st) {
-      inFlight ??= { index: i, spent, price: table[s.size!], assignmentId: st.assignmentId };
+      inFlight ??= { index: i, spent, price, assignmentId: st.assignmentId };
       tokens += Math.max(full - spent, Number.isFinite(smallest) ? smallest / 2 : 0);
     } else tokens += full;
   });

@@ -2,7 +2,8 @@
 // Run from the repo root: node_modules/.bin/tsx scripts/stress/finance-bench.mts [sessions=5000] 2>/dev/null | grep '^{'
 // Prints one JSON line: per read, the cold ms (median of 3 uncached calls), the miss ms (median of 3 calls through
 // world.bank.reads after its result cache is cleared, its row caches warm: what a load costs after a session ends) and
-// the cached ms (median of 20 calls through world.bank.reads), plus how long one stamp read takes.
+// the cached ms (median of 20 calls through world.bank.reads), and the churn ms: one load right after a session
+// starts and ends, median of 10 (as_riocm43841: a ledger change no longer recomputes inside the 30 s window).
 // Same-figures check (step 2): DB=/tmp/bench.db keeps the synthetic ledger in a file (seeded once), NOW=<iso> fixes the
 // clock and OUT=<file> writes every read's JSON there; run it on two commits against one file and diff the two OUTs.
 import { dirname, join } from "node:path";
@@ -72,6 +73,21 @@ for (const [k, [cold, cached]] of Object.entries(reads)) {
   }
 }
 if (process.env.OUT) (await import("node:fs")).writeFileSync(process.env.OUT, JSON.stringify(dump, null, 1));
-if (r) { out.stampMs = time(() => r.cache.stamp(), 50); out.computed = r.cache.computed; }
+// churn: a session starts and ends before every load (what 13 running sessions do live): the request-path ms of
+// finance and spend7d, median of 10 such loads, with a warm cache
+if (r) {
+  out.churn = {};
+  for (const k of ["finance", "spend7d"]) {
+    reads[k][1]!();
+    const xs: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      const se = world.ops.startSession(world.agents.all()[0].id, { purpose: "manage", model: "claude-opus-5-5" });
+      world.ops.endSession(se.id, { status: "done" });
+      const t0 = performance.now(); reads[k][1]!(); xs.push(performance.now() - t0);
+    }
+    out.churn[k] = Math.round(med(xs) * 10) / 10;
+  }
+  out.computed = r.cache.computed;
+}
 console.log(JSON.stringify(out));
 process.exit(0);

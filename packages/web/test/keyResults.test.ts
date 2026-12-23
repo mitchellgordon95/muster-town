@@ -118,3 +118,48 @@ describe("blocked state", () => {
     expect((await api.intray("bl_carbon")).blocked).toEqual([]);
   });
 });
+
+describe("a grant's row in plain words (gr_2ph41ceshe step 2)", async () => {
+  const { grantNowLine, grantKrLine, grantKrLate, grantStatusLine } = await import("../src/panels/keyResults");
+  type G = Parameters<typeof grantNowLine>[0];
+  const steps = [{ title: "Build it" }, { title: "Polish it" }, { title: "Check it live" }] as G["steps"];
+  const st = (status: string) => ({ assignmentId: "as_x", status, reportId: null }) as NonNullable<NonNullable<G["stepStates"]>[number]>;
+  const g = (over: Partial<G>): G => ({ status: "funded", steps, stepStates: [], spentTokens: 40_000, grantTokens: 390_000, askTokens: 390_000, closedAt: null, shipped: [], keyResults: [], ...over }) as G;
+  const banned = /\b(funded|checkpoint|claimed|met-unverified|unverified)\b/i;
+
+  it("names the running step, or the next one", () => {
+    expect(grantNowLine(g({ stepStates: [st("done"), st("active"), null] }))).toBe("Step 2 of 3 running: Polish it");
+    expect(grantNowLine(g({ stepStates: [st("done"), null, null] }))).toBe("Next: step 2 of 3: Polish it");
+    expect(grantNowLine(g({ stepStates: [st("done"), st("pending"), null] }))).toBe("Next: step 2 of 3, queued: Polish it");
+    expect(grantNowLine(g({ stepStates: [st("done"), st("done"), st("done")] }))).toBe("All 3 steps done: the manager closes it next");
+    expect(grantNowLine(g({ steps: [] }))).toMatch(/^No steps planned · spent/);
+  });
+
+  it("says waits on you, and what a closed grant shipped", () => {
+    expect(grantNowLine(g({ status: "proposed" }))).toMatch(/^A new plan asking/);
+    expect(grantNowLine(g({ status: "checkpoint" }))).toMatch(/^Used its budget, 40k of 390k tokens: continue or cut it$/);
+    const shipped = [1, 2, 3, 4].map(() => ({ title: "t", body: "b", picture: null, at: "2026-12-01T00:00:00Z" }));
+    expect(grantNowLine(g({ status: "closed", closedAt: "x", shipped }), () => "2 days ago")).toBe("Closed 2 days ago · shipped 4 things");
+    expect(grantNowLine(g({ status: "closed" }))).toBe("Closed · nothing shipped on record");
+  });
+
+  it("counts key results met and names the next due date, late or not", () => {
+    const krs = [{ status: "met-unverified", due: "2026-12-01" }, { status: "claimed", due: "2026-12-20" }, { status: "open", due: "2026-12-14" }] as G["keyResults"];
+    expect(grantKrLine(g({ keyResults: krs }), "2026-12-10")).toBe("1 of 3 key results met · next due Dec 14");
+    expect(grantKrLine(g({ keyResults: krs }), "2026-12-17")).toBe("1 of 3 key results met · next was due Dec 14, 3 days late");
+    expect(grantKrLate(g({ keyResults: krs }), "2026-12-17")).toBe(true);
+    expect(grantKrLate(g({ keyResults: krs }), "2026-12-10")).toBe(false);
+    expect(grantKrLine(g({ status: "closed", keyResults: krs }), "2026-12-17")).toBe("1 of 3 key results met");
+    expect(grantKrLine(g({}))).toBeNull();
+  });
+
+  it("keeps every system word off the row and in the status line", () => {
+    const krs = [{ status: "met-unverified", due: null }, { status: "claimed", due: "2026-12-20" }] as G["keyResults"];
+    for (const status of ["funded", "checkpoint", "proposed", "countered", "stopping", "closed"] as const) {
+      const x = g({ status, keyResults: krs, stepStates: [st("done"), st("active"), null] });
+      expect(grantNowLine(x)).not.toMatch(banned);
+      expect(grantKrLine(x, "2026-12-10") ?? "").not.toMatch(banned);
+    }
+    expect(grantStatusLine(g({ keyResults: krs, stepStates: [st("done"), st("active"), null] }))).toBe("Status: funded · steps done, active, not queued · key results met-unverified, claimed · spent 40k of 390k tokens");
+  });
+});

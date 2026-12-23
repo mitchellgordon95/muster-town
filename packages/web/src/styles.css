@@ -1305,6 +1305,12 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .plan-grant-name { font-weight: 600; color: var(--text); }
 .plan-grant-line { display: flex; gap: 8px; align-items: center; justify-content: flex-start; text-align: left; font-size: var(--fs-sm); }
 .plan-grant-line .kr-bar { flex: 0 0 120px; background: var(--line); }
+/* a grant row is at most four lines (gr_2ph41ceshe step 2): name (two at most), what runs now (one, cut with an ellipsis), key results */
+.plan-grant-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.plan-grant-now { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.plan-grant-line.late { color: var(--bad); }
+.plan-grant-status { font-size: var(--fs-sm); }
+@media (max-width: 520px) { .plan-grant-line .kr-bar { flex-basis: 56px; } }
 .plan-grant-body { padding: 0 8px 8px; display: flex; flex-direction: column; gap: 6px; }
 .kr-dots { display: inline-flex; gap: 3px; flex: none; }
 .kr-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); border: 1px solid var(--muted); }

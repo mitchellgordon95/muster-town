@@ -1,6 +1,7 @@
 /**
  * UX research mode, the friend link (grant gr_00h0bqmpiv step 1; core research.ts). Root app only.
- * - `POST /api/research/links {friendName}` (an admin): a one-use link `/research/<token>`, 48 h; the token is in this reply only.
+ * - `POST /api/research/links {friendName}` (an admin, or until 2027-01-31 the town's test account: core
+ *   `RESEARCH_TEST_MINTER`, Mitchell's permission on dc_rezri99ptw): a one-use link `/research/<token>`, 48 h; the token is in this reply only.
  * - `GET /api/research`, `GET /api/research/:id` (`requireResearchReader`: an admin, or a resident agent of this collective, i.e. a
  *   manager or its fork, never a visitor's agent; Mitchell on ask ak_7fug8o7bqd, 2026-12-06): the sessions, never their tokens.
  *   The agents transcribe and summarize a session and pick out where the friend got confused; the consent screen says so.
@@ -22,7 +23,7 @@
  *   `POST /api/research/end {answers}` saves the two closing answers (`answer` lines) and stops, in one step.
  * The friend POSTs are on the write gate's allowlist (context.ts): a guest has no `town.interact`.
  */
-import { addVoiceLine, answerResearch, AppError, CLOSING_ANSWER_MAX_CHARS, endWithAnswers, tasksDone, tickTask, beginGuideTurn, beginVoice, endGuideTurn, findManual, GUIDE_MAX_CHARS, guideChatOf, isAppError, isAutomatedClient, mintResearchLink, openResearchLink, RESEARCH_REFUSED, researchSession, researchSessions, researchTranscript, type TranscriptLine, VOICE_KEY_SECRET, voiceNote, type World } from "@muster-town/core";
+import { addVoiceLine, answerResearch, AppError, CLOSING_ANSWER_MAX_CHARS, endWithAnswers, tasksDone, tickTask, beginGuideTurn, beginVoice, endGuideTurn, findManual, GUIDE_MAX_CHARS, guideChatOf, isAppError, isAutomatedClient, mintResearchLink, openResearchLink, researchSession, researchSessions, researchTranscript, type TranscriptLine, VOICE_KEY_SECRET, voiceNote, type World } from "@muster-town/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { clearSessionCookie, sessionCookie, type AuthSettings } from "./auth/index.ts";
@@ -201,7 +202,10 @@ export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () =
     });
 
     app.get<{ Params: { token: string } }>("/research/:token", async (req, reply) => {
-      reply.header("cache-control", "private, no-store").header("referrer-policy", "no-referrer").header("x-robots-tag", "noindex");
+      // same-origin, not no-referrer: under no-referrer the browser posts the consent form with `Origin: null`, the session
+      // cookie is then dropped as cross-origin (auth sameOrigin) and Agree/Decline found no guest (Mitchell's raw JSON error
+      // on Decline, dc_rezri99ptw). same-origin still keeps the token out of every other site's Referer.
+      reply.header("cache-control", "private, no-store").header("referrer-policy", "same-origin").header("x-robots-tag", "noindex");
       if (isLinkPreview(req.method, req.headers["user-agent"])) return reply.type("text/html; charset=utf-8").send(previewPage());
       try {
         const opened = openResearchLink(world, req.params.token, { now: now(), viewerUserId: viewer(req) });
@@ -212,20 +216,30 @@ export function researchRoutes(o: { world: World; auth: AuthSettings; now?: () =
       }
     });
 
-    const answer = (req: FastifyRequest, action: "agree" | "decline") => {
+    // The consent forms are plain HTML posts: they answer with a page or a redirect, never the JSON error body.
+    const answer = (req: FastifyRequest, action: "agree" | "decline"): { ok: true; userId: string } | { ok: false; why: string } => {
       const id = viewer(req);
-      if (!id) throw new AppError("unauthorized", RESEARCH_REFUSED.unknown);
-      return answerResearch(world, id, action, { now: now() });
+      if (!id) return { ok: false, why: "This browser has no research session: it may have ended, or the link was opened in another window. Ask the person who sent it for a new link." };
+      try {
+        answerResearch(world, id, action, { now: now() });
+        return { ok: true, userId: id };
+      } catch (e) {
+        if (!isAppError(e)) throw e;
+        req.log.warn({ action, error: e.message }, "research consent answer refused");
+        return { ok: false, why: e.message };
+      }
     };
     app.post("/research/agree", async (req, reply) => {
-      const id = viewer(req);
-      answer(req, "agree");
-      world.ops.ensureAvatar(id!);
+      reply.header("cache-control", "private, no-store");
+      const r = answer(req, "agree");
+      if (!r.ok) return reply.code(409).type("text/html; charset=utf-8").send(refusedPage(r.why));
+      world.ops.ensureAvatar(r.userId);
       return reply.redirect(WEB_BASE, 303);
     });
     app.post("/research/decline", async (req, reply) => {
+      // Decline always lands on the plain homepage, signed out, whatever the session's state
       answer(req, "decline");
-      return reply.header("set-cookie", clearSessionCookie(auth)).redirect("/", 303);
+      return reply.header("cache-control", "private, no-store").header("set-cookie", clearSessionCookie(auth)).redirect("/", 303);
     });
     app.post("/api/research/tasks", async (req, reply) => {
       const user = requireUser(req);

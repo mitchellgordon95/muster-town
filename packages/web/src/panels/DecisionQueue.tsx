@@ -19,7 +19,7 @@ import { api, type Intray } from "../api";
 import { store, useTown } from "../state";
 import { AskCard } from "./AskCard";
 import { slateAsks } from "./asks";
-import { askRoute, buildingOf, cardsBeingWritten, currentItem, focusOf, kindWord, mineAsks, queueItems, stepFrom, waitingSince, type QueueItem } from "./queueOrder";
+import { askRoute, buildingOf, cardsBeingWritten, currentItem, focusOf, hydrantQueue, kindWord, stepFrom, waitingSince, type QueueItem } from "./queueOrder";
 import { DocView } from "./DocView";
 import { FundingView } from "./FundingView";
 import { isFunder, type IntrayView } from "./funderFilter";
@@ -148,12 +148,8 @@ export function DecisionQueueView({ data, error = null, loading = false, funder 
   const allGrants = useMemo(() => [...(data?.grants ?? []), ...(data?.stopped ?? [])], [data]);
   const items = useMemo(() => {
     if (!data) return [];
-    const f = <T extends { id: string }>(xs: T[] | undefined) => mineOnly(xs ?? [], routes, view, funder);
-    return queueItems({
-      asks: mineAsks(data.asks ?? [], routes, view !== "all"),
-      reports: f(data.reports), grants: f(data.grants), retainers: f(data.retainers), captains: f(data.captains),
-      access: data.access ?? [], blocked: data.blocked ?? [],
-    }, data.asks ?? []).filter((x) => !done.has(x.id));
+    // the one queue order (schema queue-order.ts), the same `muster-town queue` prints; the view's filter is the web's own
+    return hydrantQueue(data, view === "all" ? "all" : "mine", (xs) => mineOnly(xs, routes, view, funder)).filter((x) => !done.has(x.id));
   }, [data, routes, view, funder, done]);
   // needs with no ask yet (mt_t65exni4et decision 3): one plain line each, under the queue, nothing to press
   const buildings = useTown((s) => s.buildings);
@@ -163,7 +159,7 @@ export function DecisionQueueView({ data, error = null, loading = false, funder 
     const name = (id: string) => buildings.find((b) => b.id === id)?.name ?? null;
     return cardsBeingWritten({ grants: f(data.grants), retainers: f(data.retainers), captains: f(data.captains), access: data.access ?? [] }, data.asks ?? [], name);
   }, [data, routes, view, funder, buildings]);
-  const all = data ? queueItems({ asks: data.asks ?? [], reports: data.reports, grants: data.grants, retainers: data.retainers ?? [], captains: data.captains ?? [], access: data.access ?? [], blocked: data.blocked ?? [] }).filter((x) => !done.has(x.id)).length : 0;
+  const all = data ? hydrantQueue(data, "all").filter((x) => !done.has(x.id)).length : 0;
   const hidden = Math.max(0, all - items.length);
   const cur = currentItem(items, picked);
   const at = cur ? items.indexOf(cur) : -1;

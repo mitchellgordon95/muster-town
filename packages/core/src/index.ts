@@ -66,7 +66,7 @@ export { countBlogRead, countHookView, countFunnel, countFunnelDecision, countVi
 export { clientErrorOf, clientErrors, recordClientError, recordServerError, reportServerError, serverErrorOf, serverErrors, setServerErrorWorld } from "./client-errors.ts";
 export { addVoiceLine, beginGuideTurn, beginVoice, endGuideTurn, GUIDE_MAX_CHARS, guideChatOf, researchTranscript, VOICE_KEY_SECRET, VOICE_MAX_STARTS, VOICE_MODEL, voiceNote, voiceSession, type TranscriptLine } from "./research-guide.ts";
 export { CLOSING_ANSWER_MAX_CHARS, endWithAnswers, tasksDone, tickTask } from "./research-tasks.ts";
-export { answerResearch, mintResearchLink, openResearchLink, researchSession, researchSessionOf, researchSessions, REFUSED as RESEARCH_REFUSED, RESEARCH_LINK_HOURS, type ResearchSessionRow, type ResearchSessionView } from "./research.ts";
+export { answerResearch, canMintResearchLink, mintResearchLink, openResearchLink, researchSession, researchSessionOf, researchSessions, REFUSED as RESEARCH_REFUSED, RESEARCH_LINK_HOURS, RESEARCH_TEST_MINTER, type ResearchSessionRow, type ResearchSessionView } from "./research.ts";
 export { engagement } from "./engagement.ts";
 export { healthOf, healthLine, grantHolds, townHealth, isoWeekStart, PAPERWORK_MAX, HIT_MIN, type TownHealth, type HealthLine, type HealthInputs, type GrantHold, type QuietLine } from "./health.ts";
 export { QUIET_MS, quietGrants, quietTick, type QuietGrant } from "./quiet-grants.ts";

@@ -231,7 +231,7 @@ export function legibleRows(l: LegibleView): MeasureRow[] {
   );
   for (const size of ["S", "M", "L"] as const) {
     const s = l.spentOverSize[size];
-    if (s) rows.push({ key: `size-${size}`, label: `Spent over size, ${size} steps`, value: s.ratio == null ? "none yet (no sample)" : `${num(s.ratio)} (median of ${s.sample})`, what: `for steps sized ${size}, the median tokens spent divided by the size's price in the step-size table (1 = on price), over the steps done in the last 30 days` });
+    if (s) rows.push({ key: `size-${size}`, label: `Spent over size, ${size} steps`, value: s.ratio == null ? "none yet (no sample)" : `${num(s.ratio)} (median of ${s.sample})`, what: `for steps sized ${size}, the median tokens spent divided by the price each step was funded at (1 = on price), over the steps done in the last 30 days` });
   }
   rows.push(
     { key: "sessions-per-step", label: "Sessions per plan step", value: l.sessionsPerStep.median == null ? "none" : `${num(l.sessionsPerStep.median)} (median of ${l.sessionsPerStep.steps} steps)`, what: "the median number of sessions a grant step took to finish, parked continuations included" },
