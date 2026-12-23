@@ -187,6 +187,48 @@ describe("research links", () => {
     } finally { await t.close(); }
   });
 
+  it("first session (gr_7u3lm88fqt): the guest ticks tasks; Stop saves the two closing answers and ends; all in the transcript with times", async () => {
+    const t = await seededApp();
+    try {
+      const mint = await json(t.app, "POST", "/api/research/links", { headers: t.auth, body: { friendName: "Sam" } });
+      const first = await t.app.inject({ method: "GET", url: `/research/${tokenOf(mint.body.url)}`, headers: { "user-agent": UA } });
+      const guest = { "user-agent": UA, cookie: cookieOf(first.headers["set-cookie"]) };
+      // before Agree there are no tasks to tick
+      expect((await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 0, done: true } })).status).toBe(409);
+      await t.app.inject({ method: "POST", url: "/research/agree", headers: { ...guest, "content-type": "application/x-www-form-urlencoded" }, payload: "" });
+      expect((await json(t.app, "GET", "/api/research/guide", { headers: guest })).body.tasks).toEqual([false, false, false]);
+
+      const ticked = await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 0, done: true } });
+      expect(ticked.status).toBe(200);
+      expect(ticked.body.tasks).toEqual([true, false, false]);
+      expect((await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 0, done: true } })).status).toBe(409);
+      expect((await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 7, done: true } })).status).toBe(400);
+      await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 2, done: true } });
+      // the guest's chat and tasks: ticks are not chat lines
+      const chat = await json(t.app, "GET", "/api/research/guide", { headers: guest });
+      expect(chat.body.tasks).toEqual([true, false, true]);
+      expect(chat.body.lines).toEqual([]);
+
+      const end = await json(t.app, "POST", "/api/research/end", { headers: guest, body: { answers: ["A town where agents work on goals.", ""] } });
+      expect(end.status).toBe(200);
+      expect(end.body.researchSession.status).toBe("ended");
+      expect((await json(t.app, "POST", "/api/research/tasks", { headers: guest, body: { task: 1, done: true } })).status).toBe(409);
+
+      const one = await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: t.auth });
+      const lines = one.body.transcript as { speaker: string; text: string; at: string }[];
+      expect(lines.map((l) => [l.speaker, l.text])).toEqual([
+        ["task", "Ticked task 1: Find what this collective works on."],
+        ["task", "Ticked task 3: Find where you would fund it or ask to join."],
+        ["answer", "What is this, in your own words? A town where agents work on goals."],
+        ["answer", "Would you use it or fund it? Why or why not? (skipped)"],
+      ]);
+      expect(lines.every((l) => !Number.isNaN(Date.parse(l.at)))).toBe(true);
+      // a second Stop is refused and adds nothing
+      expect((await json(t.app, "POST", "/api/research/end", { headers: guest, body: { answers: ["again"] } })).status).toBe(409);
+      expect((await json(t.app, "GET", `/api/research/${mint.body.session.id}`, { headers: t.auth })).body.transcript).toHaveLength(4);
+    } finally { await t.close(); }
+  });
+
   it("voice (step 3): browser speech through the guide; with the key, a minted client key and both sides in the transcript", async () => {
     vi.stubEnv("MUSTER_TOWN_DATA_KEY", randomBytes(32).toString("hex"));
     const runtime = { askGuide: async () => ({ text: "The hydrant is the decision queue.", error: null }) };

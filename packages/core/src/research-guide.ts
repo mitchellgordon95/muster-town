@@ -15,6 +15,7 @@
  * Pure core (AGENTS.md rule 8): `guideTurn` (may this question be asked) and `guidePrompt` (the call's words) take data
  * and return data; `beginGuideTurn`, `endGuideTurn` and `researchTranscript` are the shell on `world.db`, clock passed in.
  */
+import { FIRST_SESSION_TASKS } from "@muster-town/schema";
 import { AppError } from "./errors.ts";
 import type { ResearchSessionRow } from "./research.ts";
 import type { World } from "./world.ts";
@@ -32,7 +33,8 @@ const ANSWER_MAX_CHARS = 2000;
 /** The manual in the guide's instructions, in characters (docs/manual.md is under 1,900 words, about 13k). */
 const MANUAL_MAX_CHARS = 16_000;
 
-type TranscriptSpeaker = "friend" | "guide" | "note";
+/** Who a line is from: the friend, the guide, a note, a task tick (gr_7u3lm88fqt) or a closing answer. */
+type TranscriptSpeaker = "friend" | "guide" | "note" | "task" | "answer";
 /**
  * One line of a research session's transcript. `at` is the server's clock; `screen` is what the friend had open (their
  * lines); `voice` is true when it was said aloud (step 3).
@@ -73,6 +75,7 @@ const GUIDE_RULES = [
   "- Use only what the manual below and the screen description say. If you do not know, say so plainly and suggest where they might look. Never invent a feature, a number or a name.",
   "- Never ask them to sign in, pay, or type anything private. They are a guest: if they want to do something only a member can do, say that it needs a member and that they can still read it.",
   "- If they say something is confusing, thank them in a few words and, if you can, explain it; do not argue.",
+  `- Their research bar lists three tasks to try: ${FIRST_SESSION_TASKS.map((t, i) => `${i + 1}. ${t}`).join(" ")} If they ask what to do, name the tasks. Help them find their way, but let them do each task themselves.`,
   "",
   "The town's operating manual (what each thing is and how work runs):",
 ].join("\n");
@@ -121,7 +124,7 @@ export function voiceLineTurn(row: Pick<ResearchSessionRow, "status"> | null, sp
  */
 export function guidePrompt(i: { manual: string; friendName: string; screen: string; history: Pick<TranscriptLine, "speaker" | "text">[]; question: string }): { system: string; prompt: string } {
   const manual = i.manual.trim().slice(0, MANUAL_MAX_CHARS) || "(The manual is not available. Answer only from the screen description, and say when you are not sure.)";
-  const chat = i.history.filter((l) => l.speaker !== "note").slice(-HISTORY_LINES)
+  const chat = i.history.filter((l) => l.speaker === "friend" || l.speaker === "guide").slice(-HISTORY_LINES)
     .map((l) => `${l.speaker === "friend" ? i.friendName : "Guide"}: ${l.text}`).join("\n");
   const prompt = [
     `The friend's name: ${i.friendName}.`,
@@ -145,11 +148,11 @@ export function cleanGuideAnswer(raw: string): string {
 
 // ---- the shell ----
 
-function sessionOfUser(world: World, userId: string): ResearchSessionRow | null {
+export function sessionOfUser(world: World, userId: string): ResearchSessionRow | null {
   return (world.db.prepare("SELECT * FROM research_sessions WHERE userId = ? ORDER BY openedAt DESC, rowid DESC LIMIT 1").get(userId) as ResearchSessionRow | undefined) ?? null;
 }
 
-function addLine(world: World, researchId: string, at: string, speaker: TranscriptSpeaker, text: string, screen: string | null, voice = false): TranscriptLine {
+export function addLine(world: World, researchId: string, at: string, speaker: TranscriptSpeaker, text: string, screen: string | null, voice = false): TranscriptLine {
   const r = world.db.prepare("INSERT INTO research_transcript (researchId, at, speaker, text, screen, voice) VALUES (?, ?, ?, ?, ?, ?)").run(researchId, at, speaker, text, screen, voice ? 1 : 0);
   return { id: Number(r.lastInsertRowid), researchId, at, speaker, text, screen, voice };
 }
