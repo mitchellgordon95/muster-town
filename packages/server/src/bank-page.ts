@@ -12,7 +12,7 @@ import { commas, esc } from "@muster-town/schema";
 /** How long one snapshot answers the page: at most 10 minutes old (kr_eij9i3zv0r). */
 export const BANK_PAGE_TTL_MS = 10 * 60_000;
 /** How many credits and closed grants the page lists. */
-export const BANK_PAGE_ROWS = 10;
+const BANK_PAGE_ROWS = 10;
 /** How far back the closed grants are read (/api/finance/bought?days=365), so a quiet month still lists ten. */
 const BOUGHT_DAYS = 365;
 
