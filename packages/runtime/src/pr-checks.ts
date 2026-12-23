@@ -86,6 +86,7 @@ export function createPrPoller(world: World, deps: PrPollerDeps): PrPoller {
   const finished = new Map<string, CommitChecks>();
   const now = deps.now ?? (() => new Date());
   const every = deps.everyMs ?? PR_POLL_MS;
+  let noRepoSaid = false;
   let last = -Infinity, lastMain = -Infinity, running: Promise<void> | null = null, calls = 0, callsLast = 0;
   let main: MainCi | undefined = world.town.mainCi() ?? undefined;
   const fail = (where: string, e: unknown) => deps.error ? deps.error(where, e) : deps.log?.(`${where}: ${e instanceof Error ? e.message : String(e)}`);
@@ -251,7 +252,12 @@ export function createPrPoller(world: World, deps: PrPollerDeps): PrPoller {
     calls = 0;
     const t = now().getTime();
     const anon = !deps.token();
-    if (t - lastMain >= (anon ? Math.max(every, MAIN_ANON_POLL_MS) : every)) {
+    // a collective with no GitHub repo (a local path, another host, none) has no main to read: skip it, said once,
+    // instead of counting "not a GitHub repo" as a server error every poll (gr_v3vnp2goqj step 2)
+    const github = !!githubRepoOf(deps.repoUrl());
+    if (!github && !noRepoSaid) { noRepoSaid = true; deps.log?.("main checks: the collective's repoUrl is not a GitHub repo, main is not read"); }
+    if (github) noRepoSaid = false;
+    if (github && t - lastMain >= (anon ? Math.max(every, MAIN_ANON_POLL_MS) : every)) {
       if (anon && lastMain === -Infinity) deps.log?.("main checks: no repo token (GitHub allows 60 calls/h), main is read every 5 min");
       lastMain = t;
       try { await readMain(); } catch (e) { fail("main checks", e); }
