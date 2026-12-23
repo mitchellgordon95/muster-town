@@ -1,0 +1,1 @@
+- 2026-12-23 Pix 3 (gr_ftuhi8k21i step 2, as_yaj6kkff6d): the manager grants block and the explorer brief no longer print the S/M/L token values; they carry a shape rule (`SIZE_SHAPE_RULE`) instead. Test `core/test/prompt-sizes.test.ts` sets an odd table and asserts neither prompt shows any of its values.
