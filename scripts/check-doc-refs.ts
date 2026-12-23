@@ -3,6 +3,7 @@
 // SKILL), are in scripts/doc-refs.ts. Run from the repo root: `npm run check:docs`.
 // It also holds docs/manual.md to its word cap (MANUAL_CAP): over the cap it fails with the count, the overage and the
 // largest sections, so the trim happens in the same change; under it, a warning once fewer than 50 words are left.
+// A quoted block (`<!-- quote: <path> -->` before a fence) must equal its file (scripts/doc-refs.ts "quotes").
 // And it keeps the town log conflict-free (scripts/log-rule.ts): docs/log.md is frozen, entries go in docs/log.d/.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -37,7 +38,7 @@ function checkManualCap(): string | null {
 }
 
 const problems = docRefProblems(ROOT, DOCS);
-for (const p of problems) console.error(`${p.file}:${p.line}: ${p.kind} \`${p.ref}\` doesn't exist`);
+for (const p of problems) console.error(p.kind === "quote" ? `${p.file}:${p.line}: quoted ${p.ref}` : `${p.file}:${p.line}: ${p.kind} \`${p.ref}\` doesn't exist`);
 if (problems.length) console.error(`\n${problems.length} broken reference(s). Fix the doc (or the code) in this change; see scripts/doc-refs.ts for what counts.`);
 const cap = checkManualCap();
 if (cap) console.error(cap);

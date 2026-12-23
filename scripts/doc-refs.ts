@@ -24,12 +24,15 @@
 //            VERB_NAMES and the CLI's commands. Elsewhere in docs/ a snake_case span is a table or column name.
 //   tests    (docs/invariants/*.md) each `- Test: `<file>` › `<it text>`` line: the file exists and contains the it (or test) text
 //            verbatim, so renaming a cited test fails the check. Each invariants doc cites at least one test.
+//   quotes   a line `<!-- quote: <path> -->` right before a fenced block: the block is that file, byte for byte (trailing
+//            newlines aside), so a doc that quotes a runnable example (docs/core.md quotes examples/embed/index.mjs, the
+//            file CI runs) fails the moment the two differ. The quoted block's own words are not read as references.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { VERB_NAMES } from "@muster-town/schema";
 
-export interface Problem { file: string; line: number; kind: "path" | "name" | "script" | "verb" | "test"; ref: string }
+export interface Problem { file: string; line: number; kind: "path" | "name" | "script" | "verb" | "test" | "quote"; ref: string }
 export interface Doc { file: string; verbs: boolean; names: boolean }
 
 const CITATION = /^\s*- Test: `([^`]+)` › `([^`]+)`\s*$/;
@@ -215,10 +218,35 @@ export function docRefProblems(root: string, docs: Doc[] = docsIn(root)): Proble
     const lines = body.split("\n");
     const invariants = file.startsWith("docs/invariants/");
     let fenced = false, diagram = false, citations = 0;
+    // a quoted block: the file it must equal, the line its fence opened on and the lines read so far
+    type Quote = { path: string; line: number; body: string[] };
+    let quote: Quote | null = null, quoteNext: string | null = null;
     lines.forEach((text, i) => {
       const line = i + 1;
       const bad = (kind: Problem["kind"], ref: string) => problems.push({ file, line, kind, ref });
-      if (/^\s*```/.test(text)) { fenced = !fenced; diagram = fenced && /```\s*mermaid/.test(text); return; }
+      if (/^\s*```/.test(text)) {
+        fenced = !fenced;
+        diagram = fenced && /```\s*mermaid/.test(text);
+        if (fenced && quoteNext !== null) quote = { path: quoteNext, line, body: [] };
+        else if (!fenced && quote) {
+          const q = quote;
+          quote = null;
+          const want = existsAt(q.path) && statSync(join(root, q.path)).isFile() ? readFileSync(join(root, q.path), "utf8") : null;
+          if (want === null) problems.push({ file, line: q.line, kind: "quote", ref: `${q.path} (no such file)` });
+          else if (want.replace(/\n+$/, "") !== q.body.join("\n").replace(/\n+$/, "")) {
+            const wantLines = want.replace(/\n+$/, "").split("\n");
+            const first = wantLines.findIndex((l, k) => l !== q.body[k]);
+            const at = first < 0 ? wantLines.length : first;
+            problems.push({ file, line: q.line + 1 + at, kind: "quote", ref: `${q.path} (differs from line ${at + 1}: copy the file into the block again)` });
+          }
+        }
+        quoteNext = null;
+        return;
+      }
+      if (quote) { quote.body.push(text); return; }
+      const quoteMark = /^\s*<!--\s*quote:\s*(\S+)\s*-->\s*$/.exec(text);
+      if (!fenced && quoteMark) { quoteNext = quoteMark[1]!; return; }
+      if (text.trim()) quoteNext = null;
       if (diagram) return;
       if (invariants && !fenced && /^\s*- Test:/.test(text)) {
         const m = CITATION.exec(text);
@@ -256,6 +284,8 @@ export function docRefProblems(root: string, docs: Doc[] = docsIn(root)): Proble
         if (m && !verbs.has(m[1]!)) bad("verb", m[1]!);
       }
     });
+    const unclosed = quote as Quote | null; // set inside the forEach, which TypeScript does not follow
+    if (unclosed) problems.push({ file, line: unclosed.line, kind: "quote", ref: `${unclosed.path} (the block never closes)` });
     if (invariants && !citations) problems.push({ file, line: 1, kind: "test", ref: "(no `- Test:` citation)" });
   }
   return problems;
