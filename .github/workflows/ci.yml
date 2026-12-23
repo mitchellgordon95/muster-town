@@ -65,6 +65,9 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: node scripts/pack-lib.mjs "$RUNNER_TEMP/pack" --run-example
+      # the stranger's route: the latest published @muster-town/core from the npm registry, same example
+      # (says "not on the npm registry yet" and passes until release-lib.yml has published once)
+      - run: node scripts/pack-lib.mjs --from-registry
 
   promote:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

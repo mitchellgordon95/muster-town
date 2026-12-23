@@ -8,6 +8,9 @@
     "dist",
     "migrations"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts"
