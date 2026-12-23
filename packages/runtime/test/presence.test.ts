@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OFFER_TTL_MS } from "@muster-town/core";
+import { OFFER_TTL_MS, serverErrors } from "@muster-town/core";
 import { init, result, setup } from "./helpers.ts";
 
 describe("v1.4 runtime presence tick", () => {
@@ -54,5 +54,19 @@ describe("v1.4 runtime presence tick", () => {
     clock.t = Date.now() + 7 * 24 * 3_600_000 + 60_000;
     expect(runtime.presenceTick().ghosts).toEqual([v.id]);
     expect(world.agents.require(v.id).status).toBe("retired");
+  });
+});
+
+describe("server errors from a tick phase (gr_v3vnp2goqj)", () => {
+  it("a failed tick phase is printed as before and counted as a server error kind under its label", () => {
+    const { world, runtime } = setup(async function* () { yield init(); });
+    world.host.commit = "c0ffee12345";
+    world.presence.sweep = () => { throw new Error("database is locked at row 12"); };
+    runtime.presenceTick();
+    runtime.presenceTick();
+    const v = serverErrors(world, { now: Date.now() + 1000 });
+    expect(v.kinds).toHaveLength(1);
+    expect(v.kinds[0]).toMatchObject({ where: "presence", message: "database is locked at row <n>", count: 2, firstCommit: "c0ffee12345" });
+    expect(world.events.list({ types: ["server.error.new"] })).toHaveLength(1);
   });
 });

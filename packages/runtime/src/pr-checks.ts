@@ -42,6 +42,8 @@ export interface PrPollerDeps {
   now?: () => Date;
   everyMs?: number;
   log?: (msg: string) => void;
+  /** a failed GitHub read, by where it failed (`main checks`, `PR #<n> checks`): counted as a server error kind (gr_v3vnp2goqj); default `log` */
+  error?: (where: string, e: unknown) => void;
 }
 
 interface PrPoller {
@@ -86,6 +88,7 @@ export function createPrPoller(world: World, deps: PrPollerDeps): PrPoller {
   const every = deps.everyMs ?? PR_POLL_MS;
   let last = -Infinity, lastMain = -Infinity, running: Promise<void> | null = null, calls = 0, callsLast = 0;
   let main: MainCi | undefined = world.town.mainCi() ?? undefined;
+  const fail = (where: string, e: unknown) => deps.error ? deps.error(where, e) : deps.log?.(`${where}: ${e instanceof Error ? e.message : String(e)}`);
 
   /** One GitHub call (REST, GET by default, or GraphQL), answered as the raw response so a caller can read a refusal. */
   async function call(path: string, init: { method?: string; body?: unknown; graphql?: boolean } = {}): Promise<Response> {
@@ -237,7 +240,7 @@ export function createPrPoller(world: World, deps: PrPollerDeps): PrPoller {
     if (state === "red" && next.fixSha !== sha) {
       let commit: RedCommit;
       try { commit = await redCommit(sha, failedUrls); } catch (e) {
-        deps.log?.(`main checks: who wrote ${sha.slice(0, 7)}: ${e instanceof Error ? e.message : String(e)}`);
+        fail("main checks: who wrote the red commit", e);
         commit = { slug: null, author: "author not read", runUrls: failedUrls };
       }
       main = queueMainFix(world, next, commit);
@@ -251,7 +254,7 @@ export function createPrPoller(world: World, deps: PrPollerDeps): PrPoller {
     if (t - lastMain >= (anon ? Math.max(every, MAIN_ANON_POLL_MS) : every)) {
       if (anon && lastMain === -Infinity) deps.log?.("main checks: no repo token (GitHub allows 60 calls/h), main is read every 5 min");
       lastMain = t;
-      try { await readMain(); } catch (e) { deps.log?.(`main checks: ${e instanceof Error ? e.message : String(e)}`); }
+      try { await readMain(); } catch (e) { fail("main checks", e); }
     }
     // PR → whether a wait on it asks the town to merge it when green
     const prs = new Map<number, boolean>();
@@ -260,7 +263,7 @@ export function createPrPoller(world: World, deps: PrPollerDeps): PrPoller {
     }
     for (const n of [...cache.keys()]) if (!prs.has(n)) cache.delete(n);
     for (const [n, merge] of prs) {
-      try { cache.set(n, await read(n, merge)); } catch (e) { deps.log?.(`PR #${n} checks: ${e instanceof Error ? e.message : String(e)}`); }
+      try { cache.set(n, await read(n, merge)); } catch (e) { fail(`PR #${n} checks`, e); }
     }
     callsLast = calls;
   }
