@@ -58,7 +58,7 @@ export function ResearchBar({ me }: { me: AuthMe }) {
         </form>
       ) : (
         <div className="research-tasks" aria-label="Your first session">
-          <div className="muted">Try these three. Tick each one when you have done it.</div>
+          <div className="muted">Try these three. Tick each one when you have done it. You don't need to sign in.</div>
           {FIRST_SESSION_TASKS.map((t, i) => (
             <label key={i} className={done[i] ? "done" : undefined}>
               <input type="checkbox" checked={!!done[i]} onChange={(e) => void tick(i, e.target.checked)} /> {t}

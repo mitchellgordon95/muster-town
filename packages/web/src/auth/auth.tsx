@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from "react";
 import type { AuthConfig } from "@muster-town/schema";
 import { API_BASE, isMock, tokenStore, WEB_ROOT } from "../api";
+import { store } from "../state";
 
 interface AuthState {
   /** no token and no session: read-only */
@@ -47,7 +48,14 @@ export function takeAuthError(): string | null {
   return e || "GitHub sign-in failed.";
 }
 
-export function signInWithGithub() { if (!isMock) location.href = `${API_BASE}/auth/github`; }
+/** Said before a research friend signs in (gr_7u3lm88fqt step 2): signing in swaps the guest cookie, so the session's bar, guide and recording stop. */
+export const RESEARCH_SIGN_IN_WARNING = "Signing in ends your research session: recording stops and the guide closes. You don't need to sign in for any of the three tasks. Press Cancel to stay, or OK to sign in anyway.";
+
+export function signInWithGithub() {
+  // the dry run of 2026-12-23 (dc_5d1chk5itq): the first-minute sheet's "Sign in with GitHub" takes a research friend out of their session
+  if (store.state.me?.researchSession?.status === "consented" && !confirm(RESEARCH_SIGN_IN_WARNING)) return;
+  if (!isMock) location.href = `${API_BASE}/auth/github`;
+}
 
 export async function signOut() {
   tokenStore.set(null);

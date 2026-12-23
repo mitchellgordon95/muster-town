@@ -88,6 +88,7 @@ describe("voice (step 3)", () => {
       expect(c.model).toBe(VOICE_MODEL);
       expect(c.instructions.startsWith(guidePrompt({ manual, friendName: name, screen, history: [], question: "" }).system)).toBe(true);
       expect(c.instructions).toContain("speaking aloud");
+      expect(c.instructions).toContain("never that they can decide it"); // the dry run (dc_5d1chk5itq): the voice guide told a guest they could decide
       expect(c.instructions).toContain(`The friend's name: ${name}.`);
       expect(c.audio.input.transcription.model).toBeTruthy();
     }));
