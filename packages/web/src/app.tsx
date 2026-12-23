@@ -289,7 +289,11 @@ export function App() {
   const [pw, setPw] = usePanelWidth();
   // first visit in this browser: explain the town once it has loaded; the HUD's "?" reopens it.
   // Not over a shared doc link (/#/doc/<id>): the reader came for that doc, and the intro stays unseen for next time.
+  // Not over a running research session either (dc_5d1chk5itq): it covered the research bar and guide and told the friend to
+  // sign in with GitHub, which ends their session; the bar's three tasks are their first minute.
+  const researching = useTown((s) => s.me?.researchSession?.status === "consented");
   const [help, setHelp] = useState(() => !howItWorksSeen() && !isDocHash());
+  useEffect(() => { if (researching) setHelp(false); }, [researching]);
   const sayRef = useRef<HTMLInputElement>(null);
 
   // the presented slide's modal (MeetingSlide) centres itself on the map, left of the side panel

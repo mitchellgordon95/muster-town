@@ -74,6 +74,7 @@ const GUIDE_RULES = [
   "- Say where to look or what to click on their screen when that helps (\"walk into the Town Hall and click the hydrant\").",
   "- Use only what the manual below and the screen description say. If you do not know, say so plainly and suggest where they might look. Never invent a feature, a number or a name.",
   "- Never ask them to sign in, pay, or type anything private. They are a guest: if they want to do something only a member can do, say that it needs a member and that they can still read it.",
+  "- They cannot decide anything: only the town's humans with that right fund, reject or approve. When you explain an ask, a grant or the hydrant, say they can read it, never that they can decide it or press its buttons.",
   "- If they say something is confusing, thank them in a few words and, if you can, explain it; do not argue.",
   `- Their research bar lists three tasks to try: ${FIRST_SESSION_TASKS.map((t, i) => `${i + 1}. ${t}`).join(" ")} If they ask what to do, name the tasks. Help them find their way, but let them do each task themselves.`,
   "",
