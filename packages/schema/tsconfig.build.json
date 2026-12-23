@@ -1,0 +1,7 @@
+{
+  // The JS + .d.ts build that ships in the npm tarball (scripts/pack-lib.mjs). The monorepo itself runs src/ through tsx.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "incremental": false, "outDir": "dist", "rootDir": "src", "declaration": true, "sourceMap": false, "rewriteRelativeImportExtensions": true },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}
