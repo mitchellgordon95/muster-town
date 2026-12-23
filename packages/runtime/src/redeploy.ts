@@ -40,6 +40,9 @@ export const REPO_LOCK_STALE_MS = 20 * 60_000;
  */
 const MEMORY_BUILD_MIN_MB = 800;
 
+/** meta marker: the commit the desk image was last built (docker) or pushed (Fly) from; prod-watch.ts compares it with each tip */
+export const DESK_IMAGE_MARKER = "deskImageCommit";
+
 /** Exit code that asks scripts/serve.sh to restart the server. */
 export const RESTART_EXIT_CODE = 75;
 
@@ -376,7 +379,12 @@ export function makeRedeployer(deps: RedeployDeps): Redeployer {
     let imageBuilt = false;
     /** sandbox-desk hosts: the env to push the desk image with (null: no token here) */
     const pushEnv = buildImage ? null : deps.imagePushEnv?.() ?? null;
-    async function rebuild(lock: boolean, label = ""): Promise<boolean> {
+    /** records the commit the desk image now holds (the checkout's HEAD, which the build context was) */
+    async function markImage(): Promise<void> {
+      const at = await head();
+      try { if (at) deps.world.town.setMarker(DESK_IMAGE_MARKER, at); } catch (e) { console.log("[runtime] desk image marker:", e instanceof Error ? e.message : e); }
+    }
+        async function rebuild(lock: boolean, label = ""): Promise<boolean> {
       if (lock) {
         // --include=dev: the server (tsx) and the web build (vite) run on devDependencies, whatever NODE_ENV says
         if (!(await step(`npm install${label}`, "npm", ["install", "--include=dev", "--no-audit", "--no-fund"], 900_000))) return false;
@@ -391,6 +399,7 @@ export function makeRedeployer(deps: RedeployDeps): Redeployer {
       if (o.image && buildImage) {
         if (!(await step(`docker build desk image${label}`, "docker", ["build", ...imageTags(deps.image).flatMap((t) => ["-t", t]), "-f", "packages/desk/Dockerfile", "."], 3_600_000))) return false;
         imageBuilt = true;
+        await markImage();
       }
       if (o.image && !buildImage && pushEnv) {
         // Fly's remote builder; a failed push doesn't hold the code deploy: the desks just keep their image
@@ -398,7 +407,7 @@ export function makeRedeployer(deps: RedeployDeps): Redeployer {
         setPhase(label2);
         say(`Redeploy: ${label2} …`, { step: label2, phase: "start" });
         const r = await run("bash", ["scripts/fly-desk-image.sh"], { cwd, timeoutMs: 3_600_000, env: pushEnv });
-        if (r.code === 0) imageBuilt = true;
+        if (r.code === 0) { imageBuilt = true; await markImage(); }
         say(`Redeploy: ${label2} … ${r.code === 0 ? "ok" : `failed (exit ${r.code}); the desks keep their image`}`, { step: label2, phase: "end", ok: r.code === 0, code: r.code, output: tail(r) });
       }
       return true;

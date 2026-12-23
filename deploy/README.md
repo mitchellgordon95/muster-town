@@ -48,8 +48,9 @@ alternative; that box was deleted.
   10 min of the server's start or of its last request; a tick while a redeploy runs is skipped; the same tip after a failed run is retried
   after an hour). A failed `git fetch` is one system event ("Prod watch: …"), then quiet until a fetch works. Nobody calls redeploy after a merge,
   and agents can't: the `redeploy` tool is gone and no agent holds `town.redeploy` (1:1 mt_vdu3iqhasi). The planning desk button
-  (`POST /api/admin/redeploy`, a human admin) stays for what the puller never does: a deliberate restart with nothing new, and a desk image
-  rebuild (`image: true`). Agents wait for a commit with `{deploy: sha}`, which the puller resolves. Rollback: `git revert` on main and let CI
+  (`POST /api/admin/redeploy`, a human admin) stays for what the puller never does: a deliberate restart with nothing new, or a desk image
+  rebuild with nothing new (`image: true`). The puller itself asks for the desk image when desk code changed since the image was last pushed
+  (below, "New desk image"). Agents wait for a commit with `{deploy: sha}`, which the puller resolves. Rollback: `git revert` on main and let CI
   promote it; emergency: point `prod` at the last good sha (the puller only fast-forwards, so a reset prod is left for a redeploy by hand).
   A red run leaves the live town where it was and shows in the Actions tab. Until 2026-11-17 CI itself POSTed `/api/admin/redeploy` with the
   Actions secret `MUSTER_TOWN_DEPLOY_TOKEN`; the ghost sweep revoked that token on 11-16 (FYI dc_4yrb3979ty) and the step is gone.
@@ -455,7 +456,11 @@ Open internet out, per-second billing, no prepayment. Code: `packages/runtime/sr
   `FLY_APP=muster-desks` in the collective's `.env` (host secrets, never `DESK_ENV_*`). Build and push the desk image to Fly's registry
   (`fly deploy --build-only --push --image-label desk -c fly.desk.toml`, run with `FLY_ACCESS_TOKEN` set to that token; Fly's remote builder is amd64).
 - **New desk image:** the town does it itself when the host has the secret `FLY_DESKS_ACCESS_TOKEN` (a muster-desks deploy token): a host env var, or the collective secret of that name at Town Hall → Secrets (on prod it's the collective secret; a staged `fly secrets set` only reaches the server after a Machine restart, which a redeploy isn't):
-  a human admin's redeploy with the desk image (planning desk "also rebuild desk image": the puller never rebuilds the image) runs `scripts/fly-desk-image.sh`
+  a redeploy with the desk image runs `scripts/fly-desk-image.sh`. The prod puller asks for one by itself when a file under `packages/desk/`,
+  `fly.desk.toml` or `scripts/fly-desk-image.sh` changed between the commit the image was last pushed from (meta marker `deskImageCommit`,
+  written after each successful push) and the tip, or when no such commit is recorded (schema `deskImageInput`; schema-only changes wait for the
+  next desk change). Before 2026-12-23 it never did, and only a human could: the image stayed at 2026-11-02 02:24Z (dab5b9b) for seven weeks.
+  A human admin's redeploy with "also rebuild desk image" still forces one. The script
   (installs flyctl into `/data/flyctl` if missing, then `fly deploy --build-only --push --remote-only --image-label desk -c fly.desk.toml`), and after the drain
   destroys every idle resident's desk Machine (`DELETE /machines/<id>?force=true`; the `deskhome-*` volumes stay), so the next session creates it from the new `:desk`.
   By hand: `FLY_ACCESS_TOKEN=<token> bash scripts/fly-desk-image.sh`, then `fly machine destroy --force <id>` per desk-* Machine (never `fly volumes destroy`):
