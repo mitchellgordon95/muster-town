@@ -1695,7 +1695,13 @@ export interface GoalTreeNode {
   owner: { goalId: string; userId: string | null; name: string };
   /** `headcount` = the building's desks (its subtree's concurrency), `inUse` = desks seated right now */
   buildings: { id: string; name: string; headcount: number; inUse: number }[];
-  keyResults: { id: string; text: string; howToCheck: string; status: string; due: string | null; archivedAt: string | null; buildingId: string; grantId: string | null; underReviewSince?: string | null; postmortemDocId?: string | null }[];
+  /**
+   * GET /api/goals sends none (gr_nomgfeu5md: goals keep no open key results, and the archived ones made the body grow
+   * with every grant closed): `archivedKrs` counts them, and GET /api/goals/:id lists a goal's rows when it opens.
+   */
+  keyResults: { id: string; text: string; howToCheck: string; status: string; due: string | null; archivedAt: string | null; buildingId?: string; goalId?: string | null; grantId: string | null; underReviewSince?: string | null; postmortemDocId?: string | null }[];
+  /** the goal's archived key results, counted: `total` every one, met (verified), met unverified and missed among them */
+  archivedKrs?: { total: number; met: number; unverified: number; missed: number };
   /** set on this goal (null = inherited); `funding.exploreCap` is the effective cap and the goal it comes from (null = uncapped), `funding.free` the free tokens under it */
   exploreCapTokensPerDay: number | null;
   /** the explore rule set on this goal (null = inherited); `funding.explore` is the effective one */

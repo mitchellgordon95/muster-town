@@ -7,6 +7,7 @@ import { retireAsks } from "./asks.ts";
 import { sendMessage } from "./domain.ts";
 import { noticeAgentMeetings } from "./meetings.ts";
 import { desksTotalAt, freeTokensAll, goalFunding } from "./free-tokens.ts";
+import { withTickMemo } from "./tick-memo.ts";
 import { AppError, badRequest, forbidden } from "./errors.ts";
 import type { Actor } from "./ops.ts";
 import { holderOf, townRoleId, type Holder } from "./permissions.ts";
@@ -30,6 +31,16 @@ export interface GoalNode extends Goal {
   funding: GoalFunding;
   children: GoalNode[];
 }
+
+/** A goal's archived key results, counted (GET /api/goals): `total` counts every archived one, met and missed among them. */
+export interface ArchivedKrCounts { total: number; met: number; unverified: number; missed: number }
+/** A goal as GET /api/goals returns it (`publicTree`): no key result rows (GET /api/goals/:id lists them), their counts instead. */
+export interface PublicGoalNode extends Omit<GoalNode, "children"> { archivedKrs: ArchivedKrCounts; children: PublicGoalNode[] }
+
+/** The key results a goal shows as history: archived ones and judged ones (met, met unverified, missed). */
+const TREE_KR_WHERE = "(archivedAt IS NOT NULL OR status IN ('met', 'met-unverified', 'missed'))";
+/** How long GET /api/goals reuses its funding blocks while nothing they read changed (finance-cache.ts uses 30 s). */
+export const TREE_FUNDING_TTL_MS = 15_000;
 /** A proposal as the API returns it: flagged when it reaches outside the proposing building's subtree. */
 export type GoalProposalView = GoalProposal & { proposedByName: string; outsideScope: boolean };
 
@@ -206,17 +217,71 @@ export class Goals {
   }
 
   // ---- the tree ----
-  /** The whole tree from the root (retired goals left out unless asked). */
+  /** The whole tree from the root (retired goals left out unless asked), with every archived key result row: for in-process readers (the review deck, the Planner's `plan`). */
   tree(opts: { retired?: boolean } = {}): GoalNode {
+    // goals keep no open key results (docs/how-work-gets-done.md §4): only the archived ones of their grants, as history
+    const krs = new Map<string, KeyResult[]>();
+    for (const k of this.world.keyResults.where(`goalId IS NOT NULL AND ${TREE_KR_WHERE}`, [], "ORDER BY position, rowid")) krs.set(k.goalId!, [...(krs.get(k.goalId!) ?? []), k]);
+    const free = freeTokensAll(this.world);
+    return this.buildTree(opts, (g) => ({ keyResults: krs.get(g.id) ?? [], funding: goalFunding(this.world, g.id, free.get(g.id)) }));
+  }
+
+  /**
+   * GET /api/goals (gr_nomgfeu5md): the tree as `tree()` but with no key result rows, only each goal's archived counts
+   * (`archivedKrs`), so the body stays flat as grants close (it was 610 KB, 94% archived key results, findings
+   * dc_akb6jkp4px). A goal's rows come from GET /api/goals/:id when the panel opens it. The funding blocks (the costly
+   * part: free tokens under every goal) are cached while the rows they read hold (`fundingStamp`) and for at most
+   * TREE_FUNDING_TTL_MS, the way the Bank's reads are (finance-cache.ts): a running session's bookings show within it.
+   */
+  publicTree(opts: { retired?: boolean } = {}, now = new Date()): PublicGoalNode {
+    const counts = new Map<string, ArchivedKrCounts>();
+    const rows = this.world.db.prepare(`SELECT goalId, status, COUNT(*) AS n FROM key_results WHERE goalId IS NOT NULL AND ${TREE_KR_WHERE} GROUP BY goalId, status`).all() as { goalId: string; status: string; n: number }[];
+    for (const r of rows) {
+      const c = counts.get(r.goalId) ?? { total: 0, met: 0, unverified: 0, missed: 0 };
+      c.total += r.n;
+      if (r.status === "met") c.met += r.n; else if (r.status === "met-unverified") c.unverified += r.n; else if (r.status === "missed") c.missed += r.n;
+      counts.set(r.goalId, c);
+    }
+    const funding = this.fundingAll(now);
+    return this.buildTree(opts, (g) => ({
+      keyResults: [], archivedKrs: counts.get(g.id) ?? { total: 0, met: 0, unverified: 0, missed: 0 },
+      funding: funding.get(g.id) ?? goalFunding(this.world, g.id, undefined, now),
+    })) as PublicGoalNode;
+  }
+
+  /** funding computations run (misses), for tests */
+  fundingComputed = 0;
+  private fundingCache: { stamp: string; at: number; day: number; v: Map<string, GoalFunding> } | null = null;
+
+  /** What the funding blocks read, besides the clock and running bookings: the goals' own settings, the buildings' attachments and desks, the grants' statuses, the open reservations and the town's pricing. */
+  private fundingStamp(): string {
+    const r = this.world.db.prepare(`SELECT
+      (SELECT group_concat(id || ':' || IFNULL(goalId, '') || ':' || headcount, ',') FROM buildings) AS buildings,
+      (SELECT group_concat(s, ',') FROM (SELECT status || '=' || COUNT(*) || '/' || MAX(rowid) AS s FROM grants GROUP BY status)) AS grants,
+      (SELECT COUNT(*) || ':' || COUNT(closedAt) || ':' || IFNULL(MAX(rowid), 0) FROM bank_reservations) AS reservations`).get() as Record<string, string | null>;
+    return `${r.buildings}|${r.grants}|${r.reservations}|${JSON.stringify(this.world.town.get())}|${JSON.stringify(this.world.goals.all())}`;
+  }
+
+  /** Every goal's funding block (retired ones too), from the cache while its stamp holds and `now` is within the TTL and the same UTC day. */
+  private fundingAll(now: Date): Map<string, GoalFunding> {
+    const stamp = this.fundingStamp(), t = now.getTime(), day = Math.floor(t / 86_400_000), c = this.fundingCache;
+    if (c && c.stamp === stamp && c.day === day && Math.abs(t - c.at) < TREE_FUNDING_TTL_MS) return c.v;
+    const v = withTickMemo(this.world.db, () => {
+      const free = freeTokensAll(this.world, now);
+      return new Map(this.world.goals.all().map((g) => [g.id, goalFunding(this.world, g.id, free.get(g.id), now)] as const));
+    });
+    this.fundingComputed++;
+    this.fundingCache = { stamp, at: t, day, v };
+    return v;
+  }
+
+  private buildTree<X extends { keyResults: KeyResult[]; funding: GoalFunding }>(opts: { retired?: boolean }, extra: (g: Goal) => X): GoalNode {
     const goals = this.world.goals.all();
     const byParent = new Map<string, Goal[]>();
     for (const g of goals) {
       if (!g.parentId || (!opts.retired && g.status === "retired")) continue;
       byParent.set(g.parentId, [...(byParent.get(g.parentId) ?? []), g]);
     }
-    // goals keep no open key results (docs/how-work-gets-done.md §4): only the archived ones of their grants, as history
-    const krs = new Map<string, KeyResult[]>();
-    for (const k of this.world.keyResults.where("goalId IS NOT NULL AND (archivedAt IS NOT NULL OR status IN ('met', 'met-unverified', 'missed'))", [], "ORDER BY position, rowid")) krs.set(k.goalId!, [...(krs.get(k.goalId!) ?? []), k]);
     // desks are the steer (docs/goals.md "Effort steering is desks"): each building's headcount and the desks seated now
     const attached = new Map<string, GoalNode["buildings"]>();
     for (const b of this.world.buildings.all()) {
@@ -228,17 +293,13 @@ export class Goals {
       if (!names.has(id)) names.set(id, this.world.users.get(id)?.name ?? id);
       return names.get(id)!;
     };
-    const free = freeTokensAll(this.world);
     const byId = new Map(goals.map((g) => [g.id, g]));
     const rootOwner = this.ownerOf(ROOT_GOAL_ID);
     const node = (g: Goal): GoalNode => {
       const a = answererOf(g.id, (id) => byId.get(id), ROOT_GOAL_ID);
       const owner = a.userId ? { goalId: a.answererGoalId, userId: a.userId } : rootOwner;
       const kids = (byParent.get(g.id) ?? []).sort((a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt));
-      return {
-        ...g, owner: { ...owner, name: ownerName(owner.userId) }, buildings: attached.get(g.id) ?? [], keyResults: krs.get(g.id) ?? [],
-        funding: goalFunding(this.world, g.id, free.get(g.id)), children: kids.map((c) => node(c)),
-      };
+      return { ...g, owner: { ...owner, name: ownerName(owner.userId) }, buildings: attached.get(g.id) ?? [], ...extra(g), children: kids.map((c) => node(c)) };
     };
     return node(this.root());
   }
