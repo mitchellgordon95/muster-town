@@ -72,7 +72,7 @@ describe("the Planner's calibration run (docs/legible-delegation.md §7.4)", () 
     const s = ensureCalibrationSchedule(world)!;
     expect(calibrationIdleReason(world, s, new Date())).toBeNull();
     const brief = calibrate(world, planner, {});
-    expect("brief" in brief && brief.brief).toContain("M steps spend 2.00× their size over 30 completed steps, outside 0.7-1.3");
+    expect("brief" in brief && brief.brief).toContain("M steps spend 2.00× their funded price over 30 completed steps, outside 0.7-1.3");
     expect("brief" in brief && brief.brief).toContain("Proposed change: Raise M from 150,000 to 300,000 tokens.");
     const filed = calibrate(world, planner, CARD);
     if (!("askId" in filed)) throw new Error("not filed");
@@ -124,7 +124,7 @@ const TODAY_SPENDS = {"S": [22933, 31339, 121370, 232371, 47652, 55865, 51442, 6
 const TODAY_MIXES = ["MSS", "MMS", "MSS", "MS", "MMS", "MMS", "MLSM", "MMS", "MS", "MS", "M", "MS", "MSS", "MS", "MSMS", "MMM", "MS", "M", "SM", "MS", "MSS", "M", "MS", "M", "M", "S", "M", "MMM", "MMMS", "MS", "MS", "MS", "MSS", "MS", "M", "SMS", "MM", "MS", "SMS", "LLLM", "MMM", "S"];
 const TABLE = { S: 50_000, M: 150_000, L: 400_000 };
 const todaySample = (): HoldSample => ({
-  ratios: { S: TODAY_SPENDS.S.map((x) => x / TABLE.S), M: TODAY_SPENDS.M.map((x) => x / TABLE.M), L: TODAY_SPENDS.L.map((x) => x / TABLE.L) },
+  spent: { S: [...TODAY_SPENDS.S], M: [...TODAY_SPENDS.M], L: [...TODAY_SPENDS.L] },
   mixes: TODAY_MIXES.map((m) => [...m] as StepSize[]),
 });
 
@@ -155,7 +155,7 @@ describe("calibration prices sizes that can meet the hold line (gr_1ilvotnzta st
     const s = todaySample();
     expect(projectHoldShare(s, TABLE, TABLE)).toBe(projectHoldShare(s, TABLE, TABLE));
     expect(projectHoldShare(s, TABLE, { ...TABLE, S: 100_000 })!).toBeLessThan(projectHoldShare(s, TABLE, TABLE)!);
-    expect(projectHoldShare({ ratios: { S: [], M: [], L: [] }, mixes: [] }, TABLE, TABLE)).toBeNull();
+    expect(projectHoldShare({ spent: { S: [], M: [], L: [] }, mixes: [] }, TABLE, TABLE)).toBeNull();
     const m = cheapestMargin(s, TABLE)!;
     expect(m.after).toBeLessThanOrEqual(PLANNER_LINES.holdShareMax);
     expect(m.margin).toBeGreaterThan(0);
@@ -167,7 +167,7 @@ describe("calibration prices sizes that can meet the hold line (gr_1ilvotnzta st
     const flat = { ...m, spentOverSize: { ...m.spentOverSize, S: { ratio: 1.08, sample: 22, mean: 1.04, p75: 1.2 } } };
     expect(calibrationProposal(flat, TABLE)).toMatchObject({ change: "split", size: "L", to: null });
     // with a sample whose step spend already projects under the line, no raise is priced from it either
-    const cool: HoldSample = { ratios: { S: [0.5], M: [0.5], L: [0.5] }, mixes: [["S"], ["M"]] };
+    const cool: HoldSample = { spent: { S: [25_000], M: [75_000], L: [200_000] }, mixes: [["S"], ["M"]] };
     expect(calibrationProposal(flat, TABLE, cool)).toMatchObject({ change: "split", holdBefore: 0, holdAfter: null });
     // without a sample, a hot S is priced at its mean
     expect(calibrationProposal(m, TABLE)).toMatchObject({ change: "raise", size: "S", to: 70_000, holdBefore: null, holdAfter: null });
@@ -177,9 +177,9 @@ describe("calibration prices sizes that can meet the hold line (gr_1ilvotnzta st
     const { world, completedSteps } = town();
     completedSteps(3, 150_000);
     completedSteps(1, 450_000);
-    expect(stepCalibration(world).sizes.M).toEqual({ ratio: 1, sample: 4, mean: 1.5, p75: 1.5 });
+    expect(stepCalibration(world).sizes.M).toEqual({ ratio: 1, sample: 4, mean: 1.5, p75: 1.5, price: 150_000 });
     const s = holdSample(world);
-    expect(s.ratios.M.sort()).toEqual([1, 1, 1, 3]);
+    expect(s.spent.M.sort()).toEqual([150_000, 150_000, 150_000, 450_000]);
     expect(s.mixes.map((x) => x.join("")).sort()).toEqual(["M", "MMM"]);
   });
 

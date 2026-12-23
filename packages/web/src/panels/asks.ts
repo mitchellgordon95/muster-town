@@ -2,17 +2,10 @@
  * The ask card's pure parts (docs/legible-delegation.md §4-6, UI / UX B-C): the decision queue's ask order, the card's delta line,
  * a claim's check line (what each branch does is schema `branchAct`, executed by the server), and the funding slate's arithmetic. Hook-free so tests call them.
  */
-import { grantPricingOf, type AskClaim, type GrantView, type Notice, type StepCalibration, type StepSize, type StepSizeTable } from "@muster-town/schema";
+import { grantPricingOf, sortAsks, type AskClaim, type GrantView, type Notice, type StepCalibration, type StepSize, type StepSizeTable } from "@muster-town/schema";
 import type { AskView } from "../api";
 
-/** Open asks first, by rank (unranked after ranked), then oldest; deferred ones after every open one. */
-export function sortAsks<T extends Pick<AskView, "status" | "createdAt" | "rank">>(asks: T[]): T[] {
-  const r = (a: T) => (typeof a.rank === "number" ? a.rank : Number.POSITIVE_INFINITY);
-  return [...asks].sort((a, b) => Number(a.status === "deferred") - Number(b.status === "deferred") || r(a) - r(b) || a.createdAt.localeCompare(b.createdAt));
-}
-
-/** The hydrant's ask count: every live ask, open or deferred (a deferred one still waits on a human; it opens again when what it waits behind settles). */
-export const openAskCount = (asks: Pick<AskView, "status">[]) => asks.filter((a) => a.status === "open" || a.status === "deferred").length;
+export { openAskCount, sortAsks } from "@muster-town/schema"; // the queue order lives in schema queue-order.ts
 
 /** The card's delta line (the body's first paragraph) and the prose after it. Both are regular weight (Mitchell, 1:1 mt_eq521xwgth: no bold). */
 export function deltaOf(body: string): { delta: string; rest: string } {

@@ -231,6 +231,23 @@ describe("main's CI (gr_7op2v8fjcl)", () => {
     expect(gh.calls.filter((c) => c === "/git/ref/heads/main").length).toBe(2);
   });
 
+  it("a collective whose repoUrl is not a GitHub repo skips main's read: no call, no server error, one log line (gr_v3vnp2goqj step 2)", async () => {
+    const world = World.open(":memory:");
+    const { gh, fetch } = fakeMain();
+    const errors: string[] = [], logs: string[] = [];
+    let t = 0, url: string | undefined = "/data/repo";
+    const p = createPrPoller(world, { repoUrl: () => url, token: () => null, fetch, now: () => new Date(t), log: (m) => logs.push(m), error: (w) => errors.push(w) });
+    for (let i = 0; i < 3; i++) { await p.poll(); t += 6 * 60_000; }
+    url = undefined;
+    await p.poll(); t += 6 * 60_000;
+    expect(gh.calls).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(logs.filter((m) => m.includes("not a GitHub repo"))).toHaveLength(1);
+    url = repoUrl();
+    await p.poll();
+    expect(gh.calls).toContain("/git/ref/heads/main");
+  });
+
   it("a red main queues one fix to the author's building: the author is read once per red sha, a restart doesn't re-queue (step 2)", async () => {
     const world = World.open(":memory:");
     const seed = world.seedDefaults({ adminName: "T", importDir: new URL("../../../buildings/carbon-cycle", import.meta.url).pathname });

@@ -45,6 +45,22 @@ jobs:
       - run: python3 -m unittest discover -s deploy/pinger
       - run: npm run build --workspace packages/web
 
+  # Muster Core as a library (docs/core.md, grant gr_euarwngb34): build @muster-town/schema and @muster-town/core to JS,
+  # npm pack both (no tests, no .ts source in the tarballs), install the tarballs in an empty dir outside the checkout and
+  # run examples/embed/index.mjs with plain node, not tsx: propose, fund, a step report, the gate, the cut. Its log ends
+  # at the cut grant. Beside `check`, not gating promote: it proves the embed path, the town does not run on it.
+  embed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/pack-lib.mjs "$RUNNER_TEMP/pack" --run-example
+
   promote:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: check

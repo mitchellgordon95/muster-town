@@ -1,22 +1,24 @@
 /**
- * The building panel's goal tabs (Mitchell, 1:1 mt_auczm6f1j1): Goals (the building's subtree of the one goal tree: each
- * goal with the grants filed on it and their key results, drawn with the goal tree's own key-result lines; humans mark
- * met / missed in place, and "Edit" opens the key-result editor) and Grants (every grant of the building, decided in the
- * decision queue). The board is notes only.
+ * The building panel's Goals tab (gr_2ph41ceshe, in place of the old Goals and Grants pair): the building's plan, read
+ * off its subtree of the one goal tree. Top: the goal's words (opening the goal tree) and one progress line. Then three
+ * groups: Waits on you (open proposals and grants at their gate, one Decide button to the decision queue), Running now
+ * (one row per funded grant: its name, a dot strip of its key results, the spend bar) and Done (closed grants folded to
+ * a count). Each grant is one row whose fold holds its key results (Met / Missed for fund-right humans), the link to the
+ * grant and the key-result editor. Goals under the building's goal repeat the shape, folded when there are two or more.
  */
 import { useDraft } from "../draft";
 import { clipText } from "./showMore";
 import { useState, type ReactNode } from "react";
 import { ROOT_GOAL_ID, grantName, type GoalTreeNode, type GrantView, type KeyResultStatus, type SnapshotBuilding } from "@muster-town/schema";
-import { api, type GoalKeyResult, type SpendNode } from "../api";
+import { api, type GoalKeyResult } from "../api";
 import { store, useTown } from "../state";
-import { Act, ADJ, Empty, ErrorLine, Loading, Pill, Section, fmtTokens, timeAgo, useLoad } from "./ui";
-import { UNBLOCK_LINE, blockedLabel, goalsSummary, grantGroups, grantSpendLine, grantSteps, grantsSummary, krAuthorLine, krStatusLabel, krTone, onTree, settableStatuses, spentShare, subtreeGoals, subtreeKrs } from "./keyResults";
+import { Act, Empty, ErrorLine, Loading, Pill, timeAgo, useLoad } from "./ui";
+import { UNBLOCK_LINE, blockedLabel, grantKrLate, grantKrLine, grantNowLine, grantSpendLine, grantStatusLine, krAuthorLine, krStatusLabel, krTone, onTree, planGroups, planProgress, settableStatuses, spentShare, subtreeGoals } from "./keyResults";
 import { openDocLink } from "./Markdown";
 import { KrLines } from "./GoalTreePanel";
 import { findGoal, isArchived } from "./goalTree";
 
-/** The building's key results and grants, reloaded on every town change. */
+/** The building's key results and grants, reloaded on every town change (the plan side bar reads them too). */
 export function useGoalData(buildingId: string) {
   const rev = useTown((s) => s.rev);
   const tree = useLoad(() => api().keyResults(buildingId), [buildingId, rev]);
@@ -33,43 +35,40 @@ function useSubtree(b: SnapshotBuilding) {
   return { goals, grants, node };
 }
 
-const openTab = (id: string, tab: "Goals" | "Grants") => store.open({ kind: "building", id, tab });
+/** The grants of a goal and every goal under it. */
+const grantsUnder = (node: GoalTreeNode, grants: GrantView[]) => {
+  const ids = new Set(subtreeGoals(node).map((n) => n.id));
+  return grants.filter((g) => g.goalId && ids.has(g.goalId));
+};
 
-/** The Overview's two lines, each opening its tab: the Goals line counts the subtree (goals, funded grants, key results met). */
+/** The Overview's one line, opening the Goals tab: the plan's progress line. */
 export function GoalTabsSummary({ b }: { b: SnapshotBuilding }) {
-  const { tree, grants } = useGoalData(b.id);
   const sub = useSubtree(b);
-  const goals = sub.node && sub.grants.data && tree.data ? goalsSummary(subtreeGoals(sub.node).length, sub.grants.data, tree.data.keyResults) : "…";
+  const line = sub.grants.data ? planProgress(sub.grants.data.filter(onTree)) : "…";
   return (
     <div className="goal-tabs-summary">
-      <button className="link" onClick={() => openTab(b.id, "Goals")}><b>Goals:</b> {goals} →</button>
-      <button className="link" onClick={() => openTab(b.id, "Grants")}><b>Grants:</b> {grants.data ? grantsSummary(grants.data) : "…"} →</button>
+      <button className="link" onClick={() => store.open({ kind: "building", id: b.id, tab: "Goals" })}><b>Goals:</b> {line} →</button>
     </div>
   );
 }
 
 type KrActions = ((k: GoalKeyResult) => ReactNode) | undefined;
+interface PlanCtx { actions: KrActions; canManage: boolean; b: SnapshotBuilding }
 
-/** Goals tab: the building's subtree, goal by goal (read), or the key-result editor (Edit, building.manage). */
+/** Goals tab: the building's plan, goal by goal. */
 export function GoalsTab({ b }: { b: SnapshotBuilding }) {
   useTown((s) => s.me);
   const canManage = store.can("building.manage", b.id);
   const canFund = store.can("building.fund", b.id);
-  const [editing, setEditing] = useState(false);
-  const { tree } = useGoalData(b.id);
   const sub = useSubtree(b);
-  const atHall = <button className="link" title="The town goal tree: goals, key results and proposals" onClick={() => store.open({ kind: "goals", id: b.goalId ?? undefined })}>Goal tree at the Town Hall →</button>;
-  const toggle = canManage ? <span className="goal-actions">{atHall}<button className="link" onClick={() => setEditing(!editing)}>{editing ? "Done editing" : "Edit"}</button></span> : atHall;
-  if (editing) return <KeyResultsEditor b={b} right={toggle} />;
   const grants = (sub.grants.data ?? []).filter(onTree);
-  const krs = subtreeKrs(tree.data?.keyResults ?? [], sub.grants.data ?? []);
   const mark = (k: GoalKeyResult, status: KeyResultStatus) => async () => {
     // missed asks why: the line is filed as the human's note and queues one postmortem (docs/goals.md "Postmortems on missed KRs")
     const why = status === "missed" ? window.prompt(`Why was "${clipText(k.text, 60).head}" missed? One line: it queues a postmortem on the building.`)?.trim() : "";
     if (status === "missed" ? !why : !window.confirm(`Mark "${clipText(k.text, 60).head}" ${status}?`)) return;
     await api().updateKeyResult(k.id, { status, note: why ?? "" });
     store.toast(`Key result ${status}`, "ok");
-    tree.reload();
+    sub.grants.reload();
   };
   const actions: KrActions = canFund ? (k) => isArchived(k) ? null : (
     <span className="goal-kr-acts">
@@ -77,111 +76,135 @@ export function GoalsTab({ b }: { b: SnapshotBuilding }) {
       <Act small tone="warn" run={mark(k, "missed")} title="A human marks it missed: it archives under its goal and a postmortem is queued">Missed</Act>
     </span>
   ) : undefined;
-  const loading = (!sub.node && !sub.goals.error) || (!tree.data && !tree.error) || (!sub.grants.data && !sub.grants.error);
+  const loading = (!sub.node && !sub.goals.error) || (!sub.grants.data && !sub.grants.error);
   return (
-    <Section title="Goals" right={toggle}>
+    <div className="plan">
       {blockedLabel(b) ? <div className="kr-blocked"><Pill tone="bad">{blockedLabel(b)}</Pill> {UNBLOCK_LINE}</div> : null}
       {loading ? <Loading /> : null}
-      <ErrorLine error={sub.goals.error ?? sub.grants.error ?? tree.error} />
-      {!loading && sub.node ? <SubtreeGoal node={sub.node} grants={grants} krs={krs} actions={actions} /> : null}
-    </Section>
+      <ErrorLine error={sub.goals.error ?? sub.grants.error} />
+      {!loading && sub.node ? <PlanGoal node={sub.node} grants={grants} ctx={{ actions, canManage, b }} top /> : null}
+    </div>
   );
 }
 
-/** One goal of the subtree: its words (opening the goal tree there), its grants with their key results, then the goals under it. */
-function SubtreeGoal({ node, grants, krs, actions }: { node: GoalTreeNode; grants: GrantView[]; krs: GoalKeyResult[]; actions: KrActions }) {
+/** One goal's plan: its words, its progress line, its three groups, then the goals under it (folded when two or more). */
+function PlanGoal({ node, grants, ctx, top }: { node: GoalTreeNode; grants: GrantView[]; ctx: PlanCtx; top?: boolean }) {
   const here = grants.filter((g) => g.goalId === node.id);
-  const ids = new Set(here.map((g) => g.id));
-  const live = here.filter((g) => g.status !== "closed"), closed = here.filter((g) => g.status === "closed");
-  // a goal's history: key results written on it before they belonged to grants (no grant on the tree)
-  const loose = krs.filter((k) => k.goalId === node.id && !(k.grantId && ids.has(k.grantId)));
-  const grant = (g: GrantView) => <SubtreeGrant key={g.id} g={g} krs={krs.filter((k) => k.grantId === g.id)} actions={actions} />;
+  const { waits, running, done } = planGroups(here);
+  const all = grantsUnder(node, grants);
+  const kids = node.children;
   return (
-    <div className="bt-goal">
-      <button className="link bt-goal-text" title="Open it in the goal tree" onClick={() => store.open({ kind: "goals", id: node.id })}>{node.text}</button>
-      {live.map(grant)}
-      {loose.length ? <KrLines krs={loose} actions={actions} /> : null}
-      {closed.length ? <details className="grant-fold settled-fold"><summary><b>Closed</b>{closed.length} grant{closed.length === 1 ? "" : "s"}</summary>{closed.map(grant)}</details> : null}
-      {!here.length && !loose.length ? <div className="muted bt-none">No grant under it</div> : null}
-      {node.children.length ? <div className="bt-goal-children">{node.children.map((c) => <SubtreeGoal key={c.id} node={c} grants={grants} krs={krs} actions={actions} />)}</div> : null}
+    <div className={`plan-goal ${top ? "top" : ""}`}>
+      {top ? <>
+        <button className="link plan-goal-text" title="Open it in the town goal tree" onClick={() => store.open({ kind: "goals", id: node.id })}>{node.text}</button>
+        <div className="muted plan-progress">{planProgress(all)}</div>
+      </> : null}
+      {waits.length ? (
+        <PlanGroup title="Waits on you" n={waits.length} right={<button className="link" onClick={() => store.open({ kind: "queue" })}>Decide →</button>}>
+          {waits.map((g) => <WaitRow key={g.id} g={g} />)}
+        </PlanGroup>
+      ) : null}
+      {running.length ? <PlanGroup title="Running now" n={running.length}>{running.map((g) => <PlanGrant key={g.id} g={g} ctx={ctx} />)}</PlanGroup> : null}
+      {done.length ? (
+        <details className="grant-fold plan-done"><summary><b>Done</b>{done.length} grant{done.length === 1 ? "" : "s"}</summary>
+          {done.map((g) => <PlanGrant key={g.id} g={g} ctx={ctx} />)}
+        </details>
+      ) : null}
+      {top && !here.length && !kids.length ? <div className="muted bt-none">No grant under it yet</div> : null}
+      {kids.length === 1 ? <div className="plan-children"><SubGoal node={kids[0]!} grants={grants} ctx={ctx} /></div> : null}
+      {kids.length > 1 ? (
+        <details className="plan-subs"><summary><b>Goals under it</b>{kids.length} goals · {(() => { const under = kids.flatMap((c) => grantsUnder(c, grants)); return under.length ? planProgress(under) : "no grant under them yet"; })()}</summary>
+          <div className="plan-children">{kids.map((c) => <SubGoal key={c.id} node={c} grants={grants} ctx={ctx} />)}</div>
+        </details>
+      ) : null}
     </div>
   );
 }
 
-/** A grant under its goal: its name (opens the grant), its status, and its key results as the goal tree draws them. */
-function SubtreeGrant({ g, krs, actions }: { g: GrantView; krs: GoalKeyResult[]; actions: KrActions }) {
+/** A goal under the building's: its words (opening the goal tree there) and progress, then the same plan. */
+function SubGoal({ node, grants, ctx }: { node: GoalTreeNode; grants: GrantView[]; ctx: PlanCtx }) {
+  const all = grantsUnder(node, grants);
   return (
-    <div className="bt-grant">
-      <div className="kr-grant-head">
-        <button className="link doc-row-title" title={`Open grant ${g.id}: ${g.objective}`} onClick={() => store.open({ kind: "grant", id: g.id })}>{clipText(grantName(g), GRANT_ROW).head}</button>
-        <Pill tone={grantTone(g)}>{g.status}</Pill>
+    <div className="plan-sub">
+      <button className="link plan-sub-head" title="Open it in the town goal tree" onClick={() => store.open({ kind: "goals", id: node.id })}>{node.text}</button>
+      <div className="muted plan-progress">{all.length ? planProgress(all) : "No grant under it yet"}</div>
+      {all.length ? <PlanGoal node={node} grants={grants} ctx={ctx} /> : null}
+    </div>
+  );
+}
+
+function PlanGroup({ title, n, right, children }: { title: string; n: number; right?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="plan-group">
+      <div className="plan-group-head"><b>{title}</b><Pill>{n}</Pill>{right ? <span className="plan-group-right">{right}</span> : null}</div>
+      {children}
+    </div>
+  );
+}
+
+/** A grant's row lines: what it is doing now and its key results (plain words); the exact status rides in the title and the fold. */
+function RowLines({ g, bar }: { g: GrantView; bar?: boolean }) {
+  const now = grantNowLine(g, timeAgo);
+  const kr = grantKrLine(g);
+  const live = bar && (g.status === "funded" || g.status === "checkpoint" || g.status === "stopping") && g.grantTokens;
+  return <>
+    <span className="plan-grant-line plan-grant-now" title={now}>{now}</span>
+    {kr || live ? (
+      <span className={`plan-grant-line muted ${grantKrLate(g) ? "late" : ""}`}>
+        {live ? <span className={`kr-bar ${g.status === "checkpoint" ? "warn" : ""}`} title={grantSpendLine(g)}><i style={{ width: `${spentShare(g.spentTokens, g.grantTokens!) * 100}%` }} /></span> : null}
+        {kr ? <span>{kr}</span> : null}
+      </span>
+    ) : null}
+  </>;
+}
+
+/** The row's hover: the exact status, then the objective. */
+const rowTitle = (g: GrantView) => `${grantStatusLine(g)}\n\n${g.objective}`;
+
+/** Its key results as dots, one per key result, coloured by status (a hover names each). */
+function KrDots({ g }: { g: GrantView }) {
+  if (!g.keyResults.length) return null;
+  const met = g.keyResults.filter((k) => k.status === "met" || k.status === "met-unverified").length;
+  return (
+    <span className="kr-dots" role="img" aria-label={`${met} of ${g.keyResults.length} key results met`}>
+      {g.keyResults.map((k) => <i key={k.id} className={`kr-dot ${krTone(k.status)}`} title={`${krStatusLabel(k.status)}: ${k.text}`} />)}
+    </span>
+  );
+}
+
+/** A grant waiting on a human: its name, dots and state as plain words; the group's one Decide button opens the decision queue, whose card shows its key results whole. */
+function WaitRow({ g }: { g: GrantView }) {
+  return (
+    <div className="plan-grant plain" title={rowTitle(g)}>
+      <span className="plan-grant-head"><span className="plan-grant-name">{clipText(grantName(g), GRANT_ROW).head}</span><KrDots g={g} /></span>
+      <RowLines g={g} />
+    </div>
+  );
+}
+
+/** Characters of a grant's name on its row (about one line; the grant's page has it whole). */
+const GRANT_ROW = 72;
+
+/** One grant: a fold whose summary is the row (name, dots, its state and spend bar); open, its key results, the link to the grant and the editor. */
+function PlanGrant({ g, ctx }: { g: GrantView; ctx: PlanCtx }) {
+  const [editing, setEditing] = useState(false);
+  const krs = g.keyResults as GoalKeyResult[];
+  return (
+    <details className="plan-grant">
+      <summary title={rowTitle(g)}>
+        <span className="plan-grant-head"><span className="plan-grant-name">{clipText(grantName(g), GRANT_ROW).head}</span><KrDots g={g} /></span>
+        <RowLines g={g} bar />
+      </summary>
+      <div className="plan-grant-body">
+        <div className="muted plan-grant-status">{grantStatusLine(g)}</div>
+        <span className="goal-actions">
+          <button className="link" onClick={() => store.open({ kind: "grant", id: g.id })}>Open the grant →</button>
+          {ctx.canManage && g.buildingId === ctx.b.id ? <button className="link" onClick={() => setEditing(!editing)}>{editing ? "Done editing" : "Edit key results"}</button> : null}
+        </span>
+        {editing ? <KeyResultsEditor b={ctx.b} grantId={g.id} />
+          : krs.length ? <KrLines krs={krs} actions={ctx.actions} underGrant /> : <div className="muted bt-none">No key results</div>}
       </div>
-      {krs.length ? <KrLines krs={krs} actions={actions} /> : <div className="muted bt-none">No key results</div>}
-    </div>
-  );
-}
-
-const grantTone = (g: GrantView) => g.status === "checkpoint" || g.status === "proposed" ? "warn" : g.status === "funded" ? "ok" : g.status === "rejected" ? "bad" : "";
-
-/** Grants tab: open proposals, then funded grants, then checkpoint / closed. Fund, counter and reject stay in the decision queue. */
-export function GrantsTab({ b }: { b: SnapshotBuilding }) {
-  const { grants } = useGoalData(b.id);
-  // the building's own row of the spend tree (gr_8c049oph8k): the default /api/finance/spend has no grant rows; 404 = it has spent nothing
-  const spend = useLoad(() => api().financeSpendBuilding(b.id).then((d) => d.row, () => null), [b.id]);
-  const { proposals, funded, settled } = grantGroups(grants.data ?? []);
-  const held = settled.filter((g) => g.status === "checkpoint"), closed = settled.filter((g) => g.status !== "checkpoint");
-  const hall = useTown((s) => s.buildings.find((x) => x.kind === "town-hall"));
-  const decideLink = hall ? <button className="link" onClick={() => store.open({ kind: "queue" })}>Decide in the Town Hall →</button> : undefined;
-  const rows = (list: GrantView[]) => <div className="doc-list">{list.map((g) => <GrantTabRow key={g.id} g={g} steps={grantSteps(spend.data, g.id)} />)}</div>;
-  return (
-    <>
-      {grants.loading && !grants.data ? <Loading /> : null}
-      <ErrorLine error={grants.error} />
-      {grants.data && !grants.data.length ? <Empty>No grants or proposals yet. The manager proposes one per key result; humans fund it in the decision queue at the Town Hall.</Empty> : null}
-      {/* the grants waiting on a human link to the in-tray once per section, not once per row (gr_zak30564zh step 5) */}
-      {proposals.length ? <Section title={<>Open proposals <Pill>{proposals.length}</Pill></>} right={decideLink}>{rows(proposals)}</Section> : null}
-      {funded.length ? <Section title={<>Funded <Pill>{funded.length}</Pill></>}>{rows(funded)}</Section> : null}
-      {held.length ? <Section title={<>At checkpoint <Pill>{held.length}</Pill></>} right={proposals.length ? undefined : decideLink}>{rows(held)}</Section> : null}
-      {/* closed grants are history: folded to their count, one click away (gr_zak30564zh step 4) */}
-      {closed.length ? <details className="grant-fold settled-fold"><summary><b>Closed</b>{closed.length} grant{closed.length === 1 ? "" : "s"}</summary>{rows(closed)}</details> : null}
-    </>
-  );
-}
-
-function grantStatusLine(g: GrantView): ReactNode {
-  switch (g.status) {
-    case "proposed": return `Asks ${fmtTokens(g.askTokens)} ${ADJ} · proposed ${timeAgo(g.createdAt)}`;
-    case "countered": return `Countered: the manager revises it and proposes again · asks ${fmtTokens(g.askTokens)} ${ADJ}`;
-    case "closed": return `Closed${g.outcome ? `: ${g.outcome}` : ""}${g.closedAt ? ` ${timeAgo(g.closedAt)}` : ""} · spent ${grantSpendLine(g)}`;
-    case "stopping": return `Stopping: a human stopped it; it closes as stopped once its forks have filed their reports · spent ${grantSpendLine(g)}`;
-    case "rejected": return `Rejected · asked ${fmtTokens(g.askTokens)} ${ADJ}`;
-    default: return null;
-  }
-}
-
-/** Characters of a grant's objective on its Grants-tab row (about one line; the grant's page has it whole). */
-const GRANT_ROW = 84;
-
-/** One grant: objective (opens the grant), status, spend, its key result, its steps as one line (the in-tray link sits on its section). */
-function GrantTabRow({ g, steps }: { g: GrantView; steps: SpendNode[] }) {
-  const live = g.status === "funded" || g.status === "checkpoint";
-  return (
-    <div className="doc-row grant-tab-row">
-      <div className="kr-grant-head">
-        <button className="link doc-row-title" title={`Open grant ${g.id}: ${g.objective}`} onClick={() => store.open({ kind: "grant", id: g.id })}>{clipText(grantName(g), GRANT_ROW).head}</button>
-        <Pill tone={grantTone(g)}>{g.status}</Pill>
-      </div>
-      {live ? (
-        <div className="kr-bar-row">
-          <span className="kr-bar"><i style={{ width: `${spentShare(g.spentTokens, g.grantTokens ?? 0) * 100}%` }} /></span>
-          <span className="muted">{grantSpendLine(g)}</span>
-        </div>
-      ) : <div className="muted">{grantStatusLine(g)}</div>}
-      <div className="muted">{g.keyResults.length ? <>{g.keyResults.length === 1 ? "Key result" : `${g.keyResults.length} key results`}: {clipText(g.keyResults[0]!.text, 48).head} · {krStatusLabel(g.keyResults[0]!.status)}</> : "No key results"}</div>
-      {/* the steps as one line; each session is listed on the grant's page (gr_zak30564zh step 4: one control per row) */}
-      {steps.length ? <div className="muted" title={steps.map((s) => `${s.name} · ${fmtTokens(s.tokens)} ${ADJ}`).join("\n")}>{steps.length} step{steps.length === 1 ? "" : "s"}{live ? "" : ` · ${fmtTokens(steps.reduce((t, s) => t + s.tokens, 0))} ${ADJ}`} · {steps.reduce((t, s) => t + s.sessions, 0)} sessions</div>
-        : live ? <div className="muted">No step sessions yet.</div> : null}
-    </div>
+    </details>
   );
 }
 
@@ -191,21 +214,21 @@ function GrantTabRow({ g, steps }: { g: GrantView; steps: SpendNode[] }) {
  * claimed is the manager's, met / missed need building.fund. A key result a live grant names can't be deleted (the
  * server says why).
  */
-function KeyResultsEditor({ b, right }: { b: SnapshotBuilding; right?: ReactNode }) {
+function KeyResultsEditor({ b, grantId }: { b: SnapshotBuilding; grantId: string }) {
   const rev = useTown((s) => s.rev);
   useTown((s) => s.me);
   const tree = useLoad(() => api().keyResults(b.id), [b.id, rev]);
   const canFund = store.can("building.fund", b.id);
   const human = store.can("building.manage", b.id); // the web is the humans' client: a manage holder here is a human
-  const all = tree.data?.keyResults ?? [];
+  const all = (tree.data?.keyResults ?? []).filter((k) => k.grantId === grantId);
   return (
-    <Section title="Key results" right={right}>
-      <p className="direction">Each key result says how you'll know a grant's work is done, in terms a human can check in the live town. It belongs to its grant: the manager writes them in the grant proposal, and you edit the words here.</p>
+    <div className="plan-kr-editor">
+      <p className="direction">Each key result says how you'll know the grant's work is done, in terms a human can check in the live town. The manager writes them in the grant proposal, and you edit the words here.</p>
       {tree.loading && !tree.data ? <Loading /> : null}
       <ErrorLine error={tree.error} />
-      {tree.data && !all.length ? <Empty>No key results on the goal yet{b.kind !== "town-hall" ? ": the building is blocked until a grant is funded" : ""}.</Empty> : null}
+      {tree.data && !all.length ? <Empty>No key results of this grant to edit here.</Empty> : null}
       {all.length ? <ol className="kr-editor">{all.map((k, i) => <KeyResultRow key={k.id} n={i + 1} kr={k} canWrite={human} statuses={settableStatuses(canFund)} onChanged={tree.reload} />)}</ol> : null}
-    </Section>
+    </div>
   );
 }
 

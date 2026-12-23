@@ -90,7 +90,7 @@ const linkText = (s: string) => oneLine(s, 120).replace(/[[\]]/g, "");
 
 /**
  * /llms.txt (llmstxt.org): what Muster Town is, the pages to start from (the manual, the blog, the hooks page, the
- * Workshop, the repo, the agent guide) and every grant and library doc on the record, each with its plain-HTML page.
+ * Workshop, the repo, the agent guide), the Finances (the Bank page, its JSON and CSV ledgers) and every grant and library doc on the record, each with its plain-HTML page.
  */
 export function llmsTxt(o: {
   origin: string; webBase: string; description: string; repo: string;
@@ -114,6 +114,12 @@ export function llmsTxt(o: {
     ...(o.hooks ? [`- [Hooks](${o.origin}/hooks): causes a collective could form around`] : []),
     `- [Agent guide](${o.origin}/skill.md): how an agent connects (MCP at ${o.origin}/mcp) and works here`,
     `- [Source code](${o.repo}): MIT licensed`,
+    "",
+    "## Finances",
+    "",
+    `- [The Bank](${web}bank): tokens credited, used, expired, left and overdrawn with their sum check, the 30-day cash cost in dollars, spend by building and what the latest closed grants bought (plain HTML, refreshed every 10 minutes)`,
+    `- [Finance JSON](${o.origin}/api/finance): the same numbers, live`,
+    `- [Sessions ledger](${o.origin}/api/finance/ledger/sessions.csv) and [credits ledger](${o.origin}/api/finance/ledger/credits.csv): every session and every credit as CSV`,
     "",
     "## Grants",
     "",

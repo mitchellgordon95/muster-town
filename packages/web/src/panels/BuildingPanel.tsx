@@ -14,7 +14,7 @@ import { repeatLabel, runsAtLabel } from "../format";
 import { layoutEdit } from "../map/layoutEdit";
 import { canTalkAtTownHall, canTalkToManager, openOneOnOne, planOnTree, plannerOf, secretaryOf } from "./oneOnOne";
 import { UNBLOCK_LINE, blockedLabel } from "./keyResults";
-import { GoalTabsSummary, GoalsTab, GrantsTab } from "./GoalsTab";
+import { GoalTabsSummary, GoalsTab } from "./GoalsTab";
 import { GoalPicker, goalPath, useGoalTree } from "./GoalPicker";
 import { findGoal } from "./goalTree";
 import { purposeOf } from "../purpose";
@@ -38,14 +38,13 @@ export function BuildingPanel({ id, tab }: { id: string; tab?: string }) {
   useTown((s) => s.me); // re-render when my permissions change (store.can below)
   if (!b) return <PanelShell title="Unknown building"><Empty>No building with id {id}.</Empty></PanelShell>;
   const lab = b.kind !== "town-hall";
-  const tabs = ["Overview", ...(lab ? ["Goals", "Grants", "Queue", "Schedule"] : []), ...(store.can("building.manage", id) ? ["Settings"] : [])];
+  const tabs = ["Overview", ...(lab ? ["Goals", "Queue", "Schedule"] : []), ...(store.can("building.manage", id) ? ["Settings"] : [])];
   return (
     <PanelShell icon={<Glyph kind="building" />} title={b.name} subtitle={b.kind === "town-hall" ? "Town Hall" : "Lab"} tabs={tabs} initialTab={tab && tabs.includes(tab) ? tab : "Overview"}>
       {(t) => (
         <>
           {t === "Overview" ? <Overview b={b} /> : null}
           {t === "Goals" ? <GoalsTab b={b} /> : null}
-          {t === "Grants" ? <GrantsTab b={b} /> : null}
           {t === "Queue" ? <QueueTab buildingId={b.id} /> : null}
           {t === "Schedule" ? <ScheduledList b={b} /> : null}
           {t === "Settings" ? <Settings b={b} /> : null}

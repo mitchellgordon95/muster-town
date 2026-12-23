@@ -37,4 +37,27 @@ describe("client errors routes", () => {
       expect((await json(t.app, "GET", "/api/client-errors")).body.kinds[0].count).toBe(30);
     } finally { await t.close(); }
   });
+
+  it("a 500 is counted as a server error kind under its route pattern, not its URL; GET /api/server-errors is public (gr_v3vnp2goqj)", async () => {
+    const t = await seededApp();
+    const orig = console.error;
+    console.error = () => {};
+    try {
+      t.world.host.commit = "abcd1234ef";
+      t.world.host.startedAt = new Date(Date.now() - 60_000).toISOString();
+      t.world.meetings.require = () => { throw new Error("meeting table gone at row 12"); };
+      expect((await json(t.app, "GET", "/api/meetings/mt_aaaaaaaaaa", { headers: t.auth })).status).toBe(500);
+      expect((await json(t.app, "GET", "/api/meetings/mt_bbbbbbbbbb", { headers: t.auth })).status).toBe(500);
+      const v = await json(t.app, "GET", "/api/server-errors");
+      expect(v.status).toBe(200);
+      expect(v.body.kinds).toHaveLength(1);
+      expect(v.body.kinds[0]).toMatchObject({ where: "GET /api/meetings/:id", message: "meeting table gone at row <n>", count: 2, firstCommit: "abcd1234ef", lastCommit: "abcd1234ef", newSinceDeploy: true });
+      expect(v.body.newSinceDeploy).toBe(1);
+      expect(t.world.events.list({ types: ["server.error.new"] })).toHaveLength(1);
+      // a 4xx is the caller's mistake, not a server error; browser errors stay their own list
+      expect((await json(t.app, "GET", "/api/docs/dc_nonexistent0")).status).toBeLessThan(500);
+      expect((await json(t.app, "GET", "/api/server-errors")).body.kinds).toHaveLength(1);
+      expect((await json(t.app, "GET", "/api/client-errors")).body.kinds).toEqual([]);
+    } finally { console.error = orig; await t.close(); }
+  });
 });

@@ -698,7 +698,7 @@ export function BoardPanel({ buildingId }: { buildingId: string }) {
     </PanelShell>
   );
   return (
-    <PanelShell icon={<Glyph kind="board" />} title={`${b?.name ?? "Building"} board`} subtitle="Notes only: town-wide FYIs, the manager's standing rules and building-wide FYIs. The goal's key results and grants are on the building's Goals and Grants tabs; everything else is in the filing cabinet beside it.">
+    <PanelShell icon={<Glyph kind="board" />} title={`${b?.name ?? "Building"} board`} subtitle="Notes only: town-wide FYIs, the manager's standing rules and building-wide FYIs. The goal's grants and their key results are on the building's Goals tab; everything else is in the filing cabinet beside it.">
       <DocList board={board} townWide onEdited={board.reload} />
       {b ? <StandingRules buildingId={b.id} rules={b.rules ?? ""} /> : null}
       <DocList board={board} onEdited={board.reload} />

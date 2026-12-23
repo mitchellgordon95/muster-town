@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { FINANCE_CACHE_TTL_MS } from "../src/index.ts";
 import { seededWorld } from "./helpers.ts";
 
 const OPUS = "claude-opus-5-5";
@@ -62,8 +63,9 @@ describe("ledger row caches", () => {
     const se = world.ops.startSession(mei.id, { purpose: "manage", model: OPUS });
     world.budget.charge(mei.id, 3_000, 0.1);
     world.ops.endSession(se.id, { status: "done", counts: counts(3_000) });
-    // rows are frozen under vitest (ledger-rows.ts): a computation that changed one would throw here
-    const now = new Date(t0.getTime() + 1_000);
+    // rows are frozen under vitest (ledger-rows.ts): a computation that changed one would throw here.
+    // The result cache is time-keyed (as_riocm43841): the miss comes once its window has passed
+    const now = new Date(t0.getTime() + FINANCE_CACHE_TTL_MS);
     expect(strip(r.finance(now))).toEqual(strip(b.finance(now)));
     expect(strip(r.cash(desks, false, {}, now))).toEqual(strip(b.cash(desks, false, {}, now)));
     for (const w of ["today", "7d"] as const) expect(strip(r.spend(now, w))).toEqual(strip(b.spend(now, w)));

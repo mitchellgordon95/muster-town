@@ -18,6 +18,7 @@ import { freeTokens, goalFunding, grantGoalOf, grantsInFlightAt } from "./free-t
 import { estimateGrant, estimateVsActual, type EstimateVsActual } from "./grant-estimate.ts";
 import { holderOf } from "./permissions.ts";
 import { queuePostmortem } from "./postmortems.ts";
+import { priceSteps, stepPrice } from "./step-prices.ts";
 import { whereOf } from "./table.ts";
 import { newId, nowIso } from "./util.ts";
 import type { World } from "./world.ts";
@@ -121,9 +122,8 @@ export class Grants {
       spent[i] += spentBy.get(a.id) ?? 0;
       const st = startBy.get(a.id);
       if (st && (!started[i] || st < started[i]!)) started[i] = st;
-      const size = g.steps[i]!.size;
       out[i] = {
-        assignmentId: a.id, status: a.status, reportId: a.reportId, spentTokens: Math.round(spent[i]!), priceTokens: size ? table[size] : null,
+        assignmentId: a.id, status: a.status, reportId: a.reportId, spentTokens: Math.round(spent[i]!), priceTokens: stepPrice(g.steps[i]!, table),
         agentId: a.agentId, agentName: this.world.nameOf(a.agentId), startedAt: started[i],
       };
     }
@@ -577,7 +577,8 @@ export class Grants {
         const fundedWith = inp.fundWith ?? null;
         // no Bank gate (Mitchell, 1:1 mt_fgsticyyhr, 2026-11-02): a human may fund whatever they choose; what the usable
         // balance can't cover today is overdrawn and the grant's work waits its turn in the overdraft walk (free-tokens.ts)
-        next = this.save(g, actor, { ...edits, status: "funded", grantTokens: tokens, checkpointsDone: passed(spent, tokens), fundedBy: actor ? holderOf(actor).id : "system", fundedWith, fundedAt: nowIso() }, "fund", tokens, inp.note, via);
+        // each step's funded price (gr_ftuhi8k21i): calibration divides its spend by the table as it stands now, never by a later one
+        next = this.save(g, actor, { ...edits, steps: priceSteps(g.steps, grantPricingOf(this.world.town.get()).stepSizes), status: "funded", grantTokens: tokens, checkpointsDone: passed(spent, tokens), fundedBy: actor ? holderOf(actor).id : "system", fundedWith, fundedAt: nowIso() }, "fund", tokens, inp.note, via);
         const from = fundedWith ? ` funded from ${this.world.bank.input(fundedWith)?.label ?? fundedWith}` : "";
         this.event("grant.funded", next, actor, `Funded: ${grantName(next)} (${commas(tokens)} tokens${from})${this.overdraftNote(next)}`, deck);
         // grant B (gr_b5fyqibfx2): funding runs the plan, step 1 straight onto the building queue; no manager kickoff session
@@ -616,7 +617,8 @@ export class Grants {
         const checkpointsDone = tokens === g.grantTokens ? g.checkpointsDone : passed(spent, tokens);
         // the forecast stays, measured against the new ceiling
         const forecast = g.forecast ? { ...g.forecast, ceiling: tokens, overCeiling: g.forecast.projected > tokens, shortfall: Math.max(0, g.forecast.projected - tokens) } : g.forecast;
-        next = this.save(g, actor, { ...edits, status: "funded", grantTokens: tokens, checkpointsDone, topUpTokens: null, whatTopUpBuys: "", forecast, needsTopUp: !!forecast?.overCeiling }, "adjust", tokens, inp.note, via);
+        // each step's funded price (gr_ftuhi8k21i): calibration divides its spend by the table as it stands now, never by a later one
+        next = this.save(g, actor, { ...edits, steps: priceSteps(g.steps, grantPricingOf(this.world.town.get()).stepSizes), status: "funded", grantTokens: tokens, checkpointsDone, topUpTokens: null, whatTopUpBuys: "", forecast, needsTopUp: !!forecast?.overCeiling }, "adjust", tokens, inp.note, via);
         this.event("grant.funded", next, actor, `Adjusted: ${grantName(next)} (${commas(tokens)} tokens)${this.overdraftNote(next)}`, deck);
         break;
       }
