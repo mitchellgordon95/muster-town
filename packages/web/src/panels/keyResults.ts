@@ -155,6 +155,19 @@ export function grantKrLine(g: Pick<RowGrant, "keyResults" | "status">, today: s
   return `${head} · ${d < 0 ? `next was due ${dueDay(due)}, ${plural(-d, "day")} late` : `next due ${dueDay(due)}`}`;
 }
 
+/**
+ * One key result's due date as a grant page reads it (gr_3puhm1vleo, kr_5xm2s5yz94): "due in 5 days", "due tomorrow", "due
+ * today", "3 days late" (`late`: the warn colour) while it is open or claimed; a judged one (met, missed) reads "was due Dec 14".
+ * The ISO date goes in the tooltip.
+ */
+export function krDueWords(k: Pick<KeyResult, "status" | "due">, today: string = new Date().toISOString().slice(0, 10)): { text: string; late: boolean } | null {
+  if (!k.due) return null;
+  if (k.status !== "open" && k.status !== "claimed") return { text: `was due ${dueDay(k.due)}`, late: false };
+  const d = daysTo(k.due, today);
+  if (d < 0) return { text: `${plural(-d, "day")} late`, late: true };
+  return { text: d === 0 ? "due today" : d === 1 ? "due tomorrow" : `due in ${d} days`, late: false };
+}
+
 /** True when the next due date has passed (the line takes the late colour). */
 export function grantKrLate(g: Pick<RowGrant, "keyResults" | "status">, today: string = new Date().toISOString().slice(0, 10)): boolean {
   if (g.status === "closed") return false;

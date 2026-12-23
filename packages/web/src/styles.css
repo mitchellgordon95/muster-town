@@ -1325,4 +1325,10 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .plan-sub[open] > summary { margin-bottom: 6px; }
 .plan-sub-tree { font-size: var(--fs-sm); margin-bottom: 6px; }
 .bt-none { font-size: var(--fs-sm); }
-.grant-step-now { color: var(--ink); font-size: var(--fs-sm); margin-top: 2px; }
+.grant-step-now { color: inherit; font-size: var(--fs-sm); margin-top: 2px; }
+/* the grant page (gr_3puhm1vleo, kr_5xm2s5yz94): a key result's due date in words, late in the warn colour; one fold for how to check each */
+.kr-due.late { color: var(--warn); font-weight: 700; }
+.kr-checks { margin: 2px 0 4px; }
+.kr-check-list { margin: 2px 0 2px 18px; padding: 0; font-size: var(--fs-sm); }
+.grant-plan-money { margin: 2px 0 6px; display: grid; gap: 2px; }
+.grant-spend-line { font-size: var(--fs-sm); }
