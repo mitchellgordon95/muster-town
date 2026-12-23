@@ -2164,7 +2164,13 @@ export type AskCardInput = z.infer<typeof AskCardInput>;
  * assignments (parked continuations included), in adjusted tokens, and its price from the size table today (null: an
  * unsized step, planned before sizes). Both optional: an older server sends neither.
  */
-export const GrantStepState = z.object({ assignmentId: Id, status: AssignmentStatus, reportId: Id.nullable(), spentTokens: z.number().nonnegative().optional(), priceTokens: z.number().int().nonnegative().nullable().optional() });
+export const GrantStepState = z.object({
+  assignmentId: Id, status: AssignmentStatus, reportId: Id.nullable(), spentTokens: z.number().nonnegative().optional(), priceTokens: z.number().int().nonnegative().nullable().optional(),
+  /** who runs its latest assignment, and their name (gr_3puhm1vleo, kr_tf088fjzd9: a running step names its agent) */
+  agentId: Id.optional(), agentName: z.string().optional(),
+  /** when the step's first session started (over all its assignments); null before any ran */
+  startedAt: Iso.nullable().optional(),
+});
 export type GrantStepState = z.infer<typeof GrantStepState>;
 /** A step's state in plain words: "queued", "running", "done", "cancelled"; "" while none was queued. */
 export function grantStepWord(s: GrantStepState | null | undefined): string {

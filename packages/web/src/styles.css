@@ -1325,3 +1325,4 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .plan-sub[open] > summary { margin-bottom: 6px; }
 .plan-sub-tree { font-size: var(--fs-sm); margin-bottom: 6px; }
 .bt-none { font-size: var(--fs-sm); }
+.grant-step-now { color: var(--ink); font-size: var(--fs-sm); margin-top: 2px; }
