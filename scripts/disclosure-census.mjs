@@ -92,6 +92,8 @@ if (mode === "mock") {
     { kind: "assignment", id: "as_noor2" }, { kind: "session", id: "se_fork1" }, { kind: "manual" }, { kind: "stats" }, { kind: "help", id: "bl_carbon" },
     { kind: "goals" }, { kind: "goals", id: "gl_join" }, { kind: "outbox" }, { kind: "connect" }, { kind: "bank" }, { kind: "queue" },
   ];
+  // --buildings=bl_workshop adds more of the fixture's buildings
+  targets.push(...list(flags.buildings).filter((id) => !targets.some((t) => t.kind === "building" && t.id === id)).map((id) => ({ kind: "building", id })));
 } else {
   const origin = new URL(url).origin;
   const api = async (p) => { try { const r = await fetch(origin + p); return r.ok ? r.json() : {}; } catch { return {}; } };
