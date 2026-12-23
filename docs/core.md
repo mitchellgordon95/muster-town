@@ -64,6 +64,23 @@ funds it as a human, files a step report, reaches the gate and cuts it, on a tem
 - `packages/core/test/core-headless.test.ts`: the money path above, asserting `openAsks` and `townHallIntray` at each
   stage, with every call taken from the core's public exports.
 
+## From the terminal
+
+The `muster-town` CLI (`packages/cli`) is the proof of rule 3: a captain runs a collective from a terminal with no town
+open, and the CLI links only `@muster-town/schema`. After `muster-town login` (GitHub device flow, a user token in
+`~/.muster-town/user.env`) it calls the town's own routes as that human:
+
+| Command | Route | What the captain gets |
+|---|---|---|
+| `queue [--all\|--mine]` | `GET /api/buildings/town-hall/intray` | the decision queue in the hydrant's order, each ask with its type, recommendation and branches |
+| `ask <ak_>`, `decide <ak_> <branch>` | `GET /api/asks/:id`, `POST /api/asks/:id/decide` | one card; pressing a branch does its act as the human |
+| `grant fund\|counter\|reject\|continue\|adjust\|cut <gr_>` | `POST /api/grants/:id/decide` | the grant decided, the human's name on its history |
+| `forks [--watch]`, `fork <id>` | `GET /api/forks`, `GET /api/forks/:id` | every live fork the human may read (fork_status's rule), refreshed every few seconds |
+
+`GET /api/forks` is the one route grant gr_3dikrfbrn7 added. It is the `fork_status` verb's own read, for every live fork
+at once, so the town's views may use it too; it is not a CLI-only route. The commands are listed in the README and in
+docs/architecture.md "CLI".
+
 ## Embed
 
 A host that is not this repo (a script, a bot, another server) can run a collective's money path from an npm install,
