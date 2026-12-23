@@ -130,6 +130,13 @@ function Plan({ grant: g, managing }: { grant: GrantView; managing?: Managing })
 
 /** One propose / counter / fund / checkpoint decision / close, as the grant records it, with its note whole. */
 function HistoryEntry({ h }: { h: GrantView["history"][number] }) {
+  // the town's own edit at funding (due dates moved by the days the proposal waited): its note is the line
+  if (h.byId === "system" && h.action === "edit") return (
+    <li>
+      <time title={h.at}>{clock(h.at)}</time>
+      <span><b>The town</b> <DocText text={h.note} /> <span className="muted">· {timeAgo(h.at)}</span></span>
+    </li>
+  );
   return (
     <li>
       <time title={h.at}>{clock(h.at)}</time>
