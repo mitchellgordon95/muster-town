@@ -11,7 +11,7 @@ import { makeProdWatch } from "./prod-watch.ts";
 import { DockerBackend, dockerSafe, HostBackend, type DeskBackend, type SlotResolver, type WorkBackend } from "./desk/backend.ts";
 import { FlyApi } from "./desk/fly.ts";
 import { SandboxBackend } from "./desk/sandbox.ts";
-import { drainNudgeFacilitator, drainNudgeOneOnOne, gitHead, isAncestor, makeRedeployer, takeAdoptable, type RedeployDeps, type RedeployRequest } from "./redeploy.ts";
+import { DESK_IMAGE_MARKER, drainNudgeFacilitator, drainNudgeOneOnOne, gitHead, isAncestor, makeRedeployer, takeAdoptable, type RedeployDeps, type RedeployRequest } from "./redeploy.ts";
 import { gitAuthEnv, noRepoTokenReason, onDeskActivity, repoToken, runDeskSession, type DeskSessionOptions } from "./desk/session.ts";
 import { closeQuietOneOnOnes, humanUnanswered, newManageState, openOneOnOnes, wakeManager } from "./manage.ts";
 import { advanceCollecting, facilitate, newMeetingState, onMeetingMention, onMeetingStart } from "./meetings.ts";
@@ -956,6 +956,8 @@ export function startRuntime(opts: RuntimeOptions): Runtime {
   const deployBranch = townEnv("DEPLOY_BRANCH")?.trim();
   const prodWatch = redeployer && deployBranch && commit && originUrl(ctx.repoRoot) ? makeProdWatch({
     repoRoot: ctx.repoRoot, branch: deployBranch, redeployer, gitEnv: () => gitAuthEnv(world, desks.ghToken),
+    // sandbox-desk hosts (Fly) push the desk image when desk code changed since the last push (docker hosts build it on request)
+    ...(sandboxProvider ? { deskImage: () => world.town.marker(DESK_IMAGE_MARKER) } : {}),
     live: () => world.host.commit ?? null, startedAt: () => world.host.startedAt ?? null,
     event: (text, payload) => world.events.append({ type: "system", text, payload }),
   }) : null;

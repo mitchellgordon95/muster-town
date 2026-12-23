@@ -10,12 +10,16 @@
  *    redeploy runs (or another collective's holds the repo lock) is skipped. The same tip after a failed run waits PULL_RETRY_MS.
  *  - a stale repo lock (older than REPO_LOCK_STALE_MS: its run was killed, so nothing will unlink it) is not waited on: one
  *    event says so and the redeploy takes the lock over. Before this, one killed run stopped every deploy until a human acted.
+ *  - desk image: the redeploy also pushes the desk image when a desk-image input (schema `deskImageInput`: packages/desk/,
+ *    fly.desk.toml, scripts/fly-desk-image.sh) changed between the commit the image was last built from (`deskImage`, the meta
+ *    marker the redeploy writes after a push) and the tip, or when that commit is unknown. Before this the puller never asked for
+ *    the image, so desks ran the 2026-11-02 image for seven weeks after agents lost redeploy (11-17).
  * Nothing is ahead: nothing is called (the redeploy's own no-op guard is not relied on). A fetch failure is one system event,
  * then quiet until a fetch works again (one more event). On only where MUSTER_TOWN_DEPLOY_BRANCH is set (runtime index.ts).
  */
 import { statSync } from "node:fs";
 import { join } from "node:path";
-import { deployable } from "@muster-town/schema";
+import { deployable, deskImageInput } from "@muster-town/schema";
 import { realCommandRunner, REPO_LOCK_STALE_MS, type CommandRunner, type Redeployer } from "./redeploy.ts";
 
 /** least time between a server start (or a pull this watcher asked for) and the next restart it asks for; CI's promote used 15 min */
@@ -36,6 +40,8 @@ interface ProdWatchDeps {
   /** when this server started (world.host.startedAt) */
   startedAt: () => string | null;
   redeployer: Pick<Redeployer, "redeploy" | "running">;
+  /** the commit the desk image was last built from (null: unknown, so the next deploy builds it); left out, the image is never asked for */
+  deskImage?: () => string | null;
   /** writes a system event */
   event: (text: string, payload: Record<string, unknown>) => void;
   gitEnv?: () => Record<string, string>;
@@ -60,6 +66,8 @@ export function makeProdWatch(d: ProdWatchDeps): ProdWatch {
   /** `${live}..${tip}` → whether it carries a deployable change (one diff per pair) */
   const pairs = new Map<string, boolean>();
   let lastTry: { tip: string; at: number } | null = null;
+  /** `${built}..${tip}` → whether a desk-image input changed (one diff per pair) */
+  const imagePairs = new Map<string, boolean>();
   const say = (text: string, payload: Record<string, unknown>) => { if (!stopped) d.event(text, { prodWatch: true, branch: d.branch, ...payload }); };
   /** the mtime of the stale lock already told about (one event per left-over lock) */
   let staleTold: number | null = null;
@@ -68,6 +76,24 @@ export function makeProdWatch(d: ProdWatchDeps): ProdWatch {
     try { return now() - statSync(join(cwd, ".muster-town-redeploy.lock")).mtimeMs; } catch { return null; }
   };
   const git = (args: string[], timeoutMs = 30_000) => run("git", args, { cwd, timeoutMs, env: d.gitEnv?.() ?? {} });
+
+  /** whether the deploy of `tip` should also push the desk image */
+  async function imageStale(tip: string): Promise<boolean> {
+    if (!d.deskImage) return false;
+    const built = d.deskImage();
+    if (!built) return true;
+    if (built === tip) return false;
+    const key = `${built}..${tip}`;
+    let stale = imagePairs.get(key);
+    if (stale === undefined) {
+      const diff = await git(["diff", "--name-only", built, tip]);
+      // a commit this checkout doesn't have (or a broken diff): build it rather than leave desks on an unknown image
+      stale = diff.code !== 0 || diff.stdout.split("\n").map((l) => l.trim()).filter(Boolean).some(deskImageInput);
+      imagePairs.clear();
+      imagePairs.set(key, stale);
+    }
+    return stale;
+  }
 
   async function once(): Promise<ProdWatchResult> {
     // a redeploy (this server's, or another collective's on the same checkout) owns the repo's git now
@@ -107,8 +133,10 @@ export function makeProdWatch(d: ProdWatchDeps): ProdWatch {
       staleTold = t - age;
       say(`Prod watch: the redeploy lock is ${Math.round(age / 60_000)} min old (a run was cut before it could remove it); redeploying anyway`, { staleLockMs: Math.round(age) });
     }
+    const image = await imageStale(tip);
+    if (stopped) return "busy";
     lastTry = { tip, at: t };
-    d.redeployer.redeploy({ image: false, requestedBy: `${d.branch} branch` });
+    d.redeployer.redeploy({ image, requestedBy: `${d.branch} branch` });
     return "redeploy";
   }
 

@@ -3385,5 +3385,5 @@ export * from "./desks.ts";
 export * from "./helpers.ts";
 export * from "./research.ts";
 export * from "./queue-order.ts";
-export { deployable } from "./deploy.ts";
+export { deployable, deskImageInput } from "./deploy.ts";
 export { townEnv, townEnvBoth, ENV_PREFIX, OLD_ENV_PREFIX, type TownEnvName } from "./env.ts";
