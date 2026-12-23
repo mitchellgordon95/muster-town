@@ -19,6 +19,7 @@ import { ASK_FIRST, bearer, INTERACT_ALLOWLIST, interactingUser, parse, requireU
 import { collectives, renderHome, renderRetired } from "./home.ts";
 import { REPO, SITE_DESCRIPTION, shareRoutes, sitePages, siteRoutes } from "./share.ts";
 import { isRecordDoc, isRecordGrant, llmsTxt } from "./record-pages.ts";
+import { bankPageCache, bankSnapshot } from "./bank-page.ts";
 import { IndexNow, indexNowEnabled } from "./indexnow.ts";
 import { CreateCollectiveInput, RenameCollectiveInput, type Hub } from "./hub.ts";
 import type { BackupJob } from "./backup/index.ts";
@@ -299,7 +300,20 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   // a hosted collective serves the same client (its HTML still loads /workshop/assets/ from the root app)
   // the client's page and its share paths (<webBase>doc/<id>, <webBase>grant/<id>) carry preview tags (share.ts)
   const origin = (townEnv("PUBLIC_URL") ?? "https://muster.town").replace(/\/+$/, "");
-  if (haveWeb) await app.register(shareRoutes({ world: opts.world, origin, webBase, dist: dist!, townName: () => opts.world.town.get().name }));
+  // <webBase>bank (gr_8wozhlzxma, bank-page.ts): the Bank in plain HTML from one snapshot of the /api/finance reads, kept 10 minutes;
+  // the cash read takes the same Fly arguments as GET /api/finance (routes/town.ts flyArgs)
+  const bankReads = () => {
+    const w = opts.world, hosted = !!w.host.hosted, desks = w.desksConfig(), townOnFly = !!process.env.FLY_APP_NAME && !hosted, now = new Date();
+    return bankSnapshot({
+      finance: () => w.bank.reads.finance(now),
+      cash: () => w.bank.reads.cash(desks, townOnFly, { capUsdPerDay: desks.billCapUsd, hosted }, now),
+      sources: () => w.bank.reads.sources(now),
+      bought: (days) => w.bank.reads.bought(days, now),
+      free: () => w.bank.freeTokens?.() ?? null,
+    });
+  };
+  const bank = { snapshot: bankPageCache(bankReads), apiBase: `${prefix}/api/` };
+  if (haveWeb) await app.register(shareRoutes({ world: opts.world, origin, webBase, dist: dist!, townName: () => opts.world.town.get().name, bank }));
   if (haveWeb) await app.register(fastifyStatic, { root: dist!, prefix: webBase, wildcard: true });
   // /workshop goes to /workshop/, query kept; browsers carry the #fragment across the redirect on their own
   const toWeb = async (req: FastifyRequest, reply: FastifyReply) => { const q = req.url.indexOf("?"); return reply.redirect(webBase + (q >= 0 ? req.url.slice(q) : "")); };
@@ -365,7 +379,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     // and the town's record (gr_wa5vj1fn5e, record-pages.ts): every grant and library doc on it, each a plain-HTML page
     const recordGrants = () => opts.world.grants.where("status != 'draft'", [], "ORDER BY createdAt, rowid").filter(isRecordGrant);
     const recordDocs = () => opts.world.docs.where("state IN ('library', 'building') AND type IN ('article', 'page', 'skill', 'source', 'deck')", [], "ORDER BY createdAt, rowid").filter(isRecordDoc);
-    const pages = () => sitePages({ clientPaths: list().filter((c) => c.started && c.url).map((c) => c.url), posts: posts(), hooks: hooks(), hookPages: hookPages(), webBase, grants: recordGrants(), docs: recordDocs() });
+    const pages = () => sitePages({ clientPaths: list().filter((c) => c.started && c.url).map((c) => c.url), posts: posts(), hooks: hooks(), hookPages: hookPages(), webBase, grants: recordGrants(), docs: recordDocs(), bank: haveWeb });
     const llms = () => llmsTxt({ origin, webBase, description: SITE_DESCRIPTION, repo: REPO, manual: findManual(opts.world), hooks: !!hooks(), grants: recordGrants(), docs: recordDocs() });
     // IndexNow (indexnow.ts): on muster.town only unless MUSTER_TOWN_INDEXNOW says; new or changed pages are pushed every 10 minutes
     const indexNow = indexNowEnabled(townEnv("INDEXNOW"), townEnv("PUBLIC_URL")) ? new IndexNow({ world: opts.world, origin, pages, log: (l) => app.log.info(l) }) : null;

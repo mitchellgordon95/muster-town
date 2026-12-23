@@ -9,6 +9,7 @@ import type { World } from "@muster-town/core";
 import { grantName, esc } from "@muster-town/schema";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { docHtml, grantHtml, isRecordDoc, isRecordGrant, withRoot } from "./record-pages.ts";
+import { BANK_PAGE_DESCRIPTION, bankHtml, type BankPageSnapshot } from "./bank-page.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -83,11 +84,14 @@ export function sitePages(o: {
   clientPaths: string[]; posts: { slug: string; date: string; updated?: string }[]; hooks?: { updated?: string } | null; hookPages?: { slug: string; updated?: string }[];
   /** the record's plain-HTML pages (gr_wa5vj1fn5e, record-pages.ts): `<webBase>grant/<id>` and `<webBase>doc/<id>` */
   webBase?: string; grants?: { id: string; updatedAt: string }[]; docs?: { id: string; updatedAt: string }[];
+  /** the Bank's plain-HTML page `<webBase>bank` (gr_8wozhlzxma, bank-page.ts), listed right after the clients */
+  bank?: boolean;
 }): SitePage[] {
   const web = o.webBase ?? "/workshop/";
   const all: SitePage[] = [
     { path: "/" },
     ...o.clientPaths.map((path) => ({ path })),
+    ...(o.bank ? [{ path: `${web}bank` }] : []),
     { path: "/blog" },
     ...o.posts.map((p) => ({ path: `/blog/${p.slug}`, lastmod: p.updated ?? p.date })),
     ...(o.hooks ? [{ path: "/hooks", lastmod: o.hooks.updated }] : []),
@@ -158,7 +162,11 @@ function sharedPreview(world: World, kind: "doc" | "grant", id: string, webBase:
  * #root for readers that run no JavaScript (the client replaces it). A share path rewrites the address to `<webBase>#/doc/<id>` before
  * the client boots, so the client routes it as before and a reload stays on the page.
  */
-export function shareRoutes(o: { world: World; origin: string; webBase: string; dist: string; townName: () => string }) {
+export function shareRoutes(o: {
+  world: World; origin: string; webBase: string; dist: string; townName: () => string;
+  /** `<webBase>bank` (gr_8wozhlzxma): the Bank's cached snapshot (bank-page.ts bankPageCache) and where its API is */
+  bank?: { snapshot: () => BankPageSnapshot; apiBase: string };
+}) {
   const townTitle = () => { const n = o.townName(); return n === SITE_NAME ? SITE_NAME : `${n} · ${SITE_NAME}`; };
   const image = `${o.origin}/og.png`;
   const index = () => readFileSync(join(o.dist, "index.html"), "utf8");
@@ -176,6 +184,12 @@ export function shareRoutes(o: { world: World; origin: string; webBase: string; 
           `history.replaceState(null, "", ${JSON.stringify(`${o.webBase}#/${kind}/${id}`)});`));
       });
     }
+    // the Bank in plain HTML (bank-page.ts): one cached snapshot, so a crawler's fetch never recomputes the ledger
+    const bank = o.bank;
+    if (bank) app.get(`${o.webBase}bank`, async (_req, reply) =>
+      html(reply, withPreview(withRoot(index(), bankHtml(bank.snapshot(), { webBase: o.webBase, apiBase: bank.apiBase, townName: o.townName() })),
+        { title: `The Bank · ${o.townName()}`, description: BANK_PAGE_DESCRIPTION, url: `${o.origin}${o.webBase}bank`, image },
+        `history.replaceState(null, "", ${JSON.stringify(`${o.webBase}#/bank`)});`)));
   };
 }
 
