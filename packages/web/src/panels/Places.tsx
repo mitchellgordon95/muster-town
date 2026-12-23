@@ -4,7 +4,7 @@
  */
 import { clearDraft, useDraft } from "../draft";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BOARD_TYPES, DocType, grantName, isJudgedKr, krStatusWords, estimateRangeOf, type AccessRequestView, type CaptainRequestView, type CheckpointEvidence, type Doc, evidenceKrLine, NO_FORK_EVIDENCE, grantStepWord, grantStopOf, topUpLine, type GrantStop, type ScheduleView, type FunderWeek, type GrantView, type IntrayRoute, type Meeting, type DigestRunView, historyActor, historyNote } from "@muster-town/schema";
+import { BOARD_TYPES, DocType, grantName, isJudgedKr, krStatusWords, estimateRangeOf, type AccessRequestView, type CaptainRequestView, type CheckpointEvidence, type Doc, evidenceKrLine, NO_FORK_EVIDENCE, grantStepWord, type GrantStepState, grantStopOf, topUpLine, type GrantStop, type ScheduleView, type FunderWeek, type GrantView, type IntrayRoute, type Meeting, type DigestRunView, historyActor, historyNote } from "@muster-town/schema";
 import { api, type Board, type BulletinNote, type ThreadEntry } from "../api";
 import { unfundableReason } from "./keyResults";
 import { store, useTown, roleOf } from "../state";
@@ -24,6 +24,7 @@ import { decideJoin, letInGoal } from "./letIn";
 import { fundedOnly, type IntrayView } from "./funderFilter";
 import { CompactLine, reportPill } from "./intrayList";
 import { StepStrip } from "./StepStrip";
+import { latestThought, nowLine } from "./nowLine";
 
 /** The decision queue's "Mine / All" (docs/goals.md step 4): under Mine, only the items routed to the viewer. */
 export function mineOnly<T extends { id: string }>(items: T[], routes: Record<string, IntrayRoute>, view: IntrayView, funder?: FunderWeek | null): T[] {
@@ -313,9 +314,17 @@ function GrantLink({ id, className }: { id: string; className?: string }) {
 }
 
 /** "Funded 2M tokens", "Closed: met", … for a grant nobody has to decide on right now. */
-function grantSettledLine(g: GrantView): string {
+/** Every step of the plan is done: nothing more is queued, the grant waits on its manager to close it (gr_3puhm1vleo). */
+export function allStepsDone(g: Pick<GrantView, "steps" | "stepStates">): boolean {
+  return g.steps.length > 0 && g.steps.every((_, i) => g.stepStates?.[i]?.status === "done");
+}
+
+export function grantSettledLine(g: GrantView, managerName?: string): string {
   switch (g.status) {
-    case "funded": return `Funded ${fmtTokens(g.grantTokens ?? 0)} ${ADJ}${g.fundedAt ? ` ${timeAgo(g.fundedAt)}` : ""}${funderLine(g)}; sessions draw on it until the next checkpoint.`;
+    case "funded": {
+      const funded = `Funded ${fmtTokens(g.grantTokens ?? 0)} ${ADJ}${g.fundedAt ? ` ${timeAgo(g.fundedAt)}` : ""}${funderLine(g)}`;
+      return allStepsDone(g) ? `All steps done · waits on ${managerName ? `★ ${managerName}` : "its manager"} to close it. ${funded}.` : `${funded}; sessions draw on it until the next checkpoint.`;
+    }
     case "stopping": return "Stopping: its forks are wrapping up and filing their reports; it closes as stopped when no session runs on it.";
     case "closed": return `Closed${g.outcome ? `: ${g.outcome}` : ""}${g.closedAt ? `, ${timeAgo(g.closedAt)}` : ""}.`;
     case "rejected": return "Rejected.";
@@ -503,7 +512,7 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
           <div className="actions decide-footer">{talk}</div>
         </div>
       </>) : g.status === "funded" && canFund ? (<>
-        <div className="muted">{grantSettledLine(g)}</div>
+        <div className="muted">{grantSettledLine(g, manager?.name)}</div>
         <div className="grant-decide">
           <div className="grant-inputs"><Field label="Note"><input value={note} placeholder="optional: the evidence the work is done" onChange={(e) => setNote(e.target.value)} /></Field></div>
           <div className="actions decide-footer"><Act small run={close} title="Close it as done now; the unspent tokens return to the Bank">Close grant</Act>{talk}</div>
@@ -511,7 +520,7 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
       </>) : g.status === "countered" ? (
         <><div className="muted">Countered: waiting for {manager ? `★ ${manager.name}` : "the manager"} to revise and propose again.</div>{footer}</>
       ) : !decidable ? (
-        <><div className="muted">{grantSettledLine(g)}</div>{footer}</>
+        <><div className="muted">{grantSettledLine(g, manager?.name)}</div>{footer}</>
       ) : !canFund && !memberFund ? (
         <><div className="muted">Funding decisions are for humans with building.fund, the captain of its goal, or anyone with a Bank input that has tokens left.</div>{footer}</>
       ) : onPage ? (<>
@@ -595,7 +604,8 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
 
 /**
  * The plan's steps, numbered (grant B gr_b5fyqibfx2, kr_snardl39qh): funding queues step 1, each step's report the next.
- * Once funded each step says where its latest assignment stands (queued, running, done, cancelled).
+ * Once funded each step says where its latest assignment stands (queued, running, done, cancelled); a running step says
+ * who runs it and what they are doing now, how long it has run and what it spent of its size (gr_3puhm1vleo, kr_tf088fjzd9).
  */
 export function GrantSteps({ grant: g }: { grant: Pick<GrantView, "steps" | "stepStates"> }) {
   if (!g.steps?.length) return null;
@@ -604,10 +614,45 @@ export function GrantSteps({ grant: g }: { grant: Pick<GrantView, "steps" | "ste
       <b>Steps</b> <span className="muted">· funding queues step 1; each step's report queues the next</span>
       <ol className="grant-steps">
         {g.steps.map((st, i) => {
-          const word = grantStepWord(g.stepStates?.[i]);
-          return <li key={i} title={st.description}>{st.title}{word ? <> <span className={`grant-step-state ${word}`}>· {word}</span></> : null}</li>;
+          const ss = g.stepStates?.[i];
+          const word = grantStepWord(ss);
+          return (
+            <li key={i} title={st.description}>{st.title}{word ? <> <span className={`grant-step-state ${word}`}>· {word}</span></> : null}
+              {ss?.status === "active" ? <RunningStep n={i + 1} of={g.steps.length} ss={ss} /> : null}
+            </li>
+          );
         })}
       </ol>
+    </div>
+  );
+}
+
+/** How long a step has run, in plain words: "just started", "40 min", "2 h 5 min", "3 days". */
+export function runningFor(startedAt: string, now = Date.now()): string {
+  const min = Math.max(0, Math.floor((now - new Date(startedAt).getTime()) / 60_000));
+  if (min < 1) return "just started";
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return min % 60 ? `${h} h ${min % 60} min` : `${h} h`;
+  return `${Math.floor(h / 24)} days`;
+}
+
+/** The running step's line: "Step 1 of 3 · Teo 1 · editing GoalsTab.tsx · 40 min · 73k of 150k" (the agent's Now line, nowLine.ts). */
+function RunningStep({ n, of, ss }: { n: number; of: number; ss: GrantStepState }) {
+  const agent = useTown((s) => (ss.agentId ? s.agents[ss.agentId] : undefined));
+  const events = useTown((s) => s.events);
+  const thought = useMemo(() => (agent && agent.status === "working" ? latestThought(events, agent.id) : null), [events, agent]);
+  const now = agent ? nowLine({ agent, thought })?.now.replace(/^Now:\s*/, "") : "";
+  const doing = now ? now.charAt(0).toLowerCase() + now.slice(1) : "";
+  const name = agent?.name ?? ss.agentName;
+  const spend = ss.spentTokens !== undefined ? (ss.priceTokens ? `${fmtTokens(ss.spentTokens)} of ${fmtTokens(ss.priceTokens)}` : `${fmtTokens(ss.spentTokens)} spent`) : "";
+  return (
+    <div className="grant-step-now">
+      Step {n} of {of}
+      {name && ss.agentId ? <> · <button className="link" onClick={() => store.open({ kind: "agent", id: ss.agentId! })} title={`Open ${name}`}>{name}</button></> : null}
+      {doing ? <> · <DocText text={doing} /></> : null}
+      {ss.startedAt ? <> · {runningFor(ss.startedAt)}</> : <> · not started yet</>}
+      {spend ? <> · {spend}</> : null}
     </div>
   );
 }

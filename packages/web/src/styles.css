@@ -1285,3 +1285,4 @@ div.spend-row > .muted { font-size: var(--fs-xs); }
 .bt-goal-children { display: flex; flex-direction: column; gap: 10px; margin: 4px 0 0 6px; padding-left: 10px; border-left: 2px solid var(--line); }
 .bt-grant { display: flex; flex-direction: column; gap: 2px; margin-left: 4px; }
 .bt-none { font-size: var(--fs-sm); }
+.grant-step-now { color: var(--ink); font-size: var(--fs-sm); margin-top: 2px; }

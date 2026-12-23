@@ -97,25 +97,35 @@ export class Grants {
     return g.steps.map((_, i) => i).filter((i) => !done.has(i));
   }
 
-  /** Per step of the plan, its latest assignment (`grantStep`): queued, running, done or cancelled, what the step spent and its table price; null while none was queued. */
+  /** Per step of the plan, its latest assignment (`grantStep`): queued, running, done or cancelled, who runs it, when the step first started, what it spent and its table price; null while none was queued. */
   stepStates(g: Grant): (GrantStepState | null)[] {
     if (!g.steps.length) return [];
     const out: (GrantStepState | null)[] = g.steps.map(() => null);
     const steps = this.world.assignments.where("grantId = ? AND grantStep IS NOT NULL", [g.id], "ORDER BY createdAt, rowid");
     // what each step spent over all its assignments (gr_3na7vdmd52): a parked continuation carries the same grantStep
     const spentBy = new Map<string, number>();
+    const startBy = new Map<string, string>();
     if (steps.length) {
       for (const s of this.world.sessions.where("assignmentId IN (SELECT id FROM assignments WHERE grantId = ? AND grantStep IS NOT NULL)", [g.id])) {
         spentBy.set(s.assignmentId!, (spentBy.get(s.assignmentId!) ?? 0) + sessionTokens(s));
+        const was = startBy.get(s.assignmentId!);
+        if (!was || s.startedAt < was) startBy.set(s.assignmentId!, s.startedAt);
       }
     }
     const spent = g.steps.map(() => 0);
+    const started: (string | null)[] = g.steps.map(() => null);
     const table = grantPricingOf(this.world.town.get()).stepSizes;
     for (const a of steps) {
       if (a.grantStep! >= out.length) continue;
-      spent[a.grantStep!] += spentBy.get(a.id) ?? 0;
-      const size = g.steps[a.grantStep!]!.size;
-      out[a.grantStep!] = { assignmentId: a.id, status: a.status, reportId: a.reportId, spentTokens: Math.round(spent[a.grantStep!]!), priceTokens: size ? table[size] : null };
+      const i = a.grantStep!;
+      spent[i] += spentBy.get(a.id) ?? 0;
+      const st = startBy.get(a.id);
+      if (st && (!started[i] || st < started[i]!)) started[i] = st;
+      const size = g.steps[i]!.size;
+      out[i] = {
+        assignmentId: a.id, status: a.status, reportId: a.reportId, spentTokens: Math.round(spent[i]!), priceTokens: size ? table[size] : null,
+        agentId: a.agentId, agentName: this.world.nameOf(a.agentId), startedAt: started[i],
+      };
     }
     return out;
   }
