@@ -32,10 +32,10 @@ describe("the grant page's managing line", () => {
     expect(renderToStaticMarkup(<ManagingLine m={undefined} />)).toBe("");
   });
 
-  it("sits right under the spend line and leaves the spend against the ceiling as it was", () => {
+  it("off the page (a queue row) sits right under the spend line and leaves the spend against the ceiling as it was", () => {
     const g = { ...grants.find((x) => x.status === "funded")!, status: "checkpoint" as const, grantTokens: 300_000, spentTokens: 150_000 };
     store.state = { ...store.state, me: { isAdmin: true, roles: [], user: { id: "us_m" } } as never, agents: { ag_m: { id: "ag_m", name: "Moss", kind: "resident", status: "idle", homeBuildingId: g.buildingId, buildingId: g.buildingId, forkOf: null } } as never, buildings: [{ id: g.buildingId, name: "B", managerAgentId: "ag_m" }] as never };
-    const h = renderToStaticMarkup(<GrantRow grant={g} onPage onDecided={() => undefined} onOpenDoc={() => undefined} below={<ManagingLine m={{ tokens: 40_000, wakes: 2, decisions: 3 }} />} />);
+    const h = renderToStaticMarkup(<GrantRow grant={g} onDecided={() => undefined} onOpenDoc={() => undefined} below={<ManagingLine m={{ tokens: 40_000, wakes: 2, decisions: 3 }} />} />);
     const spend = h.indexOf("150k of 300k adj. tokens spent (50%)");
     const managing = h.indexOf("Managing it: 40k adj. tokens over 3 decisions");
     expect(spend).toBeGreaterThan(0);
