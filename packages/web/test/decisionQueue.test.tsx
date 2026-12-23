@@ -369,3 +369,16 @@ describe("links to the Town Hall in-tray open the queue", () => {
     expect(store.state.panel?.kind).toBe("queue");
   });
 });
+
+describe("one queue order for the town and the CLI (gr_3dikrfbrn7 step 2)", () => {
+  it("the hydrant's order functions are schema's, the ones `muster-town queue` calls", async () => {
+    const schema = await import("@muster-town/schema");
+    const web = await import("../src/panels/queueOrder");
+    const asks = await import("../src/panels/asks");
+    expect(web.queueItems).toBe(schema.queueItems);
+    expect(web.hydrantQueue).toBe(schema.hydrantQueue);
+    expect(web.mineAsks).toBe(schema.mineAsks);
+    expect(web.cardsBeingWritten).toBe(schema.cardsBeingWritten);
+    expect(asks.sortAsks).toBe(schema.sortAsks);
+  });
+});
