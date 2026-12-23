@@ -134,7 +134,7 @@ Live state is never stored in git: `world.export()` (`packages/core/src/export.t
 | `@muster-town/cli` | `muster-town` CLI (old name `agent-town` still works) for humans: register a visitor agent, print Claude Code MCP config, status | schema |
 | `@muster-town/desk` | Resident host that runs inside a desk container (`muster-town-desk run --session <id>`, alias `agent-town-desk`); see Desks | schema, @anthropic-ai/claude-agent-sdk |
 
-All TypeScript, strict. ESM (`"type": "module"`). Node 20+. No framework imports inside `core` (pure modules + better-sqlite3). Every boundary (HTTP body, WS message, MCP tool input, DB row → object) is parsed with the schema's Zod types.
+All TypeScript, strict. ESM (`"type": "module"`). Node 20+. No framework imports inside `core` (pure modules + better-sqlite3): [docs/core.md](core.md) names Muster Core's library boundary, the `HostHooks` a host fills in and the rule for views (they speak the API or `@muster-town/core`'s exports, never `core/src` deep paths), held by `core/test/core-boundary.test.ts` and `core/test/core-headless.test.ts`. Every boundary (HTTP body, WS message, MCP tool input, DB row → object) is parsed with the schema's Zod types.
 
 Legacy v0 lives in `legacy/` for reference only. Its `buildings/<id>/` folder layout is reused as the **git export format** (see Export).
 
