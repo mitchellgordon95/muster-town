@@ -84,6 +84,8 @@ export function GoalTreePanel({ goalId: opened, building, onClose }: { goalId?: 
   useEffect(() => {
     const at = root && focusKr ? krGoal(root, focusKr) : null;
     if (at) select(at.id);
+    // the tree carries no key result rows (gr_nomgfeu5md): a deep-linked one opens the goal its row names
+    else if (root && focusKr) api().keyResult(focusKr).then((k) => { if (k.goalId && findGoal(root, k.goalId)) select(k.goalId); }, () => undefined);
   }, [root?.id, focusKr]);
   const toggle = (id: string) => setCollapsed((c) => { const n = new Set(c ?? opening); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const select = (id: string | null) => {
@@ -182,6 +184,9 @@ function GoalDetail({ root, node, me, proposals, focusKr, onSelect, onDone }: { 
   const [form, setForm] = useDraft<"" | "edit" | "goal" | "kr" | "move" | "owner" | "retire" | "change">(`goal:${node.id}:form`, "");
   const rev = useGoalRev();
   const changes = useLoad(() => api().goalChanges({ goalId: node.id, open: true }), [node.id, rev]);
+  // the tree carries only counts (gr_nomgfeu5md): the goal's archived key results load when it opens, again as the tree reloads
+  const rows = useLoad(() => api().goalKeyResults(node.id), [node.id, node, rev]);
+  const krs: TreeKr[] = rows.data ?? node.keyResults;
   const open = changes.data?.[0] ?? null;
   const done = () => { setForm(""); onDone(); };
   const mark = (k: TreeKr, status: KeyResultStatus) => api().updateKeyResult(k.id, { status }).then(onDone);
@@ -224,8 +229,8 @@ function GoalDetail({ root, node, me, proposals, focusKr, onSelect, onDone }: { 
       {form === "retire" ? <RetireForm root={root} node={node} onDone={() => { done(); onSelect(node.parentId); }} /> : null}
       {proposals.length ? <Proposals root={root} list={proposals} me={me} onDone={onDone} here={node.id === ROOT_GOAL_ID ? null : node.text} /> : null}
       <ProducedBlock node={node} />
-      <Section title={krHeading(node.keyResults)}>
-        {node.keyResults.length ? <KrLines krs={node.keyResults} cards focus={focusKr} actions={can ? (k) => isArchived(k) ? null : k.underReviewSince ? <ReviewActs root={root} k={k} onDone={onDone} onArchive={() => setMissing({ k, archive: true })} /> : <span className="goal-kr-acts">
+      <Section title={krHeading(krs)}>
+        {!rows.data && !rows.error && node.archivedKrs?.total ? <Loading /> : rows.error ? <ErrorLine error={rows.error} /> : krs.length ? <KrLines key={rows.data ? "rows" : "tree"} krs={krs} cards focus={focusKr} actions={can ? (k) => isArchived(k) ? null : k.underReviewSince ? <ReviewActs root={root} k={k} onDone={onDone} onArchive={() => setMissing({ k, archive: true })} /> : <span className="goal-kr-acts">
           <Act small tone="ok" run={() => mark(k, "met")} title="A human marks it met: it archives under this goal">Met</Act>
           <button className="btn sm bad" onClick={() => setMissing({ k, archive: false })} title="A human marks it missed: it archives under this goal and a postmortem is queued">Missed</button>
         </span> : undefined} /> : <Empty>No key results under this goal{can ? ": add a dated one with + Key result." : "."}</Empty>}
@@ -299,7 +304,7 @@ function ChangeForm({ node, onDone }: { node: GoalTreeNode; onDone: () => void }
 /** An under-review key result (a reorg): Keep (clears the flag), Move (to another goal), or Archive (as missed). */
 function ReviewActs({ root, k, onDone, onArchive }: { root: GoalTreeNode; k: TreeKr; onDone: () => void; onArchive: () => void }) {
   const [to, setTo] = useState("");
-  const targets = treeRows(root, false).map((r) => r.node).filter((g) => !g.keyResults.some((x) => x.id === k.id));
+  const targets = treeRows(root, false).map((r) => r.node).filter((g) => g.id !== k.goalId && !g.keyResults.some((x) => x.id === k.id));
   return (
     <span className="goal-kr-acts">
       <Act small tone="ok" run={() => api().reviewKeyResult(k.id, { action: "keep" }).then(onDone)} title="It still serves the goal: clear the flag">Keep</Act>

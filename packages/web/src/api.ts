@@ -11,7 +11,7 @@ import type {
   Ask, AskType, FeedNotice, Notice, NoticeKind, StepCalibration, StepSize, StepSizeTable,
   GoalTreeNode, Goal, GoalProposal, GoalSpend, GoalProduced, QueueBoard, IntrayRoutes, CreateGoalInput, UpdateGoalInput, RetireGoalInput, DecideGoalProposalInput, ChangeGoalInput, ReviewKeyResultInput, GoalChangeView, FreeTokens,
 } from "@muster-town/schema";
-import { grantPricingOf } from "@muster-town/schema";
+import { grantPricingOf, isJudgedKr } from "@muster-town/schema";
 import { arrivalSource, visitorId } from "./visitor";
 import { knownNames } from "./names";
 import type { ClientErrorPost, ClientErrorSource } from "./clientErrors";
@@ -734,6 +734,10 @@ export interface Api {
   goalTree(): Promise<GoalTreeNode>;
   /** The goal editor (docs/goals.md "The Town Hall goal editor"): GET /api/goals?retired=1 and the edits (`goals.edit`). A goal's history (GET /api/goals/:id/history) is for agents, not shown in the web. */
   goalTreeWithRetired(): Promise<GoalTreeNode>;
+  /** GET /api/goals/:id's key results that the goal shows as history (archived, met or missed): the tree sends only their counts */
+  goalKeyResults(id: string): Promise<KeyResult[]>;
+  /** GET /api/key-results/:id: one key result (its goal, for a deep link; its text, for a kr_ link's label) */
+  keyResult(id: string): Promise<KeyResult>;
   /** `funder`: "me" (signed in) = only what my money paid for (the funder filter, goal tree step 8) */
   goalSpend(id: string, days?: number, funder?: string): Promise<GoalSpend>;
   /** GET /api/funders/:userId/week: one funder's window ("me" = the signed-in human; guests get 401) and the deck's slide 1 for it */
@@ -1136,6 +1140,8 @@ class HttpApi implements Api {
   async updateBuilding(id: string, i: In<typeof UpdateBuildingInput>) { return unwrap<Building>(await this.call("PATCH", `/api/buildings/${id}`, i), "building"); }
   async goalTree() { return (await this.get<{ root: GoalTreeNode }>("/api/goals")).root; }
   async goalTreeWithRetired() { return (await this.get<{ root: GoalTreeNode }>("/api/goals?retired=1")).root; }
+  async goalKeyResults(id: string) { return (await this.get<{ keyResults: KeyResult[] }>(`/api/goals/${id}`)).keyResults.filter((k) => !!k.archivedAt || isJudgedKr(k.status)); }
+  async keyResult(id: string) { return (await this.get<{ keyResult: KeyResult }>(`/api/key-results/${id}`)).keyResult; }
   goalSpend(id: string, days = 7, funder?: string) { return this.get<GoalSpend>(`/api/goals/${id}/spend${qs({ days: String(days), funder })}`); }
   goalProduced(id: string, days = 30, limit = 5) { return this.get<GoalProduced>(`/api/goals/${id}/produced${qs({ days: String(days), limit: String(limit) })}`); }
   funderWeek(userId = "me", days = 7) { return this.get<FunderWeekView>(`/api/funders/${userId}/week${qs({ days: String(days) })}`); }
