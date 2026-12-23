@@ -4,7 +4,7 @@
  * startup reconcile, dismissal (onAgentRetired), host redeploy (v1.3).
  */
 import { isAbsolute, resolve as resolvePath } from "node:path";
-import { AppError, type SubTimer, withTickMemo, checkWaits, circuitBreakerTick, quietTick, originUrl, deskSizeFor, exploreTick, fireSchedules, setAssignmentStatus, codeWorkspace, deskSlotRows, forkableQueue, forkDeskSlot, forkManager, freeDesks, isForkingManager, liveForks, meetingNotice, walkIdleHome, nextStartable, nowIso, PRESENCE_TICK_MS, retireFork, sendMessage, stopOverdueForks, slugify, syncManagerRoles, type World } from "@muster-town/core";
+import { AppError, reportServerError, type SubTimer, withTickMemo, checkWaits, circuitBreakerTick, quietTick, originUrl, deskSizeFor, exploreTick, fireSchedules, setAssignmentStatus, codeWorkspace, deskSlotRows, forkableQueue, forkDeskSlot, forkManager, freeDesks, isForkingManager, liveForks, meetingNotice, walkIdleHome, nextStartable, nowIso, PRESENCE_TICK_MS, retireFork, sendMessage, stopOverdueForks, slugify, syncManagerRoles, type World } from "@muster-town/core";
 import { DesksConfig, townEnv, type Agent, type Assignment, type Building, type DeskActivityInput, type RedeployResult, type Session, round, HOUR_MS } from "@muster-town/schema";
 import { codeSource } from "./code.ts";
 import { makeProdWatch } from "./prod-watch.ts";
@@ -240,7 +240,7 @@ export function startRuntime(opts: RuntimeOptions): Runtime {
     void track(ctx.code.fresh());
   }
   // `{pr}` waits: the PR's checks as last read from GitHub (pr-checks.ts), polled from the tick about once a minute
-  const prPoller = createPrPoller(world, { repoUrl: () => world.town.get().workspace?.repoUrl, token: () => repoToken(world, desks.ghToken), now, log: (m) => console.warn(`[runtime] ${m}`), ...opts.prChecks });
+  const prPoller = createPrPoller(world, { repoUrl: () => world.town.get().workspace?.repoUrl, token: () => repoToken(world, desks.ghToken), now, log: (m) => console.warn(`[runtime] ${m}`), error: (where, e) => reportServerError(where, e, { world, tag: "runtime", level: "warn" }), ...opts.prChecks });
   // a collective with a repo whose desks get no GitHub token: private clones and pushes fail at the first work session, so say so at boot
   if (world.town.get().workspace?.repoUrl && !opts.deskOptions?.ghToken && desks.backend !== "host" && !repoToken(world, desks.ghToken)) {
     console.warn(`[runtime] WARNING: the collective has a repo but no GitHub token for it (${noRepoTokenReason(desks.ghToken)}): desks can't clone or push a private repo and redeploy can't pull one. Set the GH_TOKEN secret at the Town Hall.`);
@@ -259,7 +259,8 @@ export function startRuntime(opts: RuntimeOptions): Runtime {
   let stopped = false;
   /** a redeploy is draining: no new work sessions */
   let draining = false;
-  const log = (what: string) => (e: unknown) => console.log(`[runtime] ${what}:`, e instanceof Error ? e.message : e);
+  // a failed tick phase or background job: printed as before and counted as a server error kind (gr_v3vnp2goqj)
+  const log = (what: string) => (e: unknown) => reportServerError(what, e, { world, tag: "runtime" });
 
   // A fresh runtime has no live children: running Session rows are orphans from a previous process, and their
   // active assignments go back to pending so the scheduler picks them up again.
@@ -293,7 +294,7 @@ export function startRuntime(opts: RuntimeOptions): Runtime {
       try {
         const funding = fundingForSession(world, s.agentId, s.assignmentId);
         ctx.deskAllocations.set(s.id, funding.allocationId);
-      } catch (e) { console.log("[runtime] adopt funding:", e instanceof Error ? e.message : e); }
+      } catch (e) { reportServerError("adopt funding", e, { world, tag: "runtime" }); }
       adoptedSeen.set(s.id, now().getTime());
       if (!handedOver) probation.add(s.id);
       adopted.push(s.id);

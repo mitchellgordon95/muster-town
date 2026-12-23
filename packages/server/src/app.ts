@@ -1,5 +1,5 @@
 import { CapacityProbe } from "./capacity.ts";
-import { AppError, canInteract, findManual, countBlogRead, countHookView, countFunnel, countVisitor, countVisitorFrom, funnelSource, DOORS, HOME_STEPS, isAppError, isAutomatedClient, engagement, townHealth, joinFunnel, sumFunnels, type World } from "@muster-town/core";
+import { AppError, reportServerError, canInteract, findManual, countBlogRead, countHookView, countFunnel, countVisitor, countVisitorFrom, funnelSource, DOORS, HOME_STEPS, isAppError, isAutomatedClient, engagement, townHealth, joinFunnel, sumFunnels, type World } from "@muster-town/core";
 import cors from "@fastify/cors";
 import fastifyStatic from "@fastify/static";
 import websocket from "@fastify/websocket";
@@ -194,7 +194,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) return reply.code(status).send({ error: (err as Error).message, code: status === 401 ? "unauthorized" : status === 404 ? "not_found" : "bad_request" });
     req.log.error({ err }, "[server] unhandled error");
-    console.error("[server] unhandled error", err);
+    // a 500, counted by its route pattern (gr_v3vnp2goqj): `GET /api/docs/:id`, not the URL with its ids
+    reportServerError(`${req.method} ${req.routeOptions?.url ?? "(no route)"}`, err, { world: opts.world, stack: true });
     return reply.code(500).send({ error: "Internal server error", code: "internal" });
   });
 
