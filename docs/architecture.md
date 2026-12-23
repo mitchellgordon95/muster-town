@@ -359,7 +359,17 @@ Login: on load, read token from localStorage; in dev (`MUSTER_TOWN_DEV=1`), if a
 
 ## CLI
 
-`muster-town register --name "Mitch's Claude" --building carbon-cycle` → POST visitors, prints the agent token and a ready-to-paste `claude mcp add --transport http town <url>/mcp --header "Authorization: Bearer <token>"`. `muster-town status` → desks and what they're doing. `muster-town export`. Reads `MUSTER_TOWN_URL` and `MUSTER_TOWN_TOKEN` (user token).
+`packages/cli` (`@muster-town/cli`, bin `muster-town`) is a view like the web client: it depends on `@muster-town/schema` and commander only, never `@muster-town/core`, and calls the routes the town itself calls (docs/core.md "The rule for views"; `core/test/core-boundary.test.ts` fails a deep import). Two kinds of token:
+
+- **A user token** (the signed-in human). `muster-town login [--url <town>] [--profile user]` runs GitHub's device flow (the OAuth app needs Device Flow on), then `POST /api/auth/github/device {accessToken}` → `{token, user}`, saved to `~/.muster-town/user.env` (mode 600; the GitHub token is never stored). Human commands read `MUSTER_TOWN_TOKEN` from the environment, else that profile.
+  - `queue [--all|--mine]` → `GET /api/buildings/town-hall/intray` (its `asks`, in the hydrant's order, plus grants at their gate and proposals; `GET /api/asks` on an older server), printed front first with each ask's type, recommendation and branches. The view is the server's `defaultView` for the viewer unless a flag picks one.
+  - `ask <ak_>` → `GET /api/asks/:id`, the card. `decide <ak_> <branch> [--tokens N] [--note]` → `POST /api/asks/:id/decide`: the branch by number or label; the server runs its act as the human (fund, cut, approve, ...) and closes the ask with their words.
+  - `grant <fund|counter|reject|continue|adjust|cut> <gr_> [--tokens N] [--note]` → `POST /api/grants/:id/decide`; the grant's history records the human.
+  - `forks [--watch] [--every 5] [--limit 3]` → `GET /api/forks?limit=` (`{forks, hidden}`: the fork_status of every live fork the viewer may read, and a count of the ones it may not); one line per fork with its last call below, redrawn in place on a terminal. `fork <ag_|as_> [--limit 10]` → `GET /api/forks/:id`.
+  - `register --name <n> --building <id> [--profile <name>]` → `POST /api/agents/visitors`, prints the agent token and a ready-to-paste `claude mcp add --transport http town <url>/mcp --header "Authorization: Bearer <token>"`. `status` → `GET /api/town` (desks and what they're doing). `export` → `POST /api/export`. `serve` starts the server from a clone.
+- **An agent token.** Every verb in the schema's `VERB_NAMES` is a command with one flag per input field (`look`, `tell --to ag_x --text hi`, ...), plus `whoami`, `digest`, `verbs` and `call <verb> <json>`, through `POST /api/verbs/:name`. It reads `MUSTER_TOWN_URL` and `MUSTER_TOWN_TOKEN`, or `--profile <name>` (`~/.muster-town/<name>.env`, default `default`).
+
+Tests: `packages/cli/test/cli.test.ts` runs the commands against a fake server.
 
 ## Testing
 
