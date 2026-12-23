@@ -14,6 +14,7 @@
     "check:helpers": "tsx scripts/check-helper-copies.ts",
     "check:finance": "tsx scripts/finance-check.ts",
     "check:css": "node scripts/check-css.mjs",
+    "pack:lib": "node scripts/pack-lib.mjs",
     "check:deadcode": "knip --include files,dependencies,unlisted,binaries,exports,types --no-progress",
     "test": "npm run test -ws --if-present",
     "dev": "MUSTER_TOWN_DEV=1 npx tsx watch packages/server/src/main.ts",
