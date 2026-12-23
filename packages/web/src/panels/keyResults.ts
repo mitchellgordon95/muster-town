@@ -1,9 +1,8 @@
 /**
- * Pure helpers for the building panel's Goals and Grants tabs (the Goals tab reads the building's subtree of the one goal tree) and the decision queue (goal-directed buildings): the
+ * Pure helpers for the building panel's Goals tab (it reads the building's subtree of the one goal tree) and the decision queue (goal-directed buildings): the
  * same numbers and statuses as core's `keyResultsBlock` in the desk brief, so the web and the prompt agree.
  */
 import { krStatusWords, type GrantView, type KeyResult, type KeyResultStatus } from "@muster-town/schema";
-import type { SpendNode } from "../api";
 import { ADJ, fmtTokens, fmtTokensExact } from "../format";
 import { plural } from "../format.ts";
 
@@ -55,11 +54,10 @@ export function krAuthorLine(k: { createdByName?: string | null; editedByName?: 
   return ed && ed !== by ? `Written by ${by}, edited by ${ed}` : `Written by ${by}`;
 }
 
-// ---------- the building panel's Goals and Grants tabs ----------
+// ---------- the building panel's Goals tab ----------
 
 /** A grant on the tree (as the goal tree shows it): any but a draft or a rejected proposal. */
 export const onTree = (g: Pick<GrantView, "status">) => g.status !== "draft" && g.status !== "rejected";
-const LIVE = new Set<GrantView["status"]>(["funded", "checkpoint"]);
 const OPEN_PROPOSAL = new Set<GrantView["status"]>(["proposed", "countered"]);
 
 
@@ -69,22 +67,30 @@ export function subtreeGoals<N extends { children: N[] }>(node: N): N[] {
 }
 
 /**
- * The key results the building's subtree counts: those of its grants on the tree (by their one parent, `grantId`) and
- * those a goal keeps as history with no grant (before migration 069). A draft's or a rejected proposal's are not counted.
+ * The Goals tab's three groups (gr_2ph41ceshe): Waits on you (open proposals, countered ones and grants held at their
+ * gate, oldest first), Running now (funded and stopping, newest funding first), Done (closed, latest first). Drafts and
+ * rejected proposals are not on the plan.
  */
-export function subtreeKrs<K extends Pick<KeyResult, "grantId">>(krs: K[], grants: Pick<GrantView, "id" | "status">[]): K[] {
-  const ok = new Set(grants.filter(onTree).map((g) => g.id));
-  return krs.filter((k) => !k.grantId || ok.has(k.grantId));
+export function planGroups<G extends Pick<GrantView, "status" | "createdAt" | "updatedAt" | "fundedAt">>(grants: G[]): { waits: G[]; running: G[]; done: G[] } {
+  const by = (k: (g: G) => string, asc: boolean) => (a: G, b: G) => asc ? k(a).localeCompare(k(b)) : k(b).localeCompare(k(a));
+  return {
+    waits: grants.filter((g) => OPEN_PROPOSAL.has(g.status) || g.status === "checkpoint").sort(by((g) => g.createdAt, true)),
+    running: grants.filter((g) => g.status === "funded" || g.status === "stopping").sort(by((g) => g.fundedAt ?? g.createdAt, false)),
+    done: grants.filter((g) => g.status === "closed").sort(by((g) => g.updatedAt, false)),
+  };
 }
 
-/** The Overview's Goals line, read from the one tree: "3 goals, 2 grants funded, 1 of 5 key results met" (a held grant counts as funded; met includes met, unverified). */
-export function goalsSummary(goals: number, grants: Pick<GrantView, "id" | "status">[], krs: Pick<KeyResult, "grantId" | "status">[]): string {
-  const counted = subtreeKrs(krs, grants);
-  const met = counted.filter((k) => k.status === "met" || k.status === "met-unverified").length;
-  return `${plural(goals, "goal")}, ${plural(grants.filter((g) => LIVE.has(g.status)).length, "grant")} funded, ${met} of ${plural(counted.length, "key result")} met`;
+/** The plan's one progress line: "2 grants running · 3 of 8 key results met · 1 waits on you" (met includes met, unverified; key results of grants on the plan). */
+export function planProgress(grants: (Pick<GrantView, "status" | "createdAt" | "updatedAt" | "fundedAt"> & { keyResults: Pick<KeyResult, "status">[] })[]): string {
+  const { waits, running, done } = planGroups(grants);
+  const krs = [...waits, ...running, ...done].flatMap((g) => g.keyResults);
+  const met = krs.filter((k) => k.status === "met" || k.status === "met-unverified").length;
+  const parts = [`${plural(running.length, "grant")} running`, `${met} of ${plural(krs.length, "key result")} met`];
+  if (waits.length) parts.push(`${waits.length} wait${waits.length === 1 ? "s" : ""} on you`);
+  return parts.join(" · ");
 }
 
-/** The Grants tab's order: open proposals (oldest first), then funded (newest funding first), then checkpoint / stopping / closed / rejected (latest first). Drafts aren't grants yet. */
+/** The plan side bar's order: open proposals (oldest first), then funded (newest funding first), then checkpoint / stopping / closed / rejected (latest first). Drafts aren't grants yet. */
 export function grantGroups<G extends Pick<GrantView, "status" | "createdAt" | "updatedAt" | "fundedAt">>(grants: G[]): { proposals: G[]; funded: G[]; settled: G[] } {
   const by = (k: (g: G) => string, asc: boolean) => (a: G, b: G) => asc ? k(a).localeCompare(k(b)) : k(b).localeCompare(k(a));
   return {
@@ -92,16 +98,4 @@ export function grantGroups<G extends Pick<GrantView, "status" | "createdAt" | "
     funded: grants.filter((g) => g.status === "funded").sort(by((g) => g.fundedAt ?? g.createdAt, false)),
     settled: grants.filter((g) => g.status === "checkpoint" || g.status === "stopping" || g.status === "closed" || g.status === "rejected").sort(by((g) => g.updatedAt, false)),
   };
-}
-
-/** The Overview's Grants line: "1 proposal, 3 funded", plus ", 2 closed or held" when there are any. */
-export function grantsSummary(grants: Pick<GrantView, "status" | "createdAt" | "updatedAt" | "fundedAt">[]): string {
-  const { proposals, funded, settled } = grantGroups(grants);
-  return `${plural(proposals.length, "proposal")}, ${funded.length} funded${settled.length ? `, ${settled.length} closed or held` : ""}`;
-}
-
-/** A grant's step assignments with their spend, from its building's row of the spend tree (GET /api/finance/spend/building/:id: building → grant → assignment). */
-export function grantSteps(building: SpendNode | null | undefined, grantId: string): SpendNode[] {
-  const g = building?.children?.find((r) => r.kind === "grant" && r.id === grantId);
-  return (g?.children ?? []).filter((r) => r.kind === "assignment");
 }

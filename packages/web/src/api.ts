@@ -625,6 +625,9 @@ export type GoalKeyResult = KeyResult & { grantId: string | null; createdByName?
 export interface ClientErrorKindView { signature: string; source: ClientErrorSource; message: string; frame: string; panel: string | null; route: string | null; firstCommit: string | null; lastCommit: string | null; count: number; firstSeen: string; lastSeen: string; newSinceDeploy: boolean }
 /** `newSinceDeploy`: kinds first seen since the running server started (`deployedAt`, its startedAt) */
 export interface ClientErrorsView { from: string; to: string; deployedAt: string | null; kinds: ClientErrorKindView[]; total: number; newSinceDeploy: number }
+/** One server error kind (core client-errors.ts ServerErrorKind): GET /api/server-errors, gr_v3vnp2goqj. `where` is the route of a 500 or the runtime's label. */
+export interface ServerErrorKindView { signature: string; where: string; message: string; frame: string; firstCommit: string | null; lastCommit: string | null; count: number; firstSeen: string; lastSeen: string; newSinceDeploy: boolean }
+export interface ServerErrorsView { from: string; to: string; deployedAt: string | null; kinds: ServerErrorKindView[]; total: number; newSinceDeploy: number }
 
 /** The join funnel's counted steps (core join-funnel.ts FUNNEL_STEPS). */
 export interface JoinFunnelCounts { homeViews: number; guestCardViews: number; guestVisitors: number; signInStarted: number; signIns: number; asked: number; letIn: number; declined: number; acted: number; doorFund: number; doorCaptain: number; doorAgent: number; homePage2: number; homePage3: number; homeSkip: number; homeOpen: number; homeTile: number; homeCard: number }
@@ -816,6 +819,8 @@ export interface Api {
   reportClientError(body: ClientErrorPost): Promise<void>;
   /** GET /api/client-errors: the browser error kinds seen in the last 24 hours, public */
   clientErrors(): Promise<ClientErrorsView>;
+  /** GET /api/server-errors (gr_v3vnp2goqj): the server's own error kinds seen in the last 24 hours, public */
+  serverErrors(): Promise<ServerErrorsView>;
   /** GET /api/members (an admin or a goal captain): let-in members with the goals they direct work under (gr_cuobjlny6r) */
   members(): Promise<MemberView[]>;
   /** POST /api/members/:userId/direct: let a member direct work under the goal (an admin, or a captain of it or one above) */
@@ -1207,6 +1212,7 @@ class HttpApi implements Api {
     await fetch(url, { method: "POST", body: text, keepalive: true });
   }
   clientErrors() { return this.get<ClientErrorsView>("/api/client-errors"); }
+  serverErrors() { return this.get<ServerErrorsView>("/api/server-errors"); }
   async members() { return (await this.get<{ members?: MemberView[] }>("/api/members")).members ?? []; }
   async grantDirect(userId: string, goalId: string) { await this.post(`/api/members/${userId}/direct`, { goalId }); }
   async revokeDirect(userId: string, goalId: string) { await this.call("DELETE", `/api/members/${userId}/direct`, { goalId }); }

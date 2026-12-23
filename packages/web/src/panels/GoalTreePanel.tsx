@@ -150,7 +150,7 @@ type KrLine = Pick<TreeKr, "id" | "text" | "howToCheck" | "status" | "due" | "ar
  * A goal's key results; `cards` (the editor's detail) shows each whole with its how-to-check, else one line each. The
  * building panel's Goals tab draws its subtree with it too, so both read the same words.
  */
-export function KrLines<K extends KrLine>({ krs, actions, cards, focus }: { krs: K[]; actions?: (k: K) => ReactNode; cards?: boolean; focus?: string | null }) {
+export function KrLines<K extends KrLine>({ krs, actions, cards, focus, underGrant }: { krs: K[]; actions?: (k: K) => ReactNode; cards?: boolean; focus?: string | null; underGrant?: boolean }) {
   const open = krs.filter((k) => !isArchived(k));
   const done = archivedLine(krs);
   const [showDone, setShowDone] = useState(() => krs.some((k) => k.id === focus && isArchived(k)));
@@ -160,7 +160,7 @@ export function KrLines<K extends KrLine>({ krs, actions, cards, focus }: { krs:
       <Pill tone={krTone(k.status as KeyResultStatus)}>{krStatusLabel(k.status as KeyResultStatus)}</Pill>
       {k.underReviewSince ? <Pill tone="warn" title={`A "Change this goal" put it under review on ${k.underReviewSince.slice(0, 10)}: its grant keeps running until a human decides`}>under review</Pill> : null}
       {k.due ? <span className={`goal-due ${pastDue(k, today()) ? "late" : ""}`} title={pastDue(k, today()) ? "Past due" : "Due"}>{k.due}</span> : null}
-      {k.grantId ? <button className="link goal-grant" onClick={() => store.open({ kind: "grant", id: k.grantId! })}>funded</button> : !isArchived(k) ? <span className="muted goal-grant">open</span> : null}
+      {underGrant ? null : k.grantId ? <button className="link goal-grant" onClick={() => store.open({ kind: "grant", id: k.grantId! })}>funded</button> : !isArchived(k) ? <span className="muted goal-grant">open</span> : null}
       <span className="goal-kr-text" title={k.howToCheck && !cards ? `How to check: ${k.howToCheck}` : undefined}>{k.text}{cards && k.howToCheck ? <span className="ge-check">How to check: {k.howToCheck}</span> : null}</span>
       {k.status === "missed" ? k.postmortemDocId
         ? <button className="link goal-postmortem" onClick={() => void openDocLink(k.postmortemDocId!)} title="The postmortem: what we planned, what happened, what we'd do differently">postmortem</button>

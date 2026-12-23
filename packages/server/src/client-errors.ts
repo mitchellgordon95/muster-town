@@ -2,9 +2,10 @@
  * Browser errors (grant gr_cyqzweu6ed step 1): the page posts a panel crash or an uncaught error here (navigator.sendBeacon,
  * at most 10 a page load; web clientErrors.ts) and core client-errors.ts keeps it by kind with the live commit. Guests may
  * post (a crash happens to anyone); at most PER_HOUR posts per client IP an hour, the IP never stored. GET lists the last
- * 24 hours by kind, public, with `newSinceDeploy`: kinds first seen since the running server started.
+ * 24 hours by kind, public, with `newSinceDeploy`: kinds first seen since the running server started. GET
+ * /api/server-errors lists the server's own kinds the same way (core reportServerError, grant gr_v3vnp2goqj).
  */
-import { AppError, clientErrorOf, clientErrors, recordClientError, type World } from "@muster-town/core";
+import { AppError, clientErrorOf, clientErrors, recordClientError, serverErrors, type World } from "@muster-town/core";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { RateLimit } from "./rate-limit.ts";
 
@@ -31,5 +32,7 @@ export function clientErrorRoutes(opts: { world: World; prefix: string; clientIp
       return { recorded: r.recorded, new: r.isNew };
     });
     app.get(`${opts.prefix}/api/client-errors`, async () => clientErrors(opts.world, { now: now(), deployedAt: opts.world.host.startedAt ?? null }));
+    // the server's own error kinds (gr_v3vnp2goqj): a 500 by route, a failed tick phase or job by its label; the same view, public
+    app.get(`${opts.prefix}/api/server-errors`, async () => serverErrors(opts.world, { now: now(), deployedAt: opts.world.host.startedAt ?? null }));
   };
 }
