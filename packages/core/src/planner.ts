@@ -6,7 +6,7 @@
  * applies the change through the same path `PUT /api/town/defaults` uses (`World.setGrantPricing`) and logs it. A run
  * with no line crossed (or with a calibration ask still waiting) is skipped before any session starts.
  */
-import { askStructure, grantPricingOf, type Agent, type Ask, type CalibrationProposal, type Schedule, type StepSize, type StepSizeTable, commas } from "@muster-town/schema";
+import { askStructure, grantPricingOf, type Agent, type Assignment, type Ask, type CalibrationProposal, type Schedule, type StepSize, type StepSizeTable, commas } from "@muster-town/schema";
 import { refuseMissingStructure } from "./asks.ts";
 import { askOnOwnNeed } from "./ask-verb.ts";
 import { AppError, badRequest } from "./errors.ts";
@@ -14,6 +14,7 @@ import { holdSample, type HoldSample } from "./grant-estimate.ts";
 import { legibleMeasures, type LegibleMeasures } from "./measures.ts";
 import { holderOf } from "./permissions.ts";
 import { createSchedule } from "./schedules.ts";
+import { fundTime, lastTableChange, tableChanges } from "./step-prices.ts";
 import { stamp } from "./time.ts";
 import { TOWN_HALL_ID } from "./world/layout.ts";
 import type { World } from "./world.ts";
@@ -43,6 +44,46 @@ const CALIBRATION_TARGET = "step-sizes";
 const ADOPT = "adopt-calibration";
 
 const SIZES: readonly StepSize[] = ["S", "M", "L"];
+
+/** A step-size table change is measured this many days (the calibration window) before the next change may be proposed. */
+export const COOLDOWN_DAYS = 30;
+
+/**
+ * Why no step-size change may be proposed now (gr_ftuhi8k21i step 3): the table last changed `changedAt` (`change` says
+ * how), and the next proposal waits until `until` (that change + COOLDOWN_DAYS, a full calibration window at the new
+ * table) and until at least one plan step funded at the new table has completed (`stepsDone` counts them). Without
+ * this, the 2026-11-30 S raise was judged a week later on steps it never priced and proposed back down.
+ */
+interface CalibrationCooldown { changedAt: string; change: string; until: string; stepsDone: number }
+
+/** The cooldown in force at `at`, or null when the next step-size proposal may come (no table change on record, or the window has passed and a step funded at the current table has completed). */
+export function calibrationCooldown(world: World, at: Date = new Date()): CalibrationCooldown | null {
+  const last = lastTableChange(tableChanges(world));
+  if (!last) return null;
+  const until = new Date(new Date(last.at).getTime() + COOLDOWN_DAYS * 86_400_000).toISOString();
+  // the latest assignment per (grant, step) since the change says whether that step is done
+  const latest = new Map<string, Assignment>();
+  for (const a of world.assignments.where("grantStep IS NOT NULL AND updatedAt >= ?", [last.at], "ORDER BY createdAt, rowid")) latest.set(`${a.grantId}:${a.grantStep}`, a);
+  let stepsDone = 0;
+  for (const a of latest.values()) {
+    if (a.status !== "done") continue;
+    const g = world.grants.get(a.grantId!);
+    const funded = g && fundTime(g);
+    if (funded && funded >= last.at && g.steps[a.grantStep!]?.size) stepsDone++;
+  }
+  if (stamp(at) >= stamp(new Date(until)) && stepsDone > 0) return null;
+  const change = SIZES.filter((s) => last.to[s] !== last.from[s]).map((s) => `${s} ${commas(last.from[s])} → ${commas(last.to[s])}`).join(", ");
+  return { changedAt: last.at, change, until, stepsDone };
+}
+
+/** The cooldown as one sentence for the brief, the idle reason and the refusal: when the table changed, and the date (or the step) the next proposal waits for. */
+function cooldownSentence(c: CalibrationCooldown, at: Date): string {
+  const day = (iso: string) => iso.slice(0, 10);
+  const head = `The step-size table changed on ${day(c.changedAt)} (${c.change}).`;
+  const done = `${c.stepsDone} step${c.stepsDone === 1 ? "" : "s"} funded at the current table ${c.stepsDone === 1 ? "has" : "have"} completed`;
+  if (at.toISOString() >= c.until) return `${head} Its ${COOLDOWN_DAYS} days have passed, but no step funded at the current table has completed: no step-size proposal until one does.`;
+  return `${head} No step-size proposal before ${day(c.until)}, ${COOLDOWN_DAYS} days after it${c.stepsDone ? ` (${done})` : ", and not until a step funded at the current table completes: none has yet"}.`;
+}
 const round10k = (n: number) => Math.max(10_000, Math.round(n / 10_000) * 10_000);
 
 /** The lines crossed now, each in words; [] = none. */
@@ -133,12 +174,13 @@ const raiseTokens = (sample: HoldSample, p: CalibrationProposal) => (p.to === nu
  * projected hold share (`projectHoldShare` over `sample`) meets the hold line; with no sample, price it at its mean.
  * It never proposes a size's current value: when no raise does it, or L runs hottest, or no size runs hot, it requires
  * L steps to split (sizes priced right but steps too big, §7.3's slicing rule). Each proposal carries the projected
- * hold share before and after (null without a sample; after is null for a split).
+ * hold share before and after (null without a sample; after is null for a split). With a `cooldown` in force
+ * (`calibrationCooldown`) it proposes nothing: the last change has not been measured yet.
  */
-export function calibrationProposal(m: LegibleMeasures, table: StepSizeTable, sample: HoldSample | null = null): CalibrationProposal | null {
+export function calibrationProposal(m: LegibleMeasures, table: StepSizeTable, sample: HoldSample | null = null, cooldown: CalibrationCooldown | null = null): CalibrationProposal | null {
   const L = PLANNER_LINES;
   const lines = crossedLines(m);
-  if (!lines.length) return null;
+  if (!lines.length || cooldown) return null;
   const holdBefore = sample ? projectHoldShare(sample, table, table) : null;
   const change = (size: StepSize, to: number, after?: number | null): CalibrationProposal => ({
     kind: "step-size", change: to > table[size] ? "raise" : "lower", size, from: table[size], to, line: lines[0]!,
@@ -183,7 +225,8 @@ function calibrationBrief(world: World, at: Date): string {
   const L = PLANNER_LINES;
   const lines = crossedLines(m);
   const sample = holdSample(world, at);
-  const p = calibrationProposal(m, table, sample);
+  const cooldown = calibrationCooldown(world, at);
+  const p = calibrationProposal(m, table, sample, cooldown);
   const size = (s: StepSize) => {
     const r = m.spentOverSize[s];
     if (r.ratio === null) return `${s} no completed step`;
@@ -203,14 +246,17 @@ function calibrationBrief(world: World, at: Date): string {
     `Adjust asks per funded grant, ${m.windowDays} days: ${m.topUpsPerFundedGrant.topUps} for ${m.topUpsPerFundedGrant.funded} funded (${m.topUpsPerFundedGrant.ratio ?? "none"}).`,
     `Sessions per completed step: median ${m.sessionsPerStep.median ?? "none"} over ${m.sessionsPerStep.steps} steps. At gates now: ${m.heldAtGates.grants} grants holding ${commas(m.heldAtGates.tokens)} tokens${m.heldAtGates.oldestHours !== null ? `, the oldest for ${m.heldAtGates.oldestHours} h` : ""}.`,
     `Crossed: ${lines.length ? lines.join("; ") : "none"}.`,
-    `Proposed change: ${p ? proposalSentence(p) : "none"}`,
+    `Cooldown: ${cooldown ? cooldownSentence(cooldown, at) : `none: the next step-size proposal may come now (the last table change has had ${COOLDOWN_DAYS} days and a step funded at it has completed, or none is on record).`}`,
+    `Proposed change: ${p ? proposalSentence(p) : cooldown && lines.length ? "none while the cooldown holds" : "none"}`,
     ...(projected ? [projected] : []),
   ].join("\n");
 }
 
-/** Why a due calibration run has nothing to do (null = it has): a calibration ask still waits, or no line is crossed. */
+/** Why a due calibration run has nothing to do (null = it has): a calibration ask still waits, the cooldown holds, or no line is crossed. */
 function calibrationIdle(world: World, at: Date): string | null {
   if (liveCalibrationAsk(world)) return "a calibration ask is still waiting for a human";
+  const cooldown = calibrationCooldown(world, at);
+  if (cooldown) return `cooldown: ${cooldownSentence(cooldown, at)}`;
   return crossedLines(legibleMeasures(world, at)).length ? null : "no line is crossed";
 }
 
@@ -228,7 +274,7 @@ export function calibrationRunText(world: World, s: Schedule, at: Date): string 
 
 /** The run's instructions: the schedule's description; the live data is appended when it fires. */
 const CALIBRATION_RUN_PROMPT = `Weekly calibration run (you are the Planner, docs/legible-delegation.md §7.4). You watch the town's budget signals. When one crosses its line you file one policy ask for a human, with the data and one concrete change to the step-size table. You never change the table yourself.
-1. Read "## Calibration data" below: the measures, the lines, which are crossed and the town's one proposed change (\`calibrate\` with no arguments reads them again now). If nothing is crossed, submit_report at once (verdict stop) and end.
+1. Read "## Calibration data" below: the measures, the lines, which are crossed, the cooldown and the town's one proposed change (\`calibrate\` with no arguments reads them again now). If nothing is crossed, or the cooldown holds, submit_report at once (verdict stop) and end.
 2. Otherwise call \`calibrate\` with title, body and recommendation. It files one policy ask with the branches Adopt and Keep as is and the town's proposed change. The body is the card a human reads: sentences of at most 20 words, no ids, no semicolons, no parentheses. Say "adjust asks", never "top-ups". Write it as:
 Rule: the change as one sentence, for example "Price an M step at 190,000 tokens."
 The data: which line was crossed, by how much, over how many steps or grants, and the projected hold share before and after the change.
@@ -263,7 +309,7 @@ export function ensureCalibrationSchedule(world: World, at: Date = new Date()): 
  * The `calibrate` verb (the Planner only). No card: the brief (measures, lines, crossed, proposal). With title, body and
  * recommendation: file the one policy ask on the step-size table with the town's proposal, its card vetted against the
  * policy contract's structure (refused when the rule is missing; style rules are warnings in its history). Refused when no line
- * is crossed or a calibration ask already waits.
+ * is crossed, a calibration ask already waits or the cooldown after the last table change holds (`calibrationCooldown`).
  */
 export function calibrate(world: World, me: Agent, input: { title?: string; body?: string; recommendation?: string }, at: Date = new Date()): { brief: string } | { askId: string; proposal: CalibrationProposal; note: string } {
   if (!world.reorgs.isPlanner(me)) throw new AppError("forbidden", "Only the Town Hall's Planner files a calibration ask.");
@@ -271,6 +317,8 @@ export function calibrate(world: World, me: Agent, input: { title?: string; body
   if (!input.title?.trim() || !input.recommendation?.trim()) throw badRequest("Give title, body and recommendation to file the ask, or nothing to read the data.");
   const live = liveCalibrationAsk(world);
   if (live) throw new AppError("conflict", `A calibration ask already waits for a human (${live.id}): file at most one.`);
+  const cooldown = calibrationCooldown(world, at);
+  if (cooldown) throw new AppError("conflict", `${cooldownSentence(cooldown, at)} File nothing: submit_report (verdict stop).`);
   const table = grantPricingOf(world.town.get()).stepSizes;
   const proposal = calibrationProposal(legibleMeasures(world, at), table, holdSample(world, at));
   if (!proposal) throw new AppError("conflict", "No line is crossed: there is nothing to propose. submit_report (verdict stop).");
