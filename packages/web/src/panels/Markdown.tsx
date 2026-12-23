@@ -119,12 +119,21 @@ export function docIdParts(s: string): (string | { id: string })[] {
 /** The distinct doc ids cited in a text, in order of first mention. */
 export const docIdsIn = (s: string): string[] => [...new Set(s.match(DOC_ID_RE) ?? [])];
 
-/** Key result texts by id, for labelling kr_ links; filled from GET /api/goals the first time a text cites a key result, and from each fetched grant (its archived key results too). */
+/** Key result texts by id, for labelling kr_ links; filled from each fetched grant (its archived key results too) and, for one no grant gave, from GET /api/key-results/:id (the tree sends no key result rows since gr_nomgfeu5md). */
 const krTexts = new Map<string, string>();
 /** Goal texts by id, for labelling gl_ links; filled from the same GET /api/goals. */
 const goalTexts = new Map<string, string>();
 let krLoad: Promise<void> | null = null;
 const krListeners = new Set<() => void>();
+const krAsked = new Set<string>();
+/** Fetches the text of each key result `text` cites that no loaded grant or tree gave, once per id. */
+function loadKrRows(text: string) {
+  for (const id of new Set(text.match(/\bkr_[a-z0-9]{10}\b/g) ?? [])) {
+    if (krTexts.has(id) || krAsked.has(id)) continue;
+    krAsked.add(id);
+    api().keyResult(id).then((k) => { krTexts.set(id, k.text); for (const f of krListeners) f(); }, () => undefined);
+  }
+}
 export function loadKrTexts(): Promise<void> {
   krLoad ??= api().goalTree().then((root) => {
     const walk = (n: GoalTreeNode) => { goalTexts.set(n.id, n.text); for (const k of n.keyResults) krTexts.set(k.id, k.text); n.children.forEach(walk); };
@@ -197,7 +206,7 @@ function useIdLabels(text: string): number {
     const f = () => setKr((n) => n + 1);
     krListeners.add(f);
     // a key result the tree lacks (an archived one) is labelled by the grant the text cites, fetched below
-    if (cites) void loadKrTexts();
+    if (cites) void loadKrTexts().then(() => loadKrRows(text));
     if (citesAs) { loadFetchedTitles(text); loadOwned(text); }
     return () => { krListeners.delete(f); };
   }, [cites, citesAs, text]);
