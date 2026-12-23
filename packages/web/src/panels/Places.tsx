@@ -6,7 +6,7 @@ import { clearDraft, useDraft } from "../draft";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BOARD_TYPES, DocType, grantName, isJudgedKr, krStatusWords, estimateRangeOf, type AccessRequestView, type CaptainRequestView, type CheckpointEvidence, type Doc, evidenceKrLine, NO_FORK_EVIDENCE, grantStepWord, type GrantStepState, grantStopOf, topUpLine, type GrantStop, type ScheduleView, type FunderWeek, type GrantView, type IntrayRoute, type Meeting, type DigestRunView, historyActor, historyNote } from "@muster-town/schema";
 import { api, type Board, type BulletinNote, type ThreadEntry } from "../api";
-import { unfundableReason } from "./keyResults";
+import { krDueWords, unfundableReason } from "./keyResults";
 import { store, useTown, roleOf } from "../state";
 import { DocRow, DocSheet, DocView } from "./DocView";
 import { Glyph, PanelShell } from "./PanelShell";
@@ -319,11 +319,13 @@ export function allStepsDone(g: Pick<GrantView, "steps" | "stepStates">): boolea
   return g.steps.length > 0 && g.steps.every((_, i) => g.stepStates?.[i]?.status === "done");
 }
 
-export function grantSettledLine(g: GrantView, managerName?: string): string {
+/** `onPage`: the grant page, whose spend line already says how much was funded and when (gr_3puhm1vleo, kr_5xm2s5yz94). */
+export function grantSettledLine(g: GrantView, managerName?: string, onPage?: boolean): string {
   switch (g.status) {
     case "funded": {
       const funded = `Funded ${fmtTokens(g.grantTokens ?? 0)} ${ADJ}${g.fundedAt ? ` ${timeAgo(g.fundedAt)}` : ""}${funderLine(g)}`;
-      return allStepsDone(g) ? `All steps done · waits on ${managerName ? `★ ${managerName}` : "its manager"} to close it. ${funded}.` : `${funded}; sessions draw on it until the next checkpoint.`;
+      const waits = `All steps done · waits on ${managerName ? `★ ${managerName}` : "its manager"} to close it.`;
+      return allStepsDone(g) ? (onPage ? waits : `${waits} ${funded}.`) : `${funded}; sessions draw on it until the next checkpoint.`;
     }
     case "stopping": return "Stopping: its forks are wrapping up and filing their reports; it closes as stopped when no session runs on it.";
     case "closed": return `Closed${g.outcome ? `: ${g.outcome}` : ""}${g.closedAt ? `, ${timeAgo(g.closedAt)}` : ""}.`;
@@ -331,6 +333,19 @@ export function grantSettledLine(g: GrantView, managerName?: string): string {
     case "draft": return "Draft: the manager is still writing it.";
     default: return g.status;
   }
+}
+
+/**
+ * The grant page's one spend line, in plain words (gr_3puhm1vleo, kr_5xm2s5yz94): "Spent 99k of 390k tokens (25%) · funded
+ * 2h ago", "Spent 550k of 750k tokens; 200k went back to the Bank" once closed, "Asks 750k tokens" before funding. The
+ * unit's meaning (adjusted tokens) is the tooltip; the ask, the estimate and the step sizes sit under Plan.
+ */
+export function pageSpendLine(g: Pick<GrantView, "status" | "outcome" | "spentTokens" | "grantTokens" | "askTokens" | "fundedAt">): string {
+  const granted = g.grantTokens ?? 0;
+  if (g.status === "proposed" || g.status === "countered" || g.status === "draft" || g.status === "rejected" || !granted) return `Asks ${fmtTokens(g.askTokens)} tokens`;
+  const spent = `Spent ${fmtTokens(g.spentTokens)} of ${fmtTokens(granted)} tokens`;
+  if (g.status === "closed") return `${spent}; ${fmtTokens(Math.max(0, granted - g.spentTokens))} went back to the Bank`;
+  return `${spent} (${Math.round((g.spentTokens / granted) * 100)}%)${g.fundedAt ? ` · funded ${timeAgo(g.fundedAt)}` : ""}`;
 }
 
 /** A stopped grant's money: "spent 120k of 500k adj. tokens; 380k unspent returned to the Bank as free tokens" (or kept on the funder's input; while stopping, so far). */
@@ -375,7 +390,7 @@ function TalkAboutGrant({ grant: g }: { grant: GrantView }) {
  * model's range and the similar closed grants' ("estimate 150k–400k (model) · similar grants spent 180k–610k"), or the
  * history sentence alone before the model answered; once closed, the estimate against what it spent.
  */
-function EstimateLine({ g }: { g: GrantView }) {
+export function EstimateLine({ g }: { g: GrantView }) {
   const e = g.estimate;
   if (!e) return null;
   const range = (lo: number, hi: number) => lo === hi ? fmtTokens(lo) : `${fmtTokens(lo)}–${fmtTokens(hi)}`;
@@ -399,9 +414,6 @@ function EstimateLine({ g }: { g: GrantView }) {
  * sit one click away (gr_zak30564zh). `onPage`: the grant's own page, whose header carries the objective and whose Plan
  * and History sections carry the stop condition and the latest note, so the row leaves those out.
  */
-/** Characters of a key result shown on the grant page before its fold (about one line of the side panel). */
-const KR_LINE = 46;
-
 export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, meetingId, canDecide, route, onPage, below }: { grant: GrantView; onDecided: () => void; onMarked?: () => void; onOpenDoc: (id: string) => void; deckSlide?: number; meetingId?: string; canDecide?: boolean; route?: IntrayRoute; onPage?: boolean; /** a line right under the spend (the grant page's "Managing it") */ below?: ReactNode }) {
   useTown((s) => s.me);
   const manager = useTown((s) => { const b = s.buildings.find((x) => x.id === g.buildingId); return b?.managerAgentId ? s.agents[b.managerAgentId] : undefined; });
@@ -472,8 +484,12 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
   const pct = g.grantTokens ? Math.round((g.spentTokens / g.grantTokens) * 100) : 0;
   // the key results and stop condition: under the fold on a checkpoint, where the evidence comes first (mt_7b4zc7yja3)
   const folded = checkpoint && !!g.evidence;
-  // on the grant's own page each key result opens on one line; the full text sits in its "How to check" fold (kr_p6l1w6tade)
-  const krLine = (text: string) => (onPage ? clipText(text, KR_LINE).head : text);
+  // on the grant's own page each key result reads in full with its due date in words ("due in 5 days", "3 days late");
+  // how to check each one sits in one fold under the list (gr_3puhm1vleo, kr_5xm2s5yz94)
+  const dueOf = (k: (typeof krs)[number]) => {
+    const d = krDueWords(k);
+    return d ? <span className={d.late ? "kr-due late" : "kr-due"} title={`due ${k.due}`}>{d.text}</span> : null;
+  };
   // a closed-as-done grant's per-key-result mark (on its own page: inside that key result's fold, gr_zak30564zh step 5)
   const markActions = (k: (typeof krs)[number]) => closedDone && canFund && signedInHuman && isJudgedKr(k.status) ? (
     <div className="actions">
@@ -489,22 +505,43 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
       {onPage && krs.length > 1 ? <div className="grant-krs-head"><b>Key results</b></div> : null}
       <ul className="grant-krs">
         {krs.length ? krs.map((k, i) => (
+          onPage ? (
+            <li key={k.id}>
+              <b>{krs.length > 1 ? `${i + 1}.` : "Key result:"}</b> {k.text}{" "}
+              <span className="muted">{k.status === "open" ? null : <>· {krStatusWords(k.status)} </>}{dueOf(k) ? <>· {dueOf(k)}</> : null}</span>
+            </li>
+          ) : (
           <li key={k.id}>
-            <b>{onPage && krs.length > 1 ? `${i + 1}.` : `Key result${krs.length > 1 ? ` ${i + 1}` : ""}:`}</b> {krLine(k.text)} <span className="muted">· {krStatusWords(k.status)}{k.due ? ` · due ${k.due}` : ""}</span>
-            <details className="kr-more"><summary>{onPage ? "details" : `How to check${k.statusNote ? " · note" : ""}`}</summary>
-              {krLine(k.text) !== k.text ? <div className="kr-full">{k.text}</div> : null}
+            <b>{`Key result${krs.length > 1 ? ` ${i + 1}` : ""}:`}</b> {k.text} <span className="muted">· {krStatusWords(k.status)}{k.due ? ` · due ${k.due}` : ""}</span>
+            <details className="kr-more"><summary>{`How to check${k.statusNote ? " · note" : ""}`}</summary>
               <div className="muted kr-check">How to check: {k.howToCheck}</div>
               {k.statusNote ? <div className="muted kr-check">{krStatusWords(k.status)}: <DocText text={k.statusNote} /></div> : null}
-              {onPage ? markActions(k) : null}
             </details>
-            {onPage ? null : markActions(k)}
+            {markActions(k)}
           </li>
+          )
         )) : <li className="muted">No key results yet</li>}
         {g.testingPlan.map((t, i) => <li key={i} className="muted">Test: {t.text}</li>)}
       </ul>
-      <GrantSteps grant={g} />
+      {onPage && krs.length ? (
+        <details className="kr-more kr-checks">
+          <summary>How to check {krs.length > 1 ? "each one" : "it"}{krs.some((k) => k.statusNote) ? " · notes" : ""}</summary>
+          <ol className="kr-check-list">
+            {krs.map((k) => (
+              <li key={k.id}>
+                <div className="muted kr-check">How to check: {k.howToCheck}</div>
+                {k.statusNote ? <div className="muted kr-check">{krStatusWords(k.status)}: <DocText text={k.statusNote} /></div> : null}
+                {markActions(k)}
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
+      <GrantSteps grant={g} onPage={onPage} />
       {onPage ? null : <div className="intray-proposal">Stop when: {g.stopCondition}</div>}
   </>);
+  // on the page a funded grant's spend line already says it was funded: the settled line shows once every step is done
+  const settled = onPage && g.status === "funded" && !allStepsDone(g) ? null : <div className="muted">{grantSettledLine(g, manager?.name, onPage)}</div>;
   const decision = (closedDone && canFund && signedInHuman && krs.some((k) => k.status === "met" || k.status === "met-unverified") ? (<>
         <div className="muted">Closed as done: its key results are met{krs.some((k) => k.status === "met-unverified") ? " (those marked \"met, unverified\" stand on code and tests: no live check was named)" : ""}. If one did not ship, say why and mark it missed.</div>
         <div className="grant-decide">
@@ -512,7 +549,7 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
           <div className="actions decide-footer">{talk}</div>
         </div>
       </>) : g.status === "funded" && canFund ? (<>
-        <div className="muted">{grantSettledLine(g, manager?.name)}</div>
+        {settled}
         <div className="grant-decide">
           <div className="grant-inputs"><Field label="Note"><input value={note} placeholder="optional: the evidence the work is done" onChange={(e) => setNote(e.target.value)} /></Field></div>
           <div className="actions decide-footer"><Act small run={close} title="Close it as done now; the unspent tokens return to the Bank">Close grant</Act>{talk}</div>
@@ -520,7 +557,7 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
       </>) : g.status === "countered" ? (
         <><div className="muted">Countered: waiting for {manager ? `★ ${manager.name}` : "the manager"} to revise and propose again.</div>{footer}</>
       ) : !decidable ? (
-        <><div className="muted">{grantSettledLine(g, manager?.name)}</div>{footer}</>
+        <>{settled}{footer}</>
       ) : !canFund && !memberFund ? (
         <><div className="muted">Funding decisions are for humans with building.fund, the captain of its goal, or anyone with a Bank input that has tokens left.</div>{footer}</>
       ) : onPage ? (<>
@@ -577,7 +614,12 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
       {onPage ? null : <div className="doc-row-title" title={g.objective}>{grantName(g)}</div>}
       <RoutedTo route={route} />
       {/* on a deck slide the slide text carries the ask */}
-      <div className="doc-row-meta">
+      {onPage ? (
+        <div className="doc-row-meta grant-spend-line">
+          <span title={breakdownTitle(g.spentCounts) || ADJ_HINT}>{stop ? stopMoneyLine(g, stop) : pageSpendLine(g)}</span>
+          {g.checkpointDocId ? <button className="link" onClick={() => onOpenDoc(g.checkpointDocId!)}>{closedDone ? "close report" : "checkpoint report"}</button> : null}
+        </div>
+      ) : <div className="doc-row-meta">
         {stop
           ? <span title={breakdownTitle(g.spentCounts)}>{stopMoneyLine(g, stop)}</span>
           : closedDone
@@ -587,9 +629,9 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
           : <span title={ADJ_HINT}>asks {fmtTokens(g.askTokens)} {ADJ}</span>}
         <EstimateLine g={g} />
         {g.checkpointDocId ? <button className="link" onClick={() => onOpenDoc(g.checkpointDocId!)}>{closedDone ? "close report" : "checkpoint report"}</button> : null}
-      </div>
+      </div>}
       {below}
-      <StepStrip grant={g} />
+      {onPage ? null : <StepStrip grant={g} />}
       {g.evidence ? <CheckpointEvidenceBlock e={g.evidence} onOpenDoc={onOpenDoc} earlier={!checkpoint} /> : null}
       {folded ? null : planList}
       {stop
@@ -607,11 +649,12 @@ export function GrantRow({ grant: g, onDecided, onMarked, onOpenDoc, deckSlide, 
  * Once funded each step says where its latest assignment stands (queued, running, done, cancelled); a running step says
  * who runs it and what they are doing now, how long it has run and what it spent of its size (gr_3puhm1vleo, kr_tf088fjzd9).
  */
-export function GrantSteps({ grant: g }: { grant: Pick<GrantView, "steps" | "stepStates"> }) {
+export function GrantSteps({ grant: g, onPage }: { grant: Pick<GrantView, "steps" | "stepStates">; onPage?: boolean }) {
   if (!g.steps?.length) return null;
+  const how = "funding queues step 1; each step's report queues the next";
   return (
     <div className="grant-plan-steps">
-      <b>Steps</b> <span className="muted">· funding queues step 1; each step's report queues the next</span>
+      <b title={onPage ? how : undefined}>Steps</b>{onPage ? null : <> <span className="muted">· {how}</span></>}
       <ol className="grant-steps">
         {g.steps.map((st, i) => {
           const ss = g.stepStates?.[i];
