@@ -102,17 +102,19 @@ describe("the pure core: tableAt, stepPrice, priceSteps", () => {
   const table = fc.record({ S: fc.integer({ min: 1, max: 1e6 }), M: fc.integer({ min: 1, max: 1e6 }), L: fc.integer({ min: 1, max: 1e6 }) });
   const iso = fc.integer({ min: Date.UTC(2026, 0, 1), max: Date.UTC(2027, 0, 1) }).map((n) => new Date(n).toISOString());
   const change = fc.record({ at: iso, to: table, from: table });
+  /** change events on record: each at its own instant (two at one ms have no order, so a tie would make the order matter) */
+  const changes = fc.uniqueArray(change, { minLength: 1, maxLength: 8, selector: (c) => c.at });
 
   it("with no change on record, the table is today's; at or after the last change, that change's table", () => {
     fc.assert(fc.property(iso, table, (at, today) => { expect(tableAt([], at, today)).toEqual(today); }));
-    fc.assert(fc.property(fc.array(change, { minLength: 1, maxLength: 8 }), table, (cs, today) => {
+    fc.assert(fc.property(changes, table, (cs, today) => {
       const last = [...cs].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).at(-1)!;
       expect(tableAt(cs, "2027-06-01T00:00:00.000Z", today)).toEqual(last.to);
     }));
   });
 
   it("before the first change, the table that change replaced; the order the changes are given in does not matter", () => {
-    fc.assert(fc.property(fc.array(change, { minLength: 1, maxLength: 8 }), table, iso, (cs, today, at) => {
+    fc.assert(fc.property(changes, table, iso, (cs, today, at) => {
       expect(tableAt(cs, "2025-01-01T00:00:00.000Z", today)).toEqual([...cs].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))[0]!.from);
       expect(tableAt([...cs].reverse(), at, today)).toEqual(tableAt(cs, at, today));
     }));
