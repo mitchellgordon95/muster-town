@@ -8,7 +8,7 @@ import type { ClientErrorKindView, ClientErrorsView, GoalProposalView, GuideLine
 import { DEMO_ID, demoEvents, demoRecording, demoSession, demoTranscript } from "./researchFixture";
 import type { ClientErrorPost } from "../clientErrors";
 import type { GrantView, BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
-import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
+import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput, KeyResult } from "@muster-town/schema";
 import { Sim, newId, now, spent } from "./sim";
 import { asks as fixtureAsks, explorationSpentToday, legible, memoryDocs, notices as fixtureNotices, stepCalibration } from "./fixture";
 import type { Ask, FeedNotice, Notice, NoticeKind } from "@muster-town/schema";
@@ -378,6 +378,9 @@ export class MockApi implements Api {
     return clone(root);
   } // desks follow floor space: a sent headcount is ignored
   async goalTreeWithRetired() { return this.goalTree(); }
+  // the mock's goals hold no archived key results (its key results sit on grants)
+  async goalKeyResults(_id: string): Promise<KeyResult[]> { await wait(); return []; }
+  async keyResult(id: string): Promise<KeyResult> { await wait(); return clone(this.need(this.sim.keyResults.get(id), "key result")) as KeyResult; }
   async goalSpend(id: string, days = 7): Promise<GoalSpend> {
     await wait();
     const z = { grant: 0, exploration: 0, directed: 0, retainer: 0, managing: 0, oneOnOnes: 0, none: 0 };

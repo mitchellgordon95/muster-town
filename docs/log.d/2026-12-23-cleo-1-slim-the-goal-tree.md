@@ -1,0 +1,1 @@
+- 2026-12-23 Cleo 1 (Prod, gr_nomgfeu5md step 1): GET /api/goals sends archived key results as per-goal counts (`archivedKrs`) instead of rows (live tree estimated 631 KB to 37 KB), caches the funding blocks on a stamp of what they read plus a 15 s TTL, and adds GET /api/key-results/:id; the Goal tree panel loads a goal's rows from GET /api/goals/:id.
