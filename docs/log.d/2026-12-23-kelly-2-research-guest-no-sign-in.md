@@ -1,0 +1,1 @@
+- 2026-12-23 (Kelly 2, gr_7u3lm88fqt step 2): a running research session no longer opens the first-minute sheet; Sign in with GitHub asks first (it ends the session); the bar says no sign-in is needed; the guide's rules say a guest cannot decide asks. From the live dry run dc_5d1chk5itq.

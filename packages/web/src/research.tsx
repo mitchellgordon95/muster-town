@@ -6,23 +6,66 @@
  * what is on their screen, `screenText`, and the help sign of the building they are in); the admin's list opens each
  * session's transcript with times. Step 3: the mic button in `GuideChat` (voice.ts): a live speech call when the town has the
  * speech key, else the browser's own speech through the text guide; spoken lines are marked in the transcript.
+ * Grant gr_7u3lm88fqt step 1: the bar lists the three first-session tasks the friend ticks, and Stop asks two closing
+ * questions first (core research-tasks.ts); ticks and answers are lines in the transcript.
  */
 import { useEffect, useRef, useState } from "react";
-import type { AuthMe } from "@muster-town/schema";
+import { CLOSING_QUESTIONS, FIRST_SESSION_TASKS, type AuthMe } from "@muster-town/schema";
 import { api, type GuideLine, type GuideVoice } from "./api";
 import { browserSpeech, listenOnce, speak, startLiveVoice, type LiveVoice } from "./voice";
 import { store } from "./state";
 import { helpCard } from "./panels/helpCard";
 import { Act, ErrorLine, Loading, Section, timeAgo, useLoad } from "./panels/ui";
 
+/**
+ * The research bar (grant gr_7u3lm88fqt step 1): while the session runs it lists the three first-session tasks, which the
+ * friend ticks as they finish each (every tick lands in the transcript with the server's time). Stop first asks the two
+ * closing questions; "Send and stop" saves the answers and ends the session in one step.
+ */
 export function ResearchBar({ me }: { me: AuthMe }) {
   const rs = me.researchSession;
+  const running = rs?.status === "consented";
+  const [done, setDone] = useState<boolean[]>(FIRST_SESSION_TASKS.map(() => false));
+  const [closing, setClosing] = useState(false);
+  const [answers, setAnswers] = useState<string[]>(CLOSING_QUESTIONS.map(() => ""));
+  useEffect(() => { if (running) void api().guideChat().then((c) => { if (c.tasks.length) setDone(c.tasks); }).catch(() => undefined); }, [running]);
   if (!rs || (rs.status !== "consented" && rs.status !== "ended")) return null;
   if (rs.status === "ended") return <div className="hud-block research-bar ended" role="status">Research session stopped. Nothing more is recorded. Thank you.</div>;
+  const tick = async (i: number, on: boolean) => {
+    setDone((d) => d.map((x, j) => (j === i ? on : x)));
+    try { setDone(await api().tickResearchTask(i, on)); }
+    catch (e) { setDone((d) => d.map((x, j) => (j === i ? !on : x))); store.toast((e as Error).message || "The tick was not saved.", "bad"); }
+  };
   return (
     <div className="hud-block research-bar" role="status">
-      <span><b>Research session</b> · recording this tab</span>
-      <Act small tone="warn" run={async () => { await api().endResearch(); store.set({ me: await api().me() }); }}>Stop</Act>
+      <div className="research-bar-head">
+        <span><b>Research session</b> · recording this tab</span>
+        {closing ? null : <button type="button" className="btn sm warn" onClick={() => setClosing(true)}>Stop</button>}
+      </div>
+      {closing ? (
+        <form className="research-closing" aria-label="Two questions before you stop" onSubmit={(e) => e.preventDefault()}>
+          <div><b>Before you stop: two questions.</b> <span className="muted">Answer in your own words. You can leave one empty.</span></div>
+          {CLOSING_QUESTIONS.map((q, i) => (
+            <label key={i}>{q}
+              <textarea rows={2} maxLength={2000} value={answers[i]} onKeyDown={(e) => e.stopPropagation()}
+                onChange={(e) => { const v = e.target.value; setAnswers((a) => a.map((x, j) => (j === i ? v : x))); }} />
+            </label>
+          ))}
+          <div className="research-closing-acts">
+            <Act small tone="warn" run={async () => { await api().endResearch(answers); store.set({ me: await api().me() }); }}>Send and stop</Act>
+            <button type="button" className="btn sm" onClick={() => setClosing(false)}>Back to the town</button>
+          </div>
+        </form>
+      ) : (
+        <div className="research-tasks" aria-label="Your first session">
+          <div className="muted">Try these three. Tick each one when you have done it. You don't need to sign in.</div>
+          {FIRST_SESSION_TASKS.map((t, i) => (
+            <label key={i} className={done[i] ? "done" : undefined}>
+              <input type="checkbox" checked={!!done[i]} onChange={(e) => void tick(i, e.target.checked)} /> {t}
+            </label>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -48,7 +91,7 @@ function screenText(): string {
   return out.join("\n").slice(0, 2400);
 }
 
-const WHO: Record<GuideLine["speaker"], string> = { friend: "You", guide: "Guide", note: "Note" };
+const WHO: Record<GuideLine["speaker"], string> = { friend: "You", guide: "Guide", note: "Note", task: "Task", answer: "Closing answer" };
 
 type Mic = "off" | "starting" | "listening" | "speaking" | "thinking";
 const MIC_LABEL: Record<Mic, string> = { off: "Talk", starting: "Starting…", listening: "Listening… (stop)", speaking: "Guide speaking… (stop)", thinking: "Thinking…" };

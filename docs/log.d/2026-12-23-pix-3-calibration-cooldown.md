@@ -1,0 +1,1 @@
+- 2026-12-23 Pix 3 (gr_ftuhi8k21i step 3): the Planner's calibration holds a 30-day cooldown after a step-size table change, and until a step funded at the new table completes; the brief names the date, `calibrate` refuses, the run is skipped (`calibrationCooldown`, core/test/calibration-cooldown.test.ts).

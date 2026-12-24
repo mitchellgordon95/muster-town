@@ -4,15 +4,15 @@ import { BuildingDefaults, grantName, NEW_LAB_LOT, REVIEW_DECK_ID, desksForLot, 
 import { BACKFILL, BOARD_TYPES, ZERO_TOKENS, addTokens, backfillFamily, splitRaw, type FreeTokens, type GoalTreeNode, type GoalSpend, type GoalProduced, type QueueBoard, type FunderWeek } from "@muster-town/schema";
 import type { Api, ResearchChunk, AgentDetail, AllocationRow, Bank, Budget, Finance, FinanceBought, BoughtRow, FinanceClaims, ClaimRow, FinanceFly, FinanceSources, FinanceSpend, SpendNode, FinanceSplit, FinanceUtilization, UtilizationWindow, DayLimits, WindowLimits, LaneKindRow, ManagerWakes, SpendByLaneKind, SplitLane, SplitPart, SplitWindow, Cabinet, CabinetQuery, DocQuery, EventQuery, In, LayoutPreview, FunderWeekView, EngagementView, HealthLineView, TownHealthView, JoinFunnelView, MemberView, RoomLayout, RequestAction, SessionDetail, GrantSession, GrantSessions, Socket, SocketHandlers, ThreadMessage, WriteDocInput, PluginWithPage, GrantPricingPatch } from "../api";
 import { ApiError } from "../api";
-import type { ClientErrorKindView, ClientErrorsView, GoalProposalView, GuideLine, GuideVoice, ResearchEventsPage, ResearchRecording, ResearchSessionAdmin } from "../api";
+import type { ClientErrorKindView, ClientErrorsView, ServerErrorsView, GoalProposalView, GuideLine, GuideVoice, ResearchEventsPage, ResearchRecording, ResearchSessionAdmin } from "../api";
 import { DEMO_ID, demoEvents, demoRecording, demoSession, demoTranscript } from "./researchFixture";
 import type { ClientErrorPost } from "../clientErrors";
 import type { GrantView, BankStreams, PinInput, PutSecretInput, SecretView, PinView, SkillView } from "@muster-town/schema";
-import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput } from "@muster-town/schema";
+import type { CreateBuildingInput, UpdateBuildingInput, RegisterVisitorInput, ReviewInput, WorkInput, DonateInput, CreateMeetingInput, DocState, AddBankInput, BankInput, AddBankFee, BankFee, DecideGrantInput, DecideAskInput, CloseGrantInput, StopGrantInput, UpdateKeyResultInput, KeyResult } from "@muster-town/schema";
 import { Sim, newId, now, spent } from "./sim";
 import { asks as fixtureAsks, explorationSpentToday, legible, memoryDocs, notices as fixtureNotices, stepCalibration } from "./fixture";
 import type { Ask, FeedNotice, Notice, NoticeKind } from "@muster-town/schema";
-import { branchAct, grantPricingOf } from "@muster-town/schema";
+import { branchAct, CLOSING_QUESTIONS, FIRST_SESSION_TASKS, grantPricingOf } from "@muster-town/schema";
 import manualMd from "../../../../docs/manual.md?raw";
 
 const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms));
@@ -213,9 +213,26 @@ export class MockApi implements Api {
     this.research.unshift(session);
     return { url: `${location.origin}/research/mock-token-${session.id}`, session: clone(session) };
   }
-  async endResearch() { await wait(60); }
+  /** the mock friend's Stop (`?research=1`): the closing answers go in this tab's transcript, then the bar says stopped */
+  async endResearch(answers?: string[]) {
+    await wait(60);
+    const at = new Date().toISOString();
+    if (answers) this.guide.push(...CLOSING_QUESTIONS.map((q, i): GuideLine => ({ at, speaker: "answer", text: `${q} ${answers[i]?.trim() || "(skipped)"}` })));
+    this.researchEnded = at;
+  }
+  private researchEnded = "";
+  private tasks = FIRST_SESSION_TASKS.map(() => false);
+  async tickResearchTask(task: number, done: boolean) {
+    await wait(60);
+    this.tasks[task] = done;
+    this.guide.push({ at: new Date().toISOString(), speaker: "task", text: `${done ? "Ticked" : "Unticked"} task ${task + 1}: ${FIRST_SESSION_TASKS[task]}` });
+    return [...this.tasks];
+  }
   private guide: GuideLine[] = [];
-  async guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice }> { await wait(60); return { lines: clone(this.guide), voice: "browser" }; }
+  async guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice; tasks: boolean[] }> {
+    await wait(60);
+    return { lines: clone(this.guide.filter((l) => l.speaker !== "task" && l.speaker !== "answer")), voice: "browser", tasks: [...this.tasks] };
+  }
   async askGuide(text: string, screen: string, voice = false): Promise<GuideLine[]> {
     await wait(600);
     const lines: GuideLine[] = [
@@ -275,7 +292,7 @@ export class MockApi implements Api {
   /** `?research=1`: the signed-in user is a consented research friend, so the recorder runs (gr_oi1nj61b6t) */
   async me(): Promise<AuthMe> {
     const r = await this.meBase();
-    return new URLSearchParams(location.search).get("research") ? { ...r, researchSession: { id: "rx_mockfriend", status: "consented" as const, openedAt: null, consentedAt: this.recording.startedAt || null, endedAt: null } } : r;
+    return new URLSearchParams(location.search).get("research") ? { ...r, researchSession: { id: "rx_mockfriend", status: this.researchEnded ? "ended" as const : "consented" as const, openedAt: null, consentedAt: this.recording.startedAt || null, endedAt: this.researchEnded || null } } : r;
   }
   private async meBase(): Promise<AuthMe> {
     await wait(60);
@@ -378,6 +395,9 @@ export class MockApi implements Api {
     return clone(root);
   } // desks follow floor space: a sent headcount is ignored
   async goalTreeWithRetired() { return this.goalTree(); }
+  // the mock's goals hold no archived key results (its key results sit on grants)
+  async goalKeyResults(_id: string): Promise<KeyResult[]> { await wait(); return []; }
+  async keyResult(id: string): Promise<KeyResult> { await wait(); return clone(this.need(this.sim.keyResults.get(id), "key result")) as KeyResult; }
   async goalSpend(id: string, days = 7): Promise<GoalSpend> {
     await wait();
     const z = { grant: 0, exploration: 0, directed: 0, retainer: 0, managing: 0, oneOnOnes: 0, none: 0 };
@@ -623,9 +643,9 @@ export class MockApi implements Api {
     await wait();
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
     const to = day(0), from = day(29);
-    const zero = { homeViews: 0, guestCardViews: 0, guestVisitors: 0, signInStarted: 0, signIns: 0, asked: 0, letIn: 0, declined: 0, acted: 0, doorFund: 0, doorCaptain: 0, doorAgent: 0, homePage2: 0, homePage3: 0, homeSkip: 0, homeOpen: 0, homeTile: 0, homeCard: 0 };
+    const zero = { homeViews: 0, guestCardViews: 0, guestVisitors: 0, signInStarted: 0, signInDone: 0, signInFailed: 0, signIns: 0, asked: 0, letIn: 0, declined: 0, acted: 0, doorFund: 0, doorCaptain: 0, doorAgent: 0, homePage2: 0, homePage3: 0, homeSkip: 0, homeOpen: 0, homeTile: 0, homeCard: 0 };
     const workshop = [
-      { ...zero, day: day(6), homeViews: 5, guestCardViews: 9, guestVisitors: 4, signInStarted: 2, signIns: 1 },
+      { ...zero, day: day(6), homeViews: 5, guestCardViews: 9, guestVisitors: 4, signInStarted: 2, signInDone: 1, signInFailed: 1, signIns: 1 },
       { ...zero, day: day(2), homeViews: 7, homeCard: 6, guestCardViews: 14, guestVisitors: 6, signInStarted: 1, signIns: 1, asked: 1, letIn: 1, doorFund: 1, doorCaptain: 1, doorAgent: 2, homePage2: 5, homePage3: 4, homeSkip: 3, homeOpen: 1, homeTile: 2 },
       { ...zero, day: day(0), homeViews: 3, guestCardViews: this.guestCardViews - 23, guestVisitors: 2, asked: 1 },
     ];
@@ -653,6 +673,11 @@ export class MockApi implements Api {
     await wait();
     const kinds = clone(this.clientErrorKinds).sort((a, b) => b.count - a.count);
     return { from: new Date(Date.now() - 86_400_000).toISOString(), to: new Date().toISOString(), deployedAt: null, kinds, total: kinds.reduce((n, k) => n + k.count, 0), newSinceDeploy: kinds.filter((k) => k.newSinceDeploy).length };
+  }
+  /** server errors (gr_v3vnp2goqj): the mock server never fails, so its list is empty */
+  async serverErrors(): Promise<ServerErrorsView> {
+    await wait();
+    return { from: new Date(Date.now() - 86_400_000).toISOString(), to: new Date().toISOString(), deployedAt: null, kinds: [], total: 0, newSinceDeploy: 0 };
   }
   async dismiss(id: string, purge = false) { await wait(); this.sim.dismiss(id, purge); }
   async ban(id: string, reason: string) { await wait(); return clone(this.sim.ban(id, reason)); }

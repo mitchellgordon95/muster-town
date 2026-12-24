@@ -17,6 +17,7 @@ import { safeGet, type Fetcher } from "./net-guard.ts";
 import { verifiedNotice } from "./notices.ts";
 import { REPO_TOKEN_SECRET } from "./secrets.ts";
 import type { World } from "./world.ts";
+import { reportServerError } from "./client-errors.ts";
 
 /** A check result older than this is run again before the card is shown (the invariant: never older when shown). */
 export const CLAIM_STALE_MS = 5 * 60_000;
@@ -82,7 +83,7 @@ export async function runClaimChecks(world: World, ask: Ask, deps: CheckDeps = {
 export function queueClaimChecks(world: World, askId: string): void {
   const ask = world.asks.get(askId);
   if (!world.host.claimChecks || !ask || !ask.claims.some((c) => mechanical(world, c))) return;
-  setImmediate(() => { runClaimChecks(world, ask).catch((e: unknown) => console.warn(`[asks] claim checks of ${askId} failed: ${e instanceof Error ? e.message : String(e)}`)); });
+  setImmediate(() => { runClaimChecks(world, ask).catch((e: unknown) => reportServerError(`claim checks of ${askId}`, e, { world, tag: "asks", level: "warn" })); });
 }
 
 async function checkClaim(world: World, c: AskClaim, deps: CheckDeps): Promise<Omit<Result, "at"> | null> {

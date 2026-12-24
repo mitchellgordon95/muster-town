@@ -1,0 +1,1 @@
+- 2026-12-23 (Cleo 1, as_riocm43841, gr_e5131n0dob): the finance reads cache is keyed on its 30 s window alone, not the ledger stamp, and refreshes in the background after half the window (stale while revalidate, one refresh per key). Bench churn (a session starts and ends before each load, 5,000 sessions): finance 99.4 → 0.0 ms, spend 7d 65.5 → 0.0 ms on the request path.

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { makeRedeployer, type CmdResult, type CommandRunner, type RedeployDeps } from "../src/index.ts";
-import { drainNudge, drainNudgeManage, imageTags, parseChanges, repoWebUrl } from "../src/redeploy.ts";
+import { DESK_IMAGE_MARKER, drainNudge, drainNudgeManage, imageTags, parseChanges, repoWebUrl } from "../src/redeploy.ts";
 import { result, setup } from "./helpers.ts";
 
 const ok = (stdout = ""): CmdResult => ({ code: 0, stdout, stderr: "" });
@@ -71,6 +71,8 @@ describe("redeploy", () => {
     expect(recreateDesks).toHaveBeenCalledTimes(1);
     const texts = world.events.recent({ limit: 200 }).map((e) => e.text);
     expect(texts).toContain("Redeploy: push desk image … ok");
+    // prod-watch reads this to know which commit the desk image holds
+    expect(world.town.marker(DESK_IMAGE_MARKER)).toBe("abc");
     expect(texts).toContain("Redeploy: removed the desk Machines of 1 idle resident(s), home volumes kept; each is recreated from the new image on next use");
     expect(exit).toHaveBeenCalledWith(75);
   });
@@ -83,6 +85,7 @@ describe("redeploy", () => {
     await h.r.done();
     expect(h.texts()).toContain("Redeploy: push desk image … failed (exit 1); the desks keep their image");
     expect(recreateDesks).not.toHaveBeenCalled();
+    expect(h.world.town.marker(DESK_IMAGE_MARKER)).toBeNull();
     expect(h.exit).toHaveBeenCalledWith(75);
   });
 

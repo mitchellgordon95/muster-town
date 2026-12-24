@@ -18,6 +18,8 @@ import { addFieldOptions, fieldsOf, inputFromOptions } from "./flags.ts";
 import { formatDigest, formatResult } from "./format.ts";
 import { CliError, DEFAULT_URL, readProfile, resolveConnection, writeProfile, type Connection } from "./profile.ts";
 import { LOGIN_PROFILE, registerLogin } from "./login.ts";
+import { formatFork, formatForks, positive, readFork, readForks } from "./forks.ts";
+import { decide, decideGrant, formatAsk, formatQueue, getAsk, GRANT_ACTIONS, readQueue } from "./queue.ts";
 
 type Snapshot = Omit<Extract<ServerMessage, { type: "snapshot" }>, "type">;
 
@@ -53,7 +55,14 @@ for (const verb of VERB_NAMES as VerbName[]) {
   const cmd = program.command(verb).description(desc).summary(desc.match(/^.*?[.;:](\s|$)/)?.[0].trim().replace(/[;:]$/, ".") ?? desc);
   addFieldOptions(cmd, fields);
   cmd.option("--profile <name>", "use ~/.muster-town/<name>.env").option("--json-out", "print the raw JSON result");
-  cmd.action(async (opts: Record<string, unknown>) => {
+  // `muster-town ask <id>` prints one ask's card for a human; `muster-town ask --type ... --title ...` stays the manager's verb
+  if (verb === "ask") cmd.argument("[id]", "an ask id (ak_...): print its card instead of filing one");
+  cmd.action(async (...args: unknown[]) => {
+    const opts = args.find((a): a is Record<string, unknown> => !!a && typeof a === "object") ?? {};
+    if (verb === "ask" && typeof args[0] === "string") {
+      const a = await getAsk(userConnection(), args[0]);
+      return opts.jsonOut ? printJson(a) : print(formatAsk(a));
+    }
     const input = inputFromOptions(fields, opts);
     const result = await callVerb(resolveConnection(opts.profile as string | undefined), verb, input);
     opts.jsonOut ? printJson(result) : print(formatResult(verb, result));
@@ -139,6 +148,88 @@ program
     print("Add it to Claude Code:\n");
     print(`claude mcp add --transport http town ${mcp} --header "Authorization: Bearer ${r.token}"`);
     print(`\n(Next time pass --profile <name> to save it to ~/.muster-town/<name>.env instead.)`);
+  });
+
+// ---------- captain commands (gr_3dikrfbrn7 step 2): the decision queue, as the signed-in human ----------
+program
+  .command("queue")
+  .description("The decision queue, front first, in the hydrant's order: each ask with its type, recommendation and branches")
+  .option("--all", "every item (the hydrant's All view)")
+  .option("--mine", "only the items routed to you (the hydrant's Mine view)")
+  .option("--json-out", "print the raw JSON read")
+  .action(async (o: { all?: boolean; mine?: boolean; jsonOut?: boolean }) => {
+    const conn = userConnection();
+    const read = await readQueue(conn);
+    if (o.jsonOut) return printJson(read);
+    // the hydrant's view: signed in, the server's default for you (Mine for a captain); signed out, All
+    const view = o.all ? "all" : o.mine ? "mine" : conn.token ? read.defaultView ?? "all" : "all";
+    print(formatQueue(read, view));
+  });
+
+program
+  .command("decide")
+  .description("Press one branch of an ask, as the signed-in human: the server does its act (fund, cut, approve, ...)")
+  .argument("<ask>", "the ask id (ak_...)")
+  .argument("<branch>", "the branch's number (from 1) or label; any other words are recorded as your decision")
+  .option("--tokens <n>", "a fund, counter or new ceiling's tokens (300000 or 300k)")
+  .option("--note <words>", "your words beside the branch")
+  .option("--json-out", "print the raw JSON result")
+  .action(async (id: string, branch: string, o: { tokens?: string; note?: string; jsonOut?: boolean }) => {
+    const r = await decide(userConnection(), id, branch, o);
+    if (o.jsonOut) return printJson(r);
+    print(`Decided ${r.ask.id} "${r.ask.title}": ${r.ask.decision ?? branch}${r.act && r.act !== "keep" ? ` (did: ${r.act})` : ""}.`);
+  });
+
+program
+  .command("grant")
+  .description(`Decide a grant as the signed-in human: ${GRANT_ACTIONS.join(", ")}`)
+  .argument("<action>", GRANT_ACTIONS.join(" | "))
+  .argument("<grant>", "the grant id (gr_...)")
+  .option("--tokens <n>", "fund, counter or adjust: the tokens (300000 or 300k)")
+  .option("--note <words>", "your words, kept on the grant's history")
+  .option("--json-out", "print the raw JSON grant")
+  .action(async (action: string, id: string, o: { tokens?: string; note?: string; jsonOut?: boolean }) => {
+    const g = await decideGrant(userConnection(), action, id, o);
+    if (o.jsonOut) return printJson(g);
+    print(`${g.title ?? g.id} (${g.id}): ${g.status}${g.grantTokens ? ` · ceiling ${g.grantTokens.toLocaleString("en-US")} tokens` : ""}.`);
+  });
+
+// ---------- every fork, live (gr_3dikrfbrn7 step 3) ----------
+program
+  .command("forks")
+  .description("Every live fork you may read: building, assignment, lane, minutes, tokens so far and its last tool call")
+  .option("--watch", "redraw every few seconds until Ctrl-C")
+  .option("--every <seconds>", "with --watch: seconds between redraws (default 5)")
+  .option("--limit <n>", "calls fetched per fork (default 3)")
+  .option("--times <n>", "with --watch: stop after this many redraws")
+  .option("--json-out", "print the raw JSON read")
+  .action(async (o: { watch?: boolean; every?: string; limit?: string; times?: string; jsonOut?: boolean }) => {
+    const conn = userConnection();
+    const limit = positive(o.limit, "--limit", 3);
+    const every = positive(o.every, "--every", 5);
+    const times = o.watch ? positive(o.times, "--times", Infinity) : 1;
+    const tty = !!process.stdout.isTTY;
+    for (let i = 0; i < times; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, every * 1000));
+      const r = await readForks(conn, limit);
+      if (o.jsonOut) { printJson(r); continue; }
+      // a terminal redraws in place; a pipe gets one frame after another
+      if (o.watch && tty) process.stdout.write("\x1b[H\x1b[2J");
+      else if (i) print("");
+      print(formatForks(r));
+      if (o.watch && tty) print(`\n(every ${every} s · Ctrl-C to stop)`);
+    }
+  });
+
+program
+  .command("fork")
+  .description("One fork's live status, like the fork_status verb: its assignment, session, tokens, last thought and calls")
+  .argument("<id>", "a fork id (ag_...) or the assignment it runs (as_...)")
+  .option("--limit <n>", "how many of its last calls (default 10, at most 40)")
+  .option("--json-out", "print the raw JSON read")
+  .action(async (id: string, o: { limit?: string; jsonOut?: boolean }) => {
+    const f = await readFork(userConnection(), id, positive(o.limit, "--limit", 10));
+    o.jsonOut ? printJson(f) : print(formatFork(f));
   });
 
 program

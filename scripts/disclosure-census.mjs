@@ -12,6 +12,8 @@
  *         #/agent, #/meeting, #/assignment, #/session, #/kr, #/manual, #/connect, #/bank. The ids come from the town's API,
  *         plus any --grants=gr_a,gr_b and --docs=dc_a,dc_b you name.
  *           node scripts/disclosure-census.mjs live [https://muster.town/workshop/] [--grants=…] [--docs=…] [--buildings=…] [--agents=…]
+ *         Live opens every building in /api/town (each tab: Overview, Goals, Queue, Schedule), so every building's Goals tab is checked
+ *         at both sizes by default (grant gr_2ph41ceshe); --only=building runs just those.
  * The verdict is kr_p6l1w6tade's bar: first screen ≤12 controls and ≤200 words. Screens (>3 as it opens) print as a
  * "long" note on the row, not a fail: a list that scrolls is fine when its first screen is a summary.
  *
@@ -50,6 +52,16 @@
  * .grant-shipped-none) and the first key result (.grant-krs > li) all start on the first screen, and the first screen holds ≤12 controls
  * and ≤200 words with the shipped items' own words (.grant-shipped li: their title, where to look, picture) not counted, like a doc
  * body. Its spend: every "spent N" on the page names one number, and no "projected" shows. Pass needs all of it.
+ *
+ * Funded-grant row (grant gr_3puhm1vleo, kr_5xm2s5yz94): every funded grant (live: each building's GET /api/buildings/:id/grants with
+ * status funded, plus --funded=gr_a,gr_b; mock: gr_tour) is opened as a guest and its first screen checked: every key result's text
+ * is whole (each .grant-krs > li holds its key result's full text from the API, no "…"), each open or claimed key result with a due
+ * date reads it in words (.kr-due: "due in N days", "due today", "N days late"), a late one carries the late colour (.kr-due.late) and
+ * a due one does not, no "adj. tokens", "(model)" or "Managing it" shows above the Plan fold (.grant-plan-fold) outside a closed fold,
+ * and the first screen holds ≤12 controls and ≤200 words not counting the grant's own words: its objective and its key results' text.
+ * Decision (gr_3puhm1vleo step 2): those are the author's words, like an ask card's body or a closed grant's shipped items, and
+ * shown whole they alone run past the bar (gr_3puhm1vleo: 38 + 152 words); the row prints all words and the author's share.
+ * --funded=none skips it.
  *
  * Options: --sizes=laptop,phone (default both), --only=goals,kr (just those panel kinds), --json (rows as JSON), --shots=<dir> (a screenshot of each panel's first tab).
  *
@@ -92,11 +104,14 @@ if (mode === "mock") {
     { kind: "assignment", id: "as_noor2" }, { kind: "session", id: "se_fork1" }, { kind: "manual" }, { kind: "stats" }, { kind: "help", id: "bl_carbon" },
     { kind: "goals" }, { kind: "goals", id: "gl_join" }, { kind: "outbox" }, { kind: "connect" }, { kind: "bank" }, { kind: "queue" },
   ];
+  // --buildings=bl_workshop adds more of the fixture's buildings
+  targets.push(...list(flags.buildings).filter((id) => !targets.some((t) => t.kind === "building" && t.id === id)).map((id) => ({ kind: "building", id })));
 } else {
   const origin = new URL(url).origin;
   const api = async (p) => { try { const r = await fetch(origin + p); return r.ok ? r.json() : {}; } catch { return {}; } };
   const town = await api("/api/town");
-  const bl = (town.buildings ?? []).find((b) => /^bl_/.test(b.id));
+  // every building in the town (gr_2ph41ceshe step 3: each one's Goals tab is checked at both sizes); --buildings adds ids the API missed
+  const buildingIds = (town.buildings ?? []).map((b) => b.id);
   const mgr = (town.agents ?? []).find((a) => a.kind === "resident" && !a.forkOf && (town.buildings ?? []).some((b) => b.managerAgentId === a.id && b.id !== "town-hall"));
   const reports = (await api("/api/docs?type=report&limit=1")).docs ?? [];
   const meetings = [...((await api("/api/meetings")).meetings ?? []), ...(town.meetings ?? [])];
@@ -104,7 +119,7 @@ if (mode === "mock") {
   const docs = [...new Set(["dc_o0565x7thv", ...list(flags.docs), ...reports.map((d) => d.id)])];
   targets = [
     ...grants.map((id) => ({ kind: "grant", id })), ...docs.map((docId) => ({ kind: "library", docId })),
-    ...[...new Set([...(bl ? [bl.id] : []), ...list(flags.buildings)])].map((id) => ({ kind: "building", id })),
+    ...[...new Set([...buildingIds, ...list(flags.buildings)])].map((id) => ({ kind: "building", id })),
     ...[...new Set([...(mgr ? [mgr.id] : []), ...list(flags.agents)])].map((id) => ({ kind: "agent", id })),
     ...(meetings[0] ? [{ kind: "meeting", id: meetings[0].id }] : []),
     ...list(flags.assignments).map((id) => ({ kind: "assignment", id })), ...list(flags.sessions).map((id) => ({ kind: "session", id })),
@@ -346,9 +361,79 @@ if (targets.some((t) => t.kind === "queue")) {
     await ctx.close();
   }
 }
+// the funded-grant row (gr_3puhm1vleo, kr_5xm2s5yz94): see the header
+let fundedIds = [];
+if (flags.funded !== "none" && (targets.some((t) => t.kind === "grant") || flags.funded)) {
+  if (mode === "mock") fundedIds = ["gr_tour"];
+  else {
+    const origin = new URL(url).origin;
+    const get = async (p) => { try { const r = await fetch(origin + p); return r.ok ? r.json() : null; } catch { return null; } };
+    const town = (await get("/api/town")) ?? {};
+    for (const b of town.buildings ?? []) {
+      const r = await get(`/api/buildings/${b.id}/grants`);
+      for (const g of (Array.isArray(r) ? r : r?.grants) ?? []) if (g.status === "funded") fundedIds.push(g.id);
+    }
+    fundedIds = [...new Set([...fundedIds, ...list(flags.funded)])];
+  }
+}
+const fundedKrs = {};
+if (mode === "live") {
+  const origin = new URL(url).origin;
+  for (const id of fundedIds) { try { const r = await fetch(`${origin}/api/grants/${id}`); fundedKrs[id] = r.ok ? (await r.json()).grant.keyResults : []; } catch { fundedKrs[id] = []; } }
+}
+const measureFunded = (page, krs) => page.evaluate((krs) => {
+  const panel = document.querySelector(".sheet.link-sheet") ?? document.querySelector("aside.panel");
+  if (!panel) return null;
+  const pr = panel.getBoundingClientRect(); const bottom = Math.min(innerHeight, pr.bottom), top = Math.max(0, pr.top);
+  const folded = (el) => { for (let d = el.closest("details:not([open])"); d; d = d.parentElement?.closest("details:not([open])")) { const s = el.closest("summary"); if (!(s && s.parentElement === d)) return true; } return false; };
+  const shown = (el) => { if (folded(el)) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden" && r.bottom > top && r.top < bottom; };
+  const ctl = [...panel.querySelectorAll("button,input,select,textarea,a[href],[role=tab],summary")].filter(shown).length;
+  // above the Plan fold: what precedes .grant-plan-fold in the page (Sessions and History sit below it)
+  const plan = panel.querySelector(".grant-plan-fold");
+  const above = (n) => !plan || !!(plan.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_PRECEDING);
+  let words = 0, krWords = 0, unfolded = ""; const tw = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+  while (tw.nextNode()) {
+    const n = tw.currentNode; const el = n.parentElement; if (!el || folded(el) || !el.getClientRects().length) continue;
+    if (above(n)) unfolded += " " + n.textContent;
+    const k = (n.textContent.match(/\S+/g) ?? []).length; if (!k || !shown(el)) continue;
+    words += k; if ((el.closest(".grant-krs > li") && !el.closest(".muted")) || el.closest(".grant-objective")) krWords += k;
+  }
+  const lis = [...panel.querySelectorAll(".grant-krs > li")];
+  const norm = (t) => t.replace(/\s+/g, " ").trim();
+  // whole: each key result's full text from the API is in its line (mock: no API list, so no "…" in any line)
+  const whole = krs.length ? krs.every((k, i) => lis[i] && norm(lis[i].textContent).includes(norm(k.text))) : lis.every((li) => !li.textContent.includes("…"));
+  const today = new Date().toISOString().slice(0, 10);
+  const dues = lis.map((li, i) => ({ el: li.querySelector(".kr-due"), k: krs[i] }));
+  const dueWords = dues.every(({ el, k }) => !k || !k.due || !(k.status === "open" || k.status === "claimed") || (el && /^(due in \d+ days|due today|due tomorrow|[\d,]+ days? late)$/.test(el.textContent.trim())));
+  const lateOk = dues.every(({ el, k }) => !k || !k.due || !el || el.classList.contains("late") === ((k.status === "open" || k.status === "claimed") && k.due < today));
+  const late = dues.filter(({ el }) => el?.classList.contains("late")).length;
+  const forbidden = ["adj. tokens", "(model)", "Managing it"].filter((w) => unfolded.includes(w));
+  return { ctl, words, krWords, krs: lis.length, whole, dueWords, lateOk, late, forbidden };
+}, krs);
+const fundedRows = [];
+if (fundedIds.length) {
+  for (const size of SIZES) {
+    const ctx = await browser.newContext({ viewport: { width: size.w, height: size.h }, hasTouch: size.touch, isMobile: size.touch });
+    const page = await ctx.newPage();
+    if (mode === "mock") {
+      await page.goto(url, { waitUntil: "load" }); await page.waitForTimeout(2500);
+      for (const name of ["Explore the town", "Skip"]) { const x = page.getByText(name).first(); if (await x.isVisible().catch(() => false)) { await x.click().catch(() => {}); await page.waitForTimeout(800); } }
+    }
+    for (const id of fundedIds) {
+      if (mode === "mock") { await page.evaluate((x) => window.__muster.open(x), { kind: "grant", id }); await page.waitForTimeout(1200); }
+      else { await page.goto("about:blank"); await page.goto(url + (url.includes("?") ? "&" : "?") + "guest#/grant/" + id, { waitUntil: "load" }); await page.waitForTimeout(4500); }
+      const m = await measureFunded(page, fundedKrs[id] ?? []);
+      const why = !m ? ["no panel"] : [!m.whole && "a key result cut", !m.dueWords && "due not in words", !m.lateOk && "late colour wrong", m.forbidden.length && `shows ${m.forbidden.join(", ")}`, m.ctl > BAR.ctl && `ctl>${BAR.ctl}`, m.words - m.krWords > BAR.words && `words>${BAR.words}`].filter(Boolean);
+      fundedRows.push({ size: `${size.w}×${size.h}`, id, ...(m ?? {}), verdict: why.length ? `FAIL ${why.join(", ")}` : "pass" });
+      if (flags.shots) await page.screenshot({ path: `${flags.shots}/funded-${size.n}-${id}.png` }).catch(() => {});
+      if (mode === "mock") await page.evaluate(() => { window.__muster.open(null); window.__muster.openSheet?.(null); });
+    }
+    await ctx.close();
+  }
+}
 await browser.close();
 
-if (flags.json) console.log(JSON.stringify({ rows, askRows, closedRows }, null, 1));
+if (flags.json) console.log(JSON.stringify({ rows, askRows, closedRows, fundedRows }, null, 1));
 else {
   console.log(`Disclosure census, ${mode} ${url}; bar: first screen ≤${BAR.ctl} controls and ≤${BAR.words} words (over ${BAR.screens} screens is noted as long)`);
   console.log("In-trays and filing cabinets are measured as their sidebar list; an item opened from them is a centred doc sheet, a document body (excluded, like the Bank). Grants and agents opened by link or hash are centred link sheets and count.");
@@ -369,5 +454,12 @@ else {
     const yn = (b) => b == null ? "" : b ? "yes" : "no";
     for (const r of closedRows) console.log(`| ${r.size} | ${r.id} | ${yn(r.objective)} | ${r.none ? "none line" : yn(r.shipped)} | ${r.items ?? ""} | ${yn(r.kr1)} | ${r.ctl ?? ""} | ${r.words ?? ""} | ${r.noticeWords ?? ""} | ${(r.spends ?? []).join(", ")} | ${yn(r.projected)} | ${r.verdict} |`);
     console.log(`\n${closedRows.filter((r) => r.verdict === "pass").length} of ${closedRows.length} closed-grant rows pass.`);
+  }
+  if (fundedRows.length) {
+    console.log(`\nFunded-grant row: every key result whole, open ones due in words, late ones in the late colour, no "adj. tokens", "(model)" or "Managing it" above the Plan fold; ≤${BAR.ctl} controls and ≤${BAR.words} words not counting the objective and key-result text (the author's words).`);
+    console.log("| size | grant | key results | whole | due in words | late | late colour ok | hidden words shown | ctl | words | of them the author's | verdict |\n|---|---|---|---|---|---|---|---|---|---|---|---|");
+    const yn = (b) => b == null ? "" : b ? "yes" : "no";
+    for (const r of fundedRows) console.log(`| ${r.size} | ${r.id} | ${r.krs ?? ""} | ${yn(r.whole)} | ${yn(r.dueWords)} | ${r.late ?? ""} | ${yn(r.lateOk)} | ${(r.forbidden ?? []).join(", ") || "none"} | ${r.ctl ?? ""} | ${r.words ?? ""} | ${r.krWords ?? ""} | ${r.verdict} |`);
+    console.log(`\n${fundedRows.filter((r) => r.verdict === "pass").length} of ${fundedRows.length} funded-grant rows pass.`);
   }
 }

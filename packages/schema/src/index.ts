@@ -1442,10 +1442,12 @@ export const GrantStep = z.object({
   description: z.string().trim().min(1).max(4000).describe("what the fork does in this step and the check a human can make in the live town"),
   model: z.string().trim().min(1).optional().describe("optional: the model its fork runs on (the building's model or cheapModel; default the building's model)"),
   pages: z.array(Id).max(3).optional().describe("optional: topic pages of this building loaded into its fork's memory, at most 3"),
+  /** the size's table value when the grant was funded (gr_ftuhi8k21i): calibration divides a step's spend by it, never by today's table; set by the server at fund time (older grants back-filled from the pricing-change events), absent on a proposal */
+  price: z.number().int().positive().optional(),
 });
 export type GrantStep = z.infer<typeof GrantStep>;
-/** A step as `propose_grant` takes it: its size is required (S, M or L; the ask is their sum from the table). */
-export const GrantStepInput = GrantStep.extend({
+/** A step as `propose_grant` takes it: its size is required (S, M or L; the ask is their sum from the table); its price is the server's, set at funding. */
+export const GrantStepInput = GrantStep.omit({ price: true }).extend({
   size: StepSize.describe("S, M or L: the step's size, priced by the collective's table (the ask is the sum). No XL: split a step larger than L into two steps"),
 });
 /**
@@ -1468,8 +1470,8 @@ export const GrantForecast = z.object({
 });
 export type GrantForecast = z.infer<typeof GrantForecast>;
 /** Per size: the median of spent ÷ the size's table value over the steps completed (null: none), and how many. */
-/** per size: the median spent ÷ table value (`ratio`), the sample, and the mean and 75th percentile (absent on an older server) */
-type StepCalibrationRows = Record<StepSize, { ratio: number | null; sample: number; mean?: number | null; p75?: number | null }>;
+/** per size: the median spent ÷ funded price (`ratio`), the sample, the mean and 75th percentile, and the median funded price of the sampled steps (`price`; absent on an older server) */
+type StepCalibrationRows = Record<StepSize, { ratio: number | null; sample: number; mean?: number | null; p75?: number | null; price?: number | null }>;
 /**
  * What steps really cost against the table (core grant-estimate.ts `stepCalibration`; GET /api/town `stepCalibration`):
  * collective-wide and per building id, over the last `days`; a size with fewer than `minSample` steps prices at 1.0.
@@ -1695,7 +1697,13 @@ export interface GoalTreeNode {
   owner: { goalId: string; userId: string | null; name: string };
   /** `headcount` = the building's desks (its subtree's concurrency), `inUse` = desks seated right now */
   buildings: { id: string; name: string; headcount: number; inUse: number }[];
-  keyResults: { id: string; text: string; howToCheck: string; status: string; due: string | null; archivedAt: string | null; buildingId: string; grantId: string | null; underReviewSince?: string | null; postmortemDocId?: string | null }[];
+  /**
+   * GET /api/goals sends none (gr_nomgfeu5md: goals keep no open key results, and the archived ones made the body grow
+   * with every grant closed): `archivedKrs` counts them, and GET /api/goals/:id lists a goal's rows when it opens.
+   */
+  keyResults: { id: string; text: string; howToCheck: string; status: string; due: string | null; archivedAt: string | null; buildingId?: string; goalId?: string | null; grantId: string | null; underReviewSince?: string | null; postmortemDocId?: string | null }[];
+  /** the goal's archived key results, counted: `total` every one, met (verified), met unverified and missed among them */
+  archivedKrs?: { total: number; met: number; unverified: number; missed: number };
   /** set on this goal (null = inherited); `funding.exploreCap` is the effective cap and the goal it comes from (null = uncapped), `funding.free` the free tokens under it */
   exploreCapTokensPerDay: number | null;
   /** the explore rule set on this goal (null = inherited); `funding.explore` is the effective one */
@@ -2156,7 +2164,13 @@ export type AskCardInput = z.infer<typeof AskCardInput>;
  * assignments (parked continuations included), in adjusted tokens, and its price from the size table today (null: an
  * unsized step, planned before sizes). Both optional: an older server sends neither.
  */
-export const GrantStepState = z.object({ assignmentId: Id, status: AssignmentStatus, reportId: Id.nullable(), spentTokens: z.number().nonnegative().optional(), priceTokens: z.number().int().nonnegative().nullable().optional() });
+export const GrantStepState = z.object({
+  assignmentId: Id, status: AssignmentStatus, reportId: Id.nullable(), spentTokens: z.number().nonnegative().optional(), priceTokens: z.number().int().nonnegative().nullable().optional(),
+  /** who runs its latest assignment, and their name (gr_3puhm1vleo, kr_tf088fjzd9: a running step names its agent) */
+  agentId: Id.optional(), agentName: z.string().optional(),
+  /** when the step's first session started (over all its assignments); null before any ran */
+  startedAt: Iso.nullable().optional(),
+});
 export type GrantStepState = z.infer<typeof GrantStepState>;
 /** A step's state in plain words: "queued", "running", "done", "cancelled"; "" while none was queued. */
 export function grantStepWord(s: GrantStepState | null | undefined): string {
@@ -2285,6 +2299,7 @@ export const EventType = z.enum([
   "notice.filed", "ask.ranked", "policy.added", // legible delegation step 5 (core notices.ts, secretary.ts)
   "kr.verified", "calibration.adopted", // legible delegation steps 9-10 (core ask-checks.ts, planner.ts)
   "client.error.new", // a browser error kind seen for the first time (core client-errors.ts, gr_cyqzweu6ed)
+  "server.error.new", // a server error kind seen for the first time (core client-errors.ts reportServerError, gr_v3vnp2goqj)
   "live.checked", // a deploy wait's live checks passed (core waits.ts, gr_qg42b4guky)
   "grant.created", "grant.updated", "grant.proposed", "grant.countered", "grant.funded", "grant.rejected", "grant.checkpoint", "grant.forecast", "grant.top-up-needed", "grant.step-held", "grant.closed", "grant.decided-via", "kr.updated", "kr.created", "kr.deleted", "objective.created", "objective.updated", "objective.deleted", "building.blocked",
   "goal.created", "goal.edited", "goal.moved", "goal.retired", "goal.owned", "goal.attached", "goal.proposal", "goal.changed", "kr.archived", "kr.under-review",
@@ -3368,5 +3383,7 @@ export * from "./notices.ts";
 export * from "./funders.ts";
 export * from "./desks.ts";
 export * from "./helpers.ts";
-export { deployable } from "./deploy.ts";
+export * from "./research.ts";
+export * from "./queue-order.ts";
+export { deployable, deskImageInput } from "./deploy.ts";
 export { townEnv, townEnvBoth, ENV_PREFIX, OLD_ENV_PREFIX, type TownEnvName } from "./env.ts";

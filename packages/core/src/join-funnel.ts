@@ -13,6 +13,9 @@
  * load: it reached the pitch card's page 2 or 3, pressed Skip or closed the card, pressed Open, or clicked a collective tile,
  * each once per UTC day. `homeCard` (step 3) is the card shown at all: it opens once per browser, so returning browsers add
  * to homeViews but not to it.
+ * `signInDone` and `signInFailed` (gr_ns65hva100) say how a Sign in ended: GET /auth/github/callback set a session (a new or a
+ * returning account) or it failed; each failure also counts its kind (`SIGN_IN_FAILS`) as a `sources` row with step
+ * "signInFailed". The callback runs only at the root, so a hosted collective's press counts its start there and its end here.
  * `sources` and `blogReads` (gr_ox3fmliv9n) say which channel brought them: a homepage or guest-card visitor's first ping of
  * the day carries a source (`funnelSource`: a ?ref= tag, else the external referrer's host, else "direct"), and each GET of a
  * blog post counts with its Referer's host, in join_funnel_sources. `hookViews` (gr_wq74nnthzl) are the same for each
@@ -23,7 +26,7 @@ import type { World } from "./world.ts";
 import { median, DAY_MS } from "@muster-town/schema";
 import { utcDate } from "./time.ts";
 
-export const FUNNEL_STEPS = ["homeViews", "guestCardViews", "guestVisitors", "signInStarted", "signIns", "asked", "letIn", "declined", "acted", "doorFund", "doorCaptain", "doorAgent", "homePage2", "homePage3", "homeSkip", "homeOpen", "homeTile", "homeCard"] as const;
+export const FUNNEL_STEPS = ["homeViews", "guestCardViews", "guestVisitors", "signInStarted", "signInDone", "signInFailed", "signIns", "asked", "letIn", "declined", "acted", "doorFund", "doorCaptain", "doorAgent", "homePage2", "homePage3", "homeSkip", "homeOpen", "homeTile", "homeCard"] as const;
 export type FunnelStep = (typeof FUNNEL_STEPS)[number];
 /** The steps counted once per browser per UTC day. */
 type VisitorStep = "homeViews" | "guestVisitors" | DoorStep | HomeStep;
@@ -74,8 +77,15 @@ export function countVisitor(world: World, step: VisitorStep, visitorId: string,
   return true;
 }
 
-/** The steps a visitor's source is counted on (gr_ox3fmliv9n). */
-export type SourceStep = "homeViews" | "guestVisitors";
+/** The steps a source is counted on: a visitor's channel (gr_ox3fmliv9n), or a failed sign-in's kind (gr_ns65hva100). */
+export type SourceStep = "homeViews" | "guestVisitors" | "signInFailed";
+/**
+ * Why a sign-in failed (gr_ns65hva100): `denied` the person pressed Cancel at GitHub; `github` GitHub sent back another
+ * error; `state` no code, or the state cookie was missing, forged or expired (a press started in another browser or tab,
+ * over 10 minutes old, or a cookie lost on the way); `exchange` the code or the account could not be read from GitHub.
+ */
+export const SIGN_IN_FAILS = ["denied", "github", "state", "exchange"] as const;
+export type SignInFail = (typeof SIGN_IN_FAILS)[number];
 const REF_TAG = /^[a-z0-9-]{1,24}$/;
 const HOST = /^[a-z0-9](?:[a-z0-9.-]{0,62}[a-z0-9])?$/;
 /** A day keeps at most this many distinct sources; past it a new one counts as "other" (a flood of made-up referrers can't grow the table). */
@@ -121,10 +131,18 @@ function countSource(world: World, step: string, source: string, now: number): v
  * step, one more for its source. So each day's sources add up to that day's homeViews (or guestVisitors); a browser that
  * comes back the same day by another channel keeps its first source.
  */
-export function countVisitorFrom(world: World, step: SourceStep, visitorId: string, source: string, now = Date.now()): boolean {
+export function countVisitorFrom(world: World, step: "homeViews" | "guestVisitors", visitorId: string, source: string, now = Date.now()): boolean {
   if (!countVisitor(world, step, visitorId, now)) return false;
   countSource(world, step, source, now);
   return true;
+}
+
+/** A sign-in callback ended (gr_ns65hva100): signInDone, or signInFailed with its kind as a source row. The caller leaves bots out. */
+export function countSignIn(world: World, outcome: "done" | SignInFail, now = Date.now()): void {
+  if (outcome === "done") return countFunnel(world, "signInDone", now);
+  if (!SIGN_IN_FAILS.includes(outcome)) throw new Error(`unknown sign-in failure ${outcome}`);
+  countFunnel(world, "signInFailed", now);
+  countSource(world, "signInFailed", outcome, now);
 }
 
 /** One read of a blog post (gr_ox3fmliv9n): the caller has left bots out and checked the slug is a public post. */

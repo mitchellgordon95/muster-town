@@ -1,7 +1,7 @@
 import {
   type GrantEstimate, CloseGrantInput, CreateGrantInput, DecideGrantInput,
   StepSize, StopGrantInput, UpdateGrantInput, grantPricingOf, UpdateKeyResultInput, type GrantKeyResultInput, type CheckpointEvidence, type ReportKrEvidence, type ReportTopUp, krVerdict,
-  type Assignment, type Building, type Event, type Grant, type GrantHistoryEntry, type GrantStep, type GrantStepState, type GrantStatus, type GrantView, type KeyResult, type Session, type Stoplight, type TokenCounts, ZERO_TOKENS, addTokens, isJudgedKr, stoplightOf, GrantKeyResultInput as GrantKrInput, grantName, grantTitleOf, commas, isOpenKr,
+  type Assignment, type Building, type Event, type Grant, type GrantHistoryEntry, type GrantStep, type GrantStepState, type GrantStatus, type GrantView, type KeyResult, type Session, type Stoplight, type TokenCounts, ZERO_TOKENS, addTokens, isJudgedKr, stoplightOf, GrantKeyResultInput as GrantKrInput, grantName, grantTitleOf, commas, isOpenKr, DAY_MS,
 } from "@muster-town/schema";
 import { needAtCheckpoint, onGrantEvent, retireAsks } from "./asks.ts";
 import { appendEntry, syncJob } from "./jobs.ts";
@@ -18,6 +18,7 @@ import { freeTokens, goalFunding, grantGoalOf, grantsInFlightAt } from "./free-t
 import { estimateGrant, estimateVsActual, type EstimateVsActual } from "./grant-estimate.ts";
 import { holderOf } from "./permissions.ts";
 import { queuePostmortem } from "./postmortems.ts";
+import { priceSteps, stepPrice } from "./step-prices.ts";
 import { whereOf } from "./table.ts";
 import { newId, nowIso } from "./util.ts";
 import type { World } from "./world.ts";
@@ -97,25 +98,34 @@ export class Grants {
     return g.steps.map((_, i) => i).filter((i) => !done.has(i));
   }
 
-  /** Per step of the plan, its latest assignment (`grantStep`): queued, running, done or cancelled, what the step spent and its table price; null while none was queued. */
+  /** Per step of the plan, its latest assignment (`grantStep`): queued, running, done or cancelled, who runs it, when the step first started, what it spent and its table price; null while none was queued. */
   stepStates(g: Grant): (GrantStepState | null)[] {
     if (!g.steps.length) return [];
     const out: (GrantStepState | null)[] = g.steps.map(() => null);
     const steps = this.world.assignments.where("grantId = ? AND grantStep IS NOT NULL", [g.id], "ORDER BY createdAt, rowid");
     // what each step spent over all its assignments (gr_3na7vdmd52): a parked continuation carries the same grantStep
     const spentBy = new Map<string, number>();
+    const startBy = new Map<string, string>();
     if (steps.length) {
       for (const s of this.world.sessions.where("assignmentId IN (SELECT id FROM assignments WHERE grantId = ? AND grantStep IS NOT NULL)", [g.id])) {
         spentBy.set(s.assignmentId!, (spentBy.get(s.assignmentId!) ?? 0) + sessionTokens(s));
+        const was = startBy.get(s.assignmentId!);
+        if (!was || s.startedAt < was) startBy.set(s.assignmentId!, s.startedAt);
       }
     }
     const spent = g.steps.map(() => 0);
+    const started: (string | null)[] = g.steps.map(() => null);
     const table = grantPricingOf(this.world.town.get()).stepSizes;
     for (const a of steps) {
       if (a.grantStep! >= out.length) continue;
-      spent[a.grantStep!] += spentBy.get(a.id) ?? 0;
-      const size = g.steps[a.grantStep!]!.size;
-      out[a.grantStep!] = { assignmentId: a.id, status: a.status, reportId: a.reportId, spentTokens: Math.round(spent[a.grantStep!]!), priceTokens: size ? table[size] : null };
+      const i = a.grantStep!;
+      spent[i] += spentBy.get(a.id) ?? 0;
+      const st = startBy.get(a.id);
+      if (st && (!started[i] || st < started[i]!)) started[i] = st;
+      out[i] = {
+        assignmentId: a.id, status: a.status, reportId: a.reportId, spentTokens: Math.round(spent[i]!), priceTokens: stepPrice(g.steps[i]!, table),
+        agentId: a.agentId, agentName: this.world.nameOf(a.agentId), startedAt: started[i],
+      };
     }
     return out;
   }
@@ -567,7 +577,10 @@ export class Grants {
         const fundedWith = inp.fundWith ?? null;
         // no Bank gate (Mitchell, 1:1 mt_fgsticyyhr, 2026-11-02): a human may fund whatever they choose; what the usable
         // balance can't cover today is overdrawn and the grant's work waits its turn in the overdraft walk (free-tokens.ts)
-        next = this.save(g, actor, { ...edits, status: "funded", grantTokens: tokens, checkpointsDone: passed(spent, tokens), fundedBy: actor ? holderOf(actor).id : "system", fundedWith, fundedAt: nowIso() }, "fund", tokens, inp.note, via);
+        // each step's funded price (gr_ftuhi8k21i): calibration divides its spend by the table as it stands now, never by a later one
+        // the days the proposal waited move its key results' due dates (gr_3puhm1vleo step 3): a plan is not late on arrival
+        const moved = this.moveDueDatesByWait(g);
+        next = this.save(moved, actor, { ...edits, steps: priceSteps(g.steps, grantPricingOf(this.world.town.get()).stepSizes), status: "funded", grantTokens: tokens, checkpointsDone: passed(spent, tokens), fundedBy: actor ? holderOf(actor).id : "system", fundedWith, fundedAt: nowIso() }, "fund", tokens, inp.note, via);
         const from = fundedWith ? ` funded from ${this.world.bank.input(fundedWith)?.label ?? fundedWith}` : "";
         this.event("grant.funded", next, actor, `Funded: ${grantName(next)} (${commas(tokens)} tokens${from})${this.overdraftNote(next)}`, deck);
         // grant B (gr_b5fyqibfx2): funding runs the plan, step 1 straight onto the building queue; no manager kickoff session
@@ -606,7 +619,8 @@ export class Grants {
         const checkpointsDone = tokens === g.grantTokens ? g.checkpointsDone : passed(spent, tokens);
         // the forecast stays, measured against the new ceiling
         const forecast = g.forecast ? { ...g.forecast, ceiling: tokens, overCeiling: g.forecast.projected > tokens, shortfall: Math.max(0, g.forecast.projected - tokens) } : g.forecast;
-        next = this.save(g, actor, { ...edits, status: "funded", grantTokens: tokens, checkpointsDone, topUpTokens: null, whatTopUpBuys: "", forecast, needsTopUp: !!forecast?.overCeiling }, "adjust", tokens, inp.note, via);
+        // each step's funded price (gr_ftuhi8k21i): calibration divides its spend by the table as it stands now, never by a later one
+        next = this.save(g, actor, { ...edits, steps: priceSteps(g.steps, grantPricingOf(this.world.town.get()).stepSizes), status: "funded", grantTokens: tokens, checkpointsDone, topUpTokens: null, whatTopUpBuys: "", forecast, needsTopUp: !!forecast?.overCeiling }, "adjust", tokens, inp.note, via);
         this.event("grant.funded", next, actor, `Adjusted: ${grantName(next)} (${commas(tokens)} tokens)${this.overdraftNote(next)}`, deck);
         break;
       }
@@ -986,6 +1000,30 @@ export class Grants {
     return !!g.goalId && this.world.goalTree.owns(actor, g.goalId);
   }
 
+  /**
+   * At funding: the whole days since the proposal was last proposed (a re-propose after a counter let its manager rewrite
+   * the dates) move each open key result's due date by that many days. The grant's history gets one entry by the town,
+   * before the fund entry, with each old date. Returns the grant with that entry (unchanged when it waited under a day).
+   */
+  private moveDueDatesByWait(g: Grant): Grant {
+    const proposedAt = [...g.history].reverse().find((h) => h.action === "propose")?.at;
+    if (!proposedAt) return g;
+    const days = waitedDays(proposedAt, nowIso());
+    if (days < 1) return g;
+    const now = nowIso();
+    const olds: string[] = [];
+    for (const k of this.keyResultsOf(g.id)) {
+      if (!isOpenKr(k) || !k.due) continue;
+      const due = shiftDay(k.due, days);
+      if (!due) continue;
+      olds.push(`${k.id} ${k.due} → ${due}`);
+      this.world.keyResults.upsert({ ...k, due, updatedAt: now });
+    }
+    if (!olds.length) return g;
+    const entry: GrantHistoryEntry = { at: now, byId: "system", byKind: "agent", action: "edit", tokens: null, note: `${dueMovedLine(days)} (${olds.join("; ")})` };
+    return { ...g, history: [...g.history, entry] };
+  }
+
   private requireStatus(g: Grant, ok: GrantStatus[], verb: string): void {
     if (!ok.includes(g.status)) throw new AppError("conflict", `A ${g.status} grant can't be ${verb} (needs ${ok.join(" or ")}).`);
   }
@@ -1037,6 +1075,22 @@ function passed(spent: number, tokens: number): number[] {
  * The tokens a human's counter named, while the grant is countered and that counter is the latest decision since it was
  * last proposed (edits after it don't count); null when the counter named none. A re-propose keeps them as the ask.
  */
+/** Whole days between two instants (floored). */
+export function waitedDays(fromIso: string, toIso: string): number {
+  const ms = Date.parse(toIso) - Date.parse(fromIso);
+  return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / DAY_MS) : 0;
+}
+/** A YYYY-MM-DD date moved by whole days (UTC); null for a date it can't read. */
+export function shiftDay(day: string, days: number): string | null {
+  const t = Date.parse(`${day.slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(t) ? new Date(t + days * DAY_MS).toISOString().slice(0, 10) : null;
+}
+/** The history line a funding that moved due dates writes (kr_7p7hcl0eo9's words). */
+export function dueMovedLine(days: number): string {
+  const n = `${days} day${days === 1 ? "" : "s"}`;
+  return `due dates moved ${n}: waited ${n} for funding`;
+}
+
 export function counteredTokens(g: Pick<Grant, "status" | "history">): number | null {
   if (g.status !== "countered") return null;
   const last = [...g.history].reverse().find((h) => h.action === "counter" || h.action === "propose");

@@ -10,7 +10,7 @@
  * revoke per goal. The server is the gate: GET /api/members is 403 for anyone else.
  */
 import { useState, type ReactNode } from "react";
-import { api, API_BASE, type EngagementCounts, type EngagementView as Engagement, type JoinFunnelCounts, type JoinFunnelView, type MemberView, type TownHealthView, type HealthLineView, type LegibleView, type MedianView, type ClientErrorsView } from "../api";
+import { api, API_BASE, type EngagementCounts, type EngagementView as Engagement, type JoinFunnelCounts, type JoinFunnelView, type MemberView, type TownHealthView, type HealthLineView, type LegibleView, type MedianView, type ClientErrorsView, type ServerErrorsView } from "../api";
 import { goalShortName } from "../purpose";
 import { useTown } from "../state";
 import { letInGoal } from "./letIn";
@@ -30,6 +30,8 @@ export const COLUMNS: { key: keyof JoinFunnelCounts; label: string; what: string
   { key: "guestCardViews", label: "Saw card", what: "page loads that showed the signed-out guest card: reloads count again" },
   { key: "guestVisitors", label: "Visitors", what: "browsers that saw the guest card, each counted once per day: the number of strangers at the door" },
   { key: "signInStarted", label: "Pressed Sign in", what: "times Sign in was pressed by a browser with no session, whether or not GitHub was finished" },
+  { key: "signInDone", label: "Sign-in done", what: "Sign in presses that came back from GitHub with a session: a new or a returning account" },
+  { key: "signInFailed", label: "Sign-in failed", what: "Sign in presses that came back from GitHub without a session: Cancel pressed, a GitHub error, an expired or lost sign-in, or GitHub unreachable" },
   { key: "signIns", label: "Signed in", what: "first sign-ins with GitHub (a GitHub account seen for the first time)" },
   { key: "asked", label: "Asked", what: "requests to join (Ask to join on the guest card)" },
   { key: "letIn", label: "Let in", what: "requests an admin granted: the account became a member" },
@@ -231,7 +233,7 @@ export function legibleRows(l: LegibleView): MeasureRow[] {
   );
   for (const size of ["S", "M", "L"] as const) {
     const s = l.spentOverSize[size];
-    if (s) rows.push({ key: `size-${size}`, label: `Spent over size, ${size} steps`, value: s.ratio == null ? "none yet (no sample)" : `${num(s.ratio)} (median of ${s.sample})`, what: `for steps sized ${size}, the median tokens spent divided by the size's price in the step-size table (1 = on price), over the steps done in the last 30 days` });
+    if (s) rows.push({ key: `size-${size}`, label: `Spent over size, ${size} steps`, value: s.ratio == null ? "none yet (no sample)" : `${num(s.ratio)} (median of ${s.sample})`, what: `for steps sized ${size}, the median tokens spent divided by the price each step was funded at (1 = on price), over the steps done in the last 30 days` });
   }
   rows.push(
     { key: "sessions-per-step", label: "Sessions per plan step", value: l.sessionsPerStep.median == null ? "none" : `${num(l.sessionsPerStep.median)} (median of ${l.sessionsPerStep.steps} steps)`, what: "the median number of sessions a grant step took to finish, parked continuations included" },
@@ -300,8 +302,40 @@ export function BrowserErrorsView({ e }: { e: ClientErrorsView }) {
   );
 }
 
+/**
+ * Server errors (gr_v3vnp2goqj step 1), from GET /api/server-errors: the server's own error kinds of the last 24 hours (a 500
+ * by its route, a failed tick phase or background job by the runtime's label), beside Browser errors and in the same shape.
+ */
+function ServerErrorsList({ e }: { e: ServerErrorsView }) {
+  const since = e.deployedAt ? ` since the latest deploy (${timeAgo(e.deployedAt)})` : " since the latest deploy";
+  return (
+    <Section title="Server errors, last 24 hours" right={<a className="link" href={`${API_BASE}/api/server-errors`} target="_blank" rel="noreferrer">JSON</a>}>
+      {e.kinds.length === 0 ? <Empty>No server errors in the last 24 hours.</Empty> : <>
+        <div className={e.newSinceDeploy ? "bad" : "muted"}>
+          {e.kinds.length} {e.kinds.length === 1 ? "kind" : "kinds"}, {n(e.total)} {e.total === 1 ? "error" : "errors"} counted since each was first seen; {e.newSinceDeploy} new{since}.
+        </div>
+        <div className="stats-scroll"><table className="table stats-table">
+          <thead><tr><th>Kind</th><th>Where</th><th className="num">Count</th><th>First commit</th><th>Last seen</th></tr></thead>
+          <tbody>
+            {e.kinds.map((k) => (
+              <tr key={k.signature}>
+                <td title={k.signature}>{k.newSinceDeploy ? <><span className="pill bad">new</span>{" "}</> : null}{k.message}</td>
+                <td className="faint">{[k.where, k.frame].filter(Boolean).join(" · ")}</td>
+                <td className="num">{n(k.count)}</td>
+                <td><code title={k.firstCommit ?? "unknown"}>{k.firstCommit ? k.firstCommit.slice(0, 8) : "–"}</code></td>
+                <td title={k.lastSeen}>{timeAgo(k.lastSeen)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table></div>
+      </>}
+      <div className="muted">A kind is one fault: where the server caught it (a route, a tick phase or a job), its message with ids and numbers blanked, and the town's top line of its stack.</div>
+    </Section>
+  );
+}
+
 /** Town health (gr_8bxoy2heif): the last 24 h as tiles (red past threshold), tokens per report by lane, then by day and by week. */
-export function HealthView({ h, legible, errors }: { h: TownHealthView; legible?: LegibleView | null; errors?: ClientErrorsView | null }) {
+export function HealthView({ h, legible, errors, serverErrors }: { h: TownHealthView; legible?: LegibleView | null; errors?: ClientErrorsView | null; serverErrors?: ServerErrorsView | null }) {
   const l = h.last24h, t = h.thresholds, red = healthRed(l, t);
   const lanes = LANES.filter((x) => l.byLane[x]);
   return (
@@ -321,6 +355,7 @@ export function HealthView({ h, legible, errors }: { h: TownHealthView; legible?
         <div className="muted">Red: paperwork above {pct(t.paperworkMax)}, cache hits below {pct(t.hitMin)}. Cost by lane and token kind is on the Bank's spending board.</div>
       </Section>
       {errors ? <BrowserErrorsView e={errors} /> : null}
+      {serverErrors ? <ServerErrorsList e={serverErrors} /> : null}
       <Section title="By day">
         <HealthTable first="Day (UTC)" t={t} rows={[...h.days].reverse().map((d) => ({ key: d.day, head: <span title={d.day}>{dayLabel(d.day)}</span>, l: d }))} />
       </Section>
@@ -348,10 +383,11 @@ function TownHealth() {
   const h = useLoad(() => api().healthStats(), []);
   const live = useLoad(() => api().health(), []);
   const errors = useLoad(() => api().clientErrors(), []);
+  const serverErrors = useLoad(() => api().serverErrors(), []);
   return (
     <>
       <ErrorLine error={h.error} />
-      {h.loading && !h.data ? <Loading /> : h.data ? <HealthView h={h.data} legible={live.data?.legible ?? null} errors={errors.data} /> : null}
+      {h.loading && !h.data ? <Loading /> : h.data ? <HealthView h={h.data} legible={live.data?.legible ?? null} errors={errors.data} serverErrors={serverErrors.data} /> : null}
     </>
   );
 }

@@ -10,9 +10,10 @@ import { api, type GrantSessions, type Managing } from "../api";
 import { store, useTown } from "../state";
 import { DocText } from "./Markdown";
 import { pictureSrc } from "./NoticesPanel";
-import { GrantRow } from "./Places";
+import { EstimateLine, GrantRow } from "./Places";
+import { StepStrip } from "./StepStrip";
 import { Glyph, PanelShell } from "./PanelShell";
-import { ADJ, Empty, ErrorLine, Loading, clock, dayClock, fmtTokens, nameOf, timeAgo, useLoad } from "./ui";
+import { ADJ, ADJ_HINT, Empty, ErrorLine, Loading, clock, dayClock, fmtTokens, nameOf, timeAgo, useLoad } from "./ui";
 
 export function GrantPanel({ id }: { id: string }) {
   const rev = useTown((s) => s.rev);
@@ -31,8 +32,8 @@ export function GrantPanel({ id }: { id: string }) {
           <>
             <p className="grant-objective">{g.objective}</p>
             <Shipped grant={g} />
-            <GrantRow grant={g} onPage onDecided={r.reload} onOpenDoc={(docId) => store.open({ kind: "library", docId })} below={<ManagingLine m={g.managing} />} />
-            <Plan grant={g} />
+            <GrantRow grant={g} onPage onDecided={r.reload} onOpenDoc={(docId) => store.open({ kind: "library", docId })} />
+            <Plan grant={g} managing={g.managing} />
             <Sessions grant={g} />
             <History grant={g} />
             {/* the building is the header link; its board is one click inside it */}
@@ -104,12 +105,21 @@ function FindingLink({ id }: { id: string }) {
   return <button className="link" onClick={() => store.open({ kind: "library", docId: id })}>{title ?? id}</button>;
 }
 
-/** The approach, stop condition, findings and (old grants) testing plan, folded to one line. */
-function Plan({ grant: g }: { grant: GrantView }) {
-  const parts = [g.approach ? "approach" : null, "stop condition", g.findingsDocIds.length ? `${g.findingsDocIds.length} finding${g.findingsDocIds.length === 1 ? "" : "s"}` : null, g.testingPlan.length ? "testing plan" : null].filter(Boolean);
+/**
+ * The approach, stop condition, findings and (old grants) testing plan, folded to one line. Since gr_3puhm1vleo step 2
+ * (kr_5xm2s5yz94) it also holds the money detail the page's first screen leaves to its one spend line: the ask, the
+ * estimate, the steps' sizes with the projection, and what managing it cost.
+ */
+function Plan({ grant: g, managing }: { grant: GrantView; managing?: Managing }) {
+  const parts = ["money", g.approach ? "approach" : null, "stop condition", g.findingsDocIds.length ? `${g.findingsDocIds.length} finding${g.findingsDocIds.length === 1 ? "" : "s"}` : null, g.testingPlan.length ? "testing plan" : null].filter(Boolean);
   return (
     <details className="grant-fold grant-plan-fold">
       <summary><b>Plan</b>{parts.join(", ")}</summary>
+      <div className="grant-plan-money muted">
+        <div title={ADJ_HINT}>asks {fmtTokens(g.askTokens)} {ADJ}{g.grantTokens != null && g.grantTokens !== g.askTokens ? ` · granted ${fmtTokens(g.grantTokens)}` : ""} <EstimateLine g={g} /></div>
+        <ManagingLine m={managing} />
+        <StepStrip grant={g} />
+      </div>
       {g.approach ? <div className="asg-desc"><DocText text={g.approach} /></div> : null}
       <div className="intray-proposal">Stop when: {g.stopCondition}</div>
       {g.findingsDocIds.length ? <><div className="muted">Findings it draws on:</div><ul className="kr-list">{g.findingsDocIds.map((d) => <li key={d}><FindingLink id={d} /></li>)}</ul></> : null}
@@ -120,6 +130,13 @@ function Plan({ grant: g }: { grant: GrantView }) {
 
 /** One propose / counter / fund / checkpoint decision / close, as the grant records it, with its note whole. */
 function HistoryEntry({ h }: { h: GrantView["history"][number] }) {
+  // the town's own edit at funding (due dates moved by the days the proposal waited): its note is the line
+  if (h.byId === "system" && h.action === "edit") return (
+    <li>
+      <time title={h.at}>{clock(h.at)}</time>
+      <span><b>The town</b> <DocText text={h.note} /> <span className="muted">· {timeAgo(h.at)}</span></span>
+    </li>
+  );
   return (
     <li>
       <time title={h.at}>{clock(h.at)}</time>

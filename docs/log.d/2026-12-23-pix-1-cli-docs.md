@@ -1,0 +1,2 @@
+- 2026-12-23 Pix 1 (gr_3dikrfbrn7 step 4): README "Steer a collective from a terminal", docs/architecture.md "CLI" rewritten (login, queue, ask, decide, grant, forks, fork; schema-only), docs/core.md "From the terminal" (command → route table).
+- 2026-12-23 Pix 1: `muster-town forks` with every live fork hidden says "(none you may read)", not "(no fork is running)" (seen live as a visitor: 0 readable, 4 hidden).

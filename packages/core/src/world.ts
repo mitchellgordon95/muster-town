@@ -7,6 +7,7 @@ import { freeTokens } from "./free-tokens.ts";
 import { Reorgs } from "./goal-changes.ts";
 import { Secretary } from "./secretary.ts";
 import { backfillJobs } from "./jobs.ts";
+import { backfillStepPrices } from "./step-prices.ts";
 import { rerenderAsks, requestsToDoAsks, backfillAsks, retitleClippedAsks, retireForecastGates, templateCardsToNeeds } from "./asks.ts";
 import { Streams } from "./streams.ts";
 import { Grants } from "./grants.ts";
@@ -341,6 +342,8 @@ export class World {
     this.grantDesk.cancelOrphanedWork();
     // jobs and entries (plan dc_uwx045472m step 3): derived from grants, retainers, chains, sources, flags and buildings; idempotent
     backfillJobs(this);
+    // gr_ftuhi8k21i: funded grants' steps carry the price they were funded at (from the pricing-change events); idempotent
+    backfillStepPrices(this);
   }
 
   /** Boot repair: residents without a desk get one; a body left standing on someone else's desk moves to its own. */

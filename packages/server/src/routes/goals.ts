@@ -21,7 +21,11 @@ export async function goalRoutes(app: FastifyInstance) {
   const world = app.world;
   const tree = world.goalTree;
 
-  app.get("/api/goals", async (req) => ({ root: tree.tree({ retired: parse(TreeQuery, req.query).retired === "1" }) }));
+  // no key result rows, each goal's archived counts instead (gr_nomgfeu5md): GET /api/goals/:id lists a goal's rows
+  app.get("/api/goals", async (req) => ({ root: tree.publicTree({ retired: parse(TreeQuery, req.query).retired === "1" }) }));
+
+  /** One key result (public, as the tree's were): the web labels kr_ links and opens a deep-linked key result's goal from it. */
+  app.get<{ Params: Params }>("/api/key-results/:id", async (req) => ({ keyResult: world.keyResults.require(req.params.id, "key result") }));
 
   app.get<{ Params: Params }>("/api/goals/:id", async (req) => {
     const goal = tree.require(req.params.id);

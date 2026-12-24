@@ -11,7 +11,7 @@ import type {
   Ask, AskType, FeedNotice, Notice, NoticeKind, StepCalibration, StepSize, StepSizeTable,
   GoalTreeNode, Goal, GoalProposal, GoalSpend, GoalProduced, QueueBoard, IntrayRoutes, CreateGoalInput, UpdateGoalInput, RetireGoalInput, DecideGoalProposalInput, ChangeGoalInput, ReviewKeyResultInput, GoalChangeView, FreeTokens,
 } from "@muster-town/schema";
-import { grantPricingOf } from "@muster-town/schema";
+import { grantPricingOf, isJudgedKr } from "@muster-town/schema";
 import { arrivalSource, visitorId } from "./visitor";
 import { knownNames } from "./names";
 import type { ClientErrorPost, ClientErrorSource } from "./clientErrors";
@@ -100,7 +100,7 @@ export interface ResearchSessionAdmin {
   status: "invited" | "consented" | "declined" | "ended"; consentedAt: string | null; declinedAt: string | null; endedAt: string | null;
 }
 /** One line of a research session's transcript (gr_00h0bqmpiv step 2): the friend's question, the guide's answer or a note. */
-export interface GuideLine { at: string; speaker: "friend" | "guide" | "note"; text: string; screen?: string | null; voice?: boolean }
+export interface GuideLine { at: string; speaker: "friend" | "guide" | "note" | "task" | "answer"; text: string; screen?: string | null; voice?: boolean }
 /** How the mic talks to the guide (step 3): "live" = a speech service call (the town has the key), "browser" = the browser's own speech. */
 export type GuideVoice = "live" | "browser";
 export interface UploadedMedia { media: { id: string; url: string; mime: string; bytes: number }; markdown: string }
@@ -625,9 +625,12 @@ export type GoalKeyResult = KeyResult & { grantId: string | null; createdByName?
 export interface ClientErrorKindView { signature: string; source: ClientErrorSource; message: string; frame: string; panel: string | null; route: string | null; firstCommit: string | null; lastCommit: string | null; count: number; firstSeen: string; lastSeen: string; newSinceDeploy: boolean }
 /** `newSinceDeploy`: kinds first seen since the running server started (`deployedAt`, its startedAt) */
 export interface ClientErrorsView { from: string; to: string; deployedAt: string | null; kinds: ClientErrorKindView[]; total: number; newSinceDeploy: number }
+/** One server error kind (core client-errors.ts ServerErrorKind): GET /api/server-errors, gr_v3vnp2goqj. `where` is the route of a 500 or the runtime's label. */
+export interface ServerErrorKindView { signature: string; where: string; message: string; frame: string; firstCommit: string | null; lastCommit: string | null; count: number; firstSeen: string; lastSeen: string; newSinceDeploy: boolean }
+export interface ServerErrorsView { from: string; to: string; deployedAt: string | null; kinds: ServerErrorKindView[]; total: number; newSinceDeploy: number }
 
 /** The join funnel's counted steps (core join-funnel.ts FUNNEL_STEPS). */
-export interface JoinFunnelCounts { homeViews: number; guestCardViews: number; guestVisitors: number; signInStarted: number; signIns: number; asked: number; letIn: number; declined: number; acted: number; doorFund: number; doorCaptain: number; doorAgent: number; homePage2: number; homePage3: number; homeSkip: number; homeOpen: number; homeTile: number; homeCard: number }
+export interface JoinFunnelCounts { homeViews: number; guestCardViews: number; guestVisitors: number; signInStarted: number; signInDone: number; signInFailed: number; signIns: number; asked: number; letIn: number; declined: number; acted: number; doorFund: number; doorCaptain: number; doorAgent: number; homePage2: number; homePage3: number; homeSkip: number; homeOpen: number; homeTile: number; homeCard: number }
 /** GET <prefix>/api/engagement (flag dc_r7u6bkaei4, core engagement.ts): what this collective's signed-in humans did here, per UTC day, counts only. */
 export interface EngagementCounts { humans: number; spoke: number; oneOnOnes: number; flags: number; decisions: number; asked: number; letIn: number; declined: number; acted: number }
 /** GET <prefix>/api/health-stats (gr_8bxoy2heif, core health.ts): paperwork share, cache hits, overrun past holds, tokens per report; counts only. */
@@ -734,6 +737,10 @@ export interface Api {
   goalTree(): Promise<GoalTreeNode>;
   /** The goal editor (docs/goals.md "The Town Hall goal editor"): GET /api/goals?retired=1 and the edits (`goals.edit`). A goal's history (GET /api/goals/:id/history) is for agents, not shown in the web. */
   goalTreeWithRetired(): Promise<GoalTreeNode>;
+  /** GET /api/goals/:id's key results that the goal shows as history (archived, met or missed): the tree sends only their counts */
+  goalKeyResults(id: string): Promise<KeyResult[]>;
+  /** GET /api/key-results/:id: one key result (its goal, for a deep link; its text, for a kr_ link's label) */
+  keyResult(id: string): Promise<KeyResult>;
   /** `funder`: "me" (signed in) = only what my money paid for (the funder filter, goal tree step 8) */
   goalSpend(id: string, days?: number, funder?: string): Promise<GoalSpend>;
   /** GET /api/funders/:userId/week: one funder's window ("me" = the signed-in human; guests get 401) and the deck's slide 1 for it */
@@ -812,6 +819,8 @@ export interface Api {
   reportClientError(body: ClientErrorPost): Promise<void>;
   /** GET /api/client-errors: the browser error kinds seen in the last 24 hours, public */
   clientErrors(): Promise<ClientErrorsView>;
+  /** GET /api/server-errors (gr_v3vnp2goqj): the server's own error kinds seen in the last 24 hours, public */
+  serverErrors(): Promise<ServerErrorsView>;
   /** GET /api/members (an admin or a goal captain): let-in members with the goals they direct work under (gr_cuobjlny6r) */
   members(): Promise<MemberView[]>;
   /** POST /api/members/:userId/direct: let a member direct work under the goal (an admin, or a captain of it or one above) */
@@ -822,10 +831,12 @@ export interface Api {
   researchSessions(): Promise<ResearchSessionAdmin[]>;
   /** POST /api/research/links (an admin): a one-use friend link, 48 h; its URL is shown this once */
   makeResearchLink(friendName: string): Promise<{ url: string; session: ResearchSessionAdmin }>;
-  /** POST /api/research/end: the research guest stops their session (the research bar's Stop) */
-  endResearch(): Promise<void>;
-  /** GET /api/research/guide: the research guest's own chat with the guide */
-  guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice }>;
+  /** POST /api/research/end: the research guest stops their session (the research bar's Stop), with the two closing answers (gr_7u3lm88fqt) */
+  endResearch(answers?: string[]): Promise<void>;
+  /** POST /api/research/tasks: the research guest ticks or unticks one first-session task; resolves with every task's state */
+  tickResearchTask(task: number, done: boolean): Promise<boolean[]>;
+  /** GET /api/research/guide: the research guest's own chat with the guide, and which first-session tasks are ticked */
+  guideChat(): Promise<{ lines: GuideLine[]; voice: GuideVoice; tasks: boolean[] }>;
   /** POST /api/research/guide: ask the guide (`voice`: the browser's speech wrote it down); resolves with the question's line and the answer's */
   askGuide(text: string, screen: string, voice?: boolean): Promise<GuideLine[]>;
   /** POST /api/research/voice: turn live voice on; a client key good for a minute to open the speech call */
@@ -1136,6 +1147,8 @@ class HttpApi implements Api {
   async updateBuilding(id: string, i: In<typeof UpdateBuildingInput>) { return unwrap<Building>(await this.call("PATCH", `/api/buildings/${id}`, i), "building"); }
   async goalTree() { return (await this.get<{ root: GoalTreeNode }>("/api/goals")).root; }
   async goalTreeWithRetired() { return (await this.get<{ root: GoalTreeNode }>("/api/goals?retired=1")).root; }
+  async goalKeyResults(id: string) { return (await this.get<{ keyResults: KeyResult[] }>(`/api/goals/${id}`)).keyResults.filter((k) => !!k.archivedAt || isJudgedKr(k.status)); }
+  async keyResult(id: string) { return (await this.get<{ keyResult: KeyResult }>(`/api/key-results/${id}`)).keyResult; }
   goalSpend(id: string, days = 7, funder?: string) { return this.get<GoalSpend>(`/api/goals/${id}/spend${qs({ days: String(days), funder })}`); }
   goalProduced(id: string, days = 30, limit = 5) { return this.get<GoalProduced>(`/api/goals/${id}/produced${qs({ days: String(days), limit: String(limit) })}`); }
   funderWeek(userId = "me", days = 7) { return this.get<FunderWeekView>(`/api/funders/${userId}/week${qs({ days: String(days) })}`); }
@@ -1201,13 +1214,15 @@ class HttpApi implements Api {
     await fetch(url, { method: "POST", body: text, keepalive: true });
   }
   clientErrors() { return this.get<ClientErrorsView>("/api/client-errors"); }
+  serverErrors() { return this.get<ServerErrorsView>("/api/server-errors"); }
   async members() { return (await this.get<{ members?: MemberView[] }>("/api/members")).members ?? []; }
   async grantDirect(userId: string, goalId: string) { await this.post(`/api/members/${userId}/direct`, { goalId }); }
   async revokeDirect(userId: string, goalId: string) { await this.call("DELETE", `/api/members/${userId}/direct`, { goalId }); }
   async researchSessions() { return (await this.get<{ sessions?: ResearchSessionAdmin[] }>("/api/research")).sessions ?? []; }
   makeResearchLink(friendName: string) { return this.post<{ url: string; session: ResearchSessionAdmin }>("/api/research/links", { friendName }); }
-  async endResearch() { await this.post("/api/research/end", {}); }
-  async guideChat() { const r = await this.get<{ lines?: GuideLine[]; voice?: GuideVoice }>("/api/research/guide"); return { lines: r.lines ?? [], voice: r.voice ?? "browser" }; }
+  async endResearch(answers?: string[]) { await this.post("/api/research/end", answers ? { answers } : {}); }
+  async tickResearchTask(task: number, done: boolean) { return (await this.post<{ tasks?: boolean[] }>("/api/research/tasks", { task, done })).tasks ?? []; }
+  async guideChat() { const r = await this.get<{ lines?: GuideLine[]; voice?: GuideVoice; tasks?: boolean[] }>("/api/research/guide"); return { lines: r.lines ?? [], voice: r.voice ?? "browser", tasks: r.tasks ?? [] }; }
   async askGuide(text: string, screen: string, voice = false) { return (await this.post<{ lines?: GuideLine[] }>("/api/research/guide", { text, screen, voice })).lines ?? []; }
   startVoice(screen: string) { return this.post<{ clientKey: string; model: string }>("/api/research/voice", { screen }); }
   async voiceLine(speaker: "friend" | "guide", text: string, screen: string) { await this.post("/api/research/voice/lines", { speaker, text, screen }); }

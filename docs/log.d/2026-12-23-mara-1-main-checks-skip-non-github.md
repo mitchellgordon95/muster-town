@@ -1,0 +1,1 @@
+- 2026-12-23: The main-checks poll skips a collective whose repoUrl is not a GitHub repo (a sub-town like /publish-check/), logged once, instead of counting "not a GitHub repo" as a server error every 5 min (gr_v3vnp2goqj step 2).

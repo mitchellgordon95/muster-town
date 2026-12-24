@@ -204,7 +204,7 @@ Fixed-price contracts make the contractor pad; time-and-materials makes the buye
 
 ### 7.3 The design
 
-1. **Steps carry a size, not a token guess.** A proposal's steps are S, M or L, chosen by the manager when it writes the plan. The manager never writes a token number. No XL: a step that does not fit L is split (the slicing rule, and the protection against overfitting sizes to one collective's history).
+1. **Steps carry a size, not a token guess.** A proposal's steps are S, M or L, chosen by the manager when it writes the plan. The manager never writes a token number, and its prompt shows none: the manager grants block and the explorer brief size a step by the shape of the work (`SIZE_SHAPE_RULE` in core `prompts.ts`, gr_ftuhi8k21i step 2), while the table's values stay in the Planner's calibration brief, the admin pricing tab and the computed ask. No XL: a step that does not fit L is split (the slicing rule, and the protection against overfitting sizes to one collective's history).
 2. **A size table prices them, per collective.** Seeded defaults on a roughly doubling scale (proposed S 50k, M 150k, L 400k); edited by the collective's admin; **recalibration is proposed by the Planner and decided by a human** (§7.4), never applied by itself. Small samples stay with the seed. The grant's ask is the sum; the arithmetic is the town's.
 3. **T&M with a ceiling.** The grant runs to its sum with no hold. At the ceiling it holds, and only there. Overrun above the ceiling is bounded by the session in flight, which finishes and books; a far circuit breaker on any session (around the largest ever seen, ~500k) is the only per-session limit.
 4. **Gates at step reports.** Every step's report carries the forecast: steps done and left by size, spent so far, spend over size so far, projected total. On track is a **notice**. Projected past the ceiling is recorded on the grant and its events, and asks nothing: a funded grant runs to its end or its ceiling, and the hold at the ceiling is the only gate. **Changed 2026-11-17** (1:1 mt_vdu3iqhasi decision 2, Mitchell): an ask in advance is cheaper for the agents who would stop, but costs the human doing the oversight more, and human time comes first; the weekly calibration keeps the step sizes accurate instead. The forecast money ask this point first described is gone.
@@ -225,6 +225,8 @@ Autonomy grows inside the grant: bigger steps, more of them, longer stop conditi
 | spent over size, per size and per building, with sample counts | calibration drift, or one building sizing optimistically | recalibrate the table; a per-building notice, not an ask |
 | sessions per step | parks, resumes, cold-cache restarts inflating cost | a notice to the building |
 | tokens held at gates, and for how long | the human is the bottleneck on money | a slate (§6), or a smaller oversell |
+
+**Cooldown** (gr_ftuhi8k21i step 3, `calibrationCooldown` in core `planner.ts`). After a change to a step size, the Planner proposes no new step-size change until the change has had a full 30-day calibration window and at least one plan step funded at the new table has completed. The brief's Cooldown line names the date; `calibrate` refuses to file and the weekly run is skipped while it holds. A pricing save that moves no size starts none.
 
 A table change is a change to the collective's operating procedure: the human approves it like any policy ask, and the ledger records why. The loop is "cases to statute" applied to budgets.
 

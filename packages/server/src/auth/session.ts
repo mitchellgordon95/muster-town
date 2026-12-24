@@ -71,6 +71,8 @@ export function checkState(s: AuthSettings, req: FastifyRequest, state: string |
   const v = unsign<{ state: string; iat: number; returnTo?: string }>(s.sessionSecret, parseCookies(req.headers.cookie)[stateCookieName(s.publicUrl)]);
   return !!v && !!state && v.state === state && Date.now() / 1000 - v.iat <= STATE_MAX_AGE_S ? { returnTo: v.returnTo ?? null } : false;
 }
+/** Whether the browser sent a state cookie at all (gr_ns65hva100): tells a lost cookie from a stale or forged one in the log. */
+export const hasStateCookie = (s: AuthSettings, req: FastifyRequest): boolean => !!parseCookies(req.headers.cookie)[stateCookieName(s.publicUrl)];
 
 /**
  * Where a sign-in may land after the callback: a path on this host (no scheme, no `//`, no backslash) whose first
