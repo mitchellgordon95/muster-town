@@ -1,7 +1,7 @@
 import { createDoc, World } from "@muster-town/core";
 import Fastify from "fastify";
 import fc from "fast-check";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -124,8 +124,9 @@ describe("site routes", () => {
 describe("preview tags on /, the client and shared doc and grant links", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let world: World;
+  let dist: string;
   beforeAll(async () => {
-    const dist = mkdtempSync(join(tmpdir(), "web-dist-"));
+    dist = mkdtempSync(join(tmpdir(), "web-dist-"));
     mkdirSync(join(dist, "assets"));
     writeFileSync(join(dist, "index.html"), '<!doctype html><html><head><meta charset="utf-8"><title>Muster Town</title></head><body><div id="root"></div></body></html>');
     world = World.open(":memory:");
@@ -181,5 +182,15 @@ describe("preview tags on /, the client and shared doc and grant links", () => {
     expect(r.statusCode).toBe(200);
     expect(r.body).toContain('history.replaceState(null, "", "/workshop/#/grant/gr_nosuchgrnt")');
     expect(tagsOf(r.body).title).toBe(townTitle());
+  });
+
+  it("while build web has removed index.html a share path serves the last copy, not a 500", async () => {
+    expect((await get("/workshop/doc/dc_nosuchdocx")).statusCode).toBe(200);
+    renameSync(join(dist, "index.html"), join(dist, "index.html.away"));
+    try {
+      const r = await get("/workshop/doc/dc_nosuchdocx");
+      expect(r.statusCode).toBe(200);
+      expect(r.body).toContain('<div id="root">');
+    } finally { renameSync(join(dist, "index.html.away"), join(dist, "index.html")); }
   });
 });
