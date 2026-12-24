@@ -1,0 +1,1 @@
+- 2026-12-24: Share paths (`<webBase>`, `doc/:id`, `grant/:id`, `bank`) serve the last index.html read while a redeploy's build web has removed it, instead of a 500; the one server error kind the live table showed on muster.town in its first day (gr_v3vnp2goqj step 3).

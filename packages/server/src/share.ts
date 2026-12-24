@@ -169,7 +169,13 @@ export function shareRoutes(o: {
 }) {
   const townTitle = () => { const n = o.townName(); return n === SITE_NAME ? SITE_NAME : `${n} · ${SITE_NAME}`; };
   const image = `${o.origin}/og.png`;
-  const index = () => readFileSync(join(o.dist, "index.html"), "utf8");
+  // the last index.html read: while a redeploy's build web rewrites dist the file is briefly gone, and a share path
+  // served then was a 500 (server kind "GET /workshop/doc/:id: ENOENT", 2026-12-23 22:50Z, gr_v3vnp2goqj step 3)
+  let lastIndex: string | null = null;
+  const index = () => {
+    try { return (lastIndex = readFileSync(join(o.dist, "index.html"), "utf8")); }
+    catch (e) { if (lastIndex !== null) return lastIndex; throw e; }
+  };
   const html = (reply: FastifyReply, body: string) => reply.type("text/html; charset=utf-8").header("cache-control", "no-cache").send(body);
   return async (app: FastifyInstance) => {
     app.get(o.webBase, async (_req, reply) =>
