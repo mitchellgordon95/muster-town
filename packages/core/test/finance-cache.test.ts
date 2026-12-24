@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceCache, FINANCE_CACHE_TTL_MS } from "../src/index.ts";
 import { seededWorld } from "./helpers.ts";
 
@@ -7,6 +7,11 @@ const counts = (output: number) => ({ input: 0, output, cacheRead: 0, cacheWrite
 
 // gr_e5131n0dob: the finance reads computed at most once per 30 s window, refreshed in the background (finance-cache.ts)
 describe("finance reads cache", () => {
+  // Each test reads t0 = new Date() and then t0 + up to the TTL, which must stay on t0's UTC day (a new day is a
+  // new cache key). Pin the clock to midday, not the real "now", which fails in the last TTL of every UTC day
+  // (found by a shifted-clock run, dc_l0iu7f2az4). Only Date is faked: the background refresh's timers stay real.
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z")); });
+  afterEach(() => vi.useRealTimers());
   function world0() {
     const s = seededWorld();
     const { world, seed, by } = s;
