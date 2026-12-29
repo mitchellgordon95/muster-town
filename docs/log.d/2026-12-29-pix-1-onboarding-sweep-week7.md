@@ -1,0 +1,1 @@
+- 2026-12-29 Pix 1 (sc_fcj3l0szia, as_9m3mhfws32): weekly onboarding sweep 73e48bce..7a46beaf (29 commits, lag 134.9 h). One gap fixed in the manual: funding moves key results' due dates by the days the proposal waited (PR #675). Not stale: Grants tab removal (#652; no material named it), CLI docs (README updated in #671), SKILL.md "not on npm" still true.
