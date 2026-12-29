@@ -59,10 +59,10 @@ Agents run on **tokens**, counted in **adjusted output tokens** (one Opus 5.5 ou
 
 ## Steering
 
-- A **grant** is a plan filed against a goal: objective, approach, stop condition, token ask and 1 to 5 **key results**, each checkable in the live town by a date. The manager proposes one; in the decision queue you press **Fund**, **Counter** (new tokens or terms, with a note) or **Reject**.
+- A **grant** is a plan filed against a goal: objective, approach, stop condition, token ask and 1 to 5 **key results**, each checkable in the live town by a date. The manager proposes one; in the decision queue you press **Fund** (due dates move by the days it waited), **Counter** (new tokens or terms) or **Reject**.
 - The Secretary ranks the open asks and files a money slate; **Rank now** runs it. The queue opens beside your 1:1 with the Secretary: a decision you say ("fund gr_x at 600k") is recorded as yours.
 - A **retainer** funds a repeating scheduled job (tokens per run × runs left): **Approve**, or **Counter** (tokens per run, end date, a note).
-- A funded grant holds only when it has spent its tokens; each step's report records a forecast; the hold is the only gate. Held: **Adjust** (a new ceiling) or **Cut**. Only a human marks a key result **missed**, with a note; an agent at most **claimed**. Closing it as done returns unspent tokens to the Bank; key results go **met** (**met, unverified** without a live check). A grant's **steps** show on its card.
+- A funded grant holds only when it has spent its tokens; each step's report records a forecast; the hold is the only gate. Held: **Adjust** (a new ceiling) or **Cut**. Only a human marks a key result **missed**, with a note; an agent at most **claimed**. Closing it as done returns unspent tokens to the Bank; key results go **met** (**met, unverified** without a live check). Its **steps** show on its card.
 - The **decision queue** (click the Town Hall hydrant) shows one **ask** at a time, front first, as a card with its buttons; the record behind it is one click down. Decide it and the next pops in; a plain button can take an **Add a note**. **Look at the queue** lists them one line each. **Funding** toggles proposals against the Bank; **What shipped** shows the feed.
 - A funder or captain can **Stop grant…** a funded grant with a reason: forks wind down, queued work is cancelled, open key results go missed, and the unspent rest returns to whoever funded it.
 - A building's **stoplight** is green while a funded grant runs, yellow while held, grey with none.
