@@ -1,0 +1,1 @@
+- 2026-12-30 Server and browser error lists take `?hours=` 1 to 720 (default 24), so a seven-day read sees a known kind that recurred on days 2 to 6 (gr_v3vnp2goqj step 3 follow-up, as_weod3tbyls). Before, only `server.error.new` events showed the week, and they fire for new kinds only.
