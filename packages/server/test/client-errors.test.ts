@@ -58,6 +58,12 @@ describe("client errors routes", () => {
       expect((await json(t.app, "GET", "/api/docs/dc_nonexistent0")).status).toBeLessThan(500);
       expect((await json(t.app, "GET", "/api/server-errors")).body.kinds).toHaveLength(1);
       expect((await json(t.app, "GET", "/api/client-errors")).body.kinds).toEqual([]);
+      // ?hours= widens or narrows the window (a seven-day read is hours=168); out of range is the caller's mistake
+      t.world.db.prepare("UPDATE client_errors SET lastSeen = ? WHERE side = 'server'").run(new Date(Date.now() - 3 * 86_400_000).toISOString());
+      expect((await json(t.app, "GET", "/api/server-errors")).body.kinds).toHaveLength(0);
+      expect((await json(t.app, "GET", "/api/server-errors?hours=168")).body).toMatchObject({ total: 2, kinds: [{ count: 2 }] });
+      expect((await json(t.app, "GET", "/api/server-errors?hours=721")).status).toBe(400);
+      expect((await json(t.app, "GET", "/api/client-errors?hours=0")).status).toBe(400);
     } finally { console.error = orig; await t.close(); }
   });
 });
