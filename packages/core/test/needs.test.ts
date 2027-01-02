@@ -79,6 +79,8 @@ describe("needs and asks", () => {
     const r = await world.verbs.ask(mei, { type: "do", targetId: req.id, title: "Photograph the slump from the north", body: "Worth leaving the queue: only a human can stand there.\nIf you decline: the survey stays unchecked.", branches: [{ label: "Done" }, { label: "Decline" }], recommendation: "Press Done after the photo." }).catch(() => null);
     // `ask` refuses a do card with no need behind it, but this one renders the request's need
     expect(r).not.toBeNull();
+    // filed from a manage session with no jobId: the need stays on the building's own thread
+    expect(openNeedsOn(world, "request", req.id)[0]!.entry.jobId).toBe(`jb_${LAB}`);
     decideAsk(world, admin, r!.askId, "Decline", "No camera today.");
     const answer = jobThread(world, `jb_${LAB}`)!.entries.find((e) => e.answers === `en_${req.id}`)!;
     expect(answer.moved).toMatchObject({ decision: "ask-decided", said: "Decline. No camera today.", card: { askId: r!.askId, title: "Photograph the slump from the north", branches: ["Done", "Decline"], recommendation: "Press Done after the photo." } });

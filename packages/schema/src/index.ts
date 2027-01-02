@@ -2400,6 +2400,7 @@ export const VerbInputs = {
     title: z.string(), body: z.string(), location: z.string().optional(), kind: z.enum(["observation", "data", "contact", "other"]).default("observation"),
     worth: z.string().trim().min(20).max(600).describe("why this is worth a human leaving the decision queue and putting everything else on hold, however long it takes: the one thing no button and no agent can do here, and what is blocked until it is done"),
     replaces: Id.optional().describe("an older open request of yours (or your building's) this one replaces: it is withdrawn with a note pointing here. A body line \"replaces dc_…\" or \"supersedes dc_…\" does the same"),
+    jobId: Id.optional().describe("the grant, schedule or job this request holds up (jb_…, gr_…, sc_… or an assignment id): its need goes on that thread so the quiet-grant backstop sees the wait; left out: the job your session runs, else your building's own thread"),
   }),
   withdraw_request: z.object({
     docId: Id.describe("an open outbox request of yours, or of your building (its manager and forks may withdraw a resident's)"),

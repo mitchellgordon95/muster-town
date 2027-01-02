@@ -19,7 +19,7 @@ import { nowIso } from "../util.ts";
 import { fileForecast } from "../grant-forecast.ts";
 import { planDoneFor } from "../grants.ts";
 import { answer, asksSomething } from "../answer.ts";
-import { answerEntry, appendEntry, entryOf, fileReportEntry, jobOf, refreshJob } from "../jobs.ts";
+import { answerEntry, appendEntry, entryOf, fileReportEntry, jobOf, jobThread, refreshJob } from "../jobs.ts";
 import { requireOpenEntry, reviewEntry } from "../review-entry.ts";
 import { passUpWithAsk } from "../ask-verb.ts";
 import { linkPostmortem } from "../postmortems.ts";
@@ -505,6 +505,10 @@ export async function request_human(world: World, me: Agent, input: VerbIn<"requ
     if (old.requestStatus !== "open") throw badRequest(`${input.replaces} is ${old.requestStatus}, not open: only an open request is replaced.`);
     if (!world.ops.canWithdrawRequest(me, old)) throw forbidden("building.manage", `${input.replaces} is not yours (nor your building's) to replace.`);
   }
+  // the job this request holds up (as `ask`'s jobId): its need goes on that thread, so the quiet-grant backstop sees the wait
+  const named = input.jobId ? jobThread(world, input.jobId)?.job : null;
+  if (input.jobId && !named) throw badRequest(`${input.jobId} names no job: give a job id (jb_…), a grant, a schedule or an assignment, or leave jobId out.`);
+  if (named && named.buildingId !== bid) throw badRequest(`${named.id} is another building's job: a request's need goes on a thread of your own building.`);
   // decisions 16-17 (1:1 mt_msnjkpgwdb): a request is a do ask in the decision queue, the kind to avoid, so it says why
   // it is worth the human leaving the queue; the card carries that line
   const body = `${input.body.trimEnd()}\n\nWorth leaving the queue: ${input.worth}`;
@@ -516,8 +520,8 @@ export async function request_human(world: World, me: Agent, input: VerbIn<"requ
     ...(asking ? { assignmentId: asking.id } : {}),
     ...(input.replaces ? { requestReplaces: input.replaces } : {}),
   }, `${me.name} asked for human help: ${input.title}`);
-  // its need on the thread of the job that asked (else the building's own): the author's manager renders the ask from it
-  if (bid) needForRequest(world, doc, { jobId: asking ? jobOf(asking).id : `jb_${bid}`, authorKind: world.buildings.get(bid)?.managerAgentId === me.id ? "manager" : "fork", authorId: me.id, assignmentId: asking?.id ?? null });
+  // its need on the named job's thread, else the job that asked, else the building's own: the author's manager renders the ask from it
+  if (bid) needForRequest(world, doc, { jobId: named?.id ?? (asking ? jobOf(asking).id : `jb_${bid}`), authorKind: world.buildings.get(bid)?.managerAgentId === me.id ? "manager" : "fork", authorId: me.id, assignmentId: asking?.id ?? null });
   const withdrew: string[] = [];
   for (const id of new Set([...(input.replaces ? [input.replaces] : []), ...replacedRequestIds(`${input.title}\n${input.body}`)])) {
     const old = world.docs.get(id);
