@@ -64,6 +64,20 @@ describe("quiet grants (gr_ko4k7e5i4o step 2)", () => {
     expect(jobThread(world, g.id)!.entries.filter((e) => e.moved.kind === "quiet")).toHaveLength(2);
   });
 
+  it("a manager's request_human naming the grant (jobId) puts its need on the grant's thread: the grant is not quiet while it waits", async () => {
+    const { world, b, g } = lab();
+    for (const a of world.assignments.where("grantId = ?", [g.id])) setAssignmentStatus(world, a.id, "cancelled");
+    const pix = world.agents.require(b.managerAgentId ?? world.buildings.require(b.id).managerAgentId!, "agent");
+    const req = await world.verbs.request_human(pix, { worth: "Only a human holds the npm account; the registry key result waits on it.", title: "Give the repo an npm token", body: "Add NPM_TOKEN.", kind: "other", jobId: g.id });
+    const need = jobThread(world, g.id)!.entries.find((e) => e.id === `en_${req.id}`);
+    expect(need).toMatchObject({ jobId: `jb_${g.id}`, level: "human", authorKind: "manager" });
+    expect(jobThread(world, b.id)!.entries.find((e) => e.id === `en_${req.id}`)).toBeUndefined();
+    const later = new Date(Date.parse(need!.createdAt) + 200 * HOUR);
+    expect(quietGrants(world, later)).toEqual([]);
+    // a bad or foreign job id is refused, naming the forms
+    await expect(world.verbs.request_human(pix, { worth: "Only a human holds the npm account; the registry key result waits on it.", title: "x", body: "y", kind: "other", jobId: "gr_nope" })).rejects.toThrow(/names no job: give a job id/);
+  });
+
   it("a one-shot schedule in its lane still to fire is work in flight: not quiet until it has run", () => {
     const { world, b, g } = lab();
     for (const a of world.assignments.where("grantId = ?", [g.id])) setAssignmentStatus(world, a.id, "cancelled");
